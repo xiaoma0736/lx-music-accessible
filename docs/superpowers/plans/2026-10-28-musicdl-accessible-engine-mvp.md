@@ -118,7 +118,7 @@ def test_engine_package_imports():
 
 ```powershell
 python -m pip install -e .\musicdl
-python -m pip install -e .\musicdl-accessible\engine[test]
+python -m pip install -e ".\musicdl-accessible\engine[test]"
 ```
 
 Expected: both editable installs succeed.
@@ -344,6 +344,7 @@ def test_fake_handle_cancels(tmp_path: Path):
 - `TaskManager.file_path(task_id) -> Path`.
 - `TaskManager.poll_once() -> None`.
 - `TaskManager.events(after_id=0) -> list[dict]`.
+- `TaskManager` must compute `DownloadTask.speed_bytes_per_second` from polling deltas; it may be `null` before the second poll.
 
 - [ ] Step 1: Write tests/test_tasks.py.
 
@@ -382,7 +383,8 @@ def test_retry_creates_new_task(tmp_path: Path):
 
 - [ ] Step 2: Run and verify `ModuleNotFoundError`.
 
-- [ ] Step 3: Implement event_bus.py and tasks.py. Events must include monotonic integer `id`, `type`, `task_id`, `data`, UTC ISO `created_at`. The manager must emit `download.started`, `download.completed`, `download.failed`, and `download.cancelled`. Retry creates a new task; it never mutates the original. File path resolution must ensure `download_root` appears in `path.parents`.
+- [ ] Step 3: Implement event_bus.py and tasks.py. Models must import `Field` from Pydantic and define `SearchRequest(keyword: str, limit_per_source: int = 5)`.
+Events must include monotonic integer `id`, `type`, `task_id`, `data`, UTC ISO `created_at`. The manager must emit `download.started`, `download.completed`, `download.failed`, and `download.cancelled`. Retry creates a new task; it never mutates the original. File path resolution must ensure `download_root` appears in `path.parents`.
 
 - [ ] Step 4: Run `python -m pytest tests/test_tasks.py -v`; expect `3 passed`.
 
@@ -522,6 +524,8 @@ Expected: full suite passes; checker exits 0 when upstream latest is 2.14.0 and 
 - [ ] Invalid or missing token returns HTTP 401 and code `unauthorized`.
 - [ ] Partial search failure is returned in `SearchResponse.failures`.
 - [ ] Download can be cancelled while running.
+- [ ] Polling updates `downloaded_bytes`, `progress`, and `speed_bytes_per_second` when size data is available.
 - [ ] Completed file transfer works only for completed, available, safely bound files.
 - [ ] `UPSTREAM.md` records musicdl `2.14.0`.
 - [ ] No UI code imports musicdl directly.
+
