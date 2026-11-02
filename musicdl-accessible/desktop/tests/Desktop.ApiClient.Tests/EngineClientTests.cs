@@ -1,0 +1,126 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Desktop.ApiClient;
+using Desktop.Models;
+using Newtonsoft.Json;
+using Xunit;
+
+namespace Desktop.ApiClient.Tests
+{
+    public sealed class EngineClientTests
+    {
+        private const string BaseUrl = "http://127.0.0.1:8765/";
+        private const string Token = "ENGINE_TOKEN_PLACEHOLDER";
+
+        [Fact]
+        public async Task HealthAsyncSendsTokenAndParsesRelativeHealthPath()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                status = "ok",
+                engine_version = "0.1.0",
+                api_version = "1.0.0",
+                musicdl_version = "0.2.0"
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineInfo health = await client.HealthAsync(CancellationToken.None);
+
+            Assert.Equal("health", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal("ok", health.Status);
+            Assert.Equal("0.1.0", health.EngineVersion);
+            Assert.Equal("1.0.0", health.ApiVersion);
+            Assert.Equal("0.2.0", health.MusicdlVersion);
+        }
+
+        [Fact]
+        public async Task SourcesAsyncSendsTokenAndParsesRelativeSourcesPath()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new[]
+            {
+                new
+                {
+                    id = "netease",
+                    display_name = "NetEase",
+                    enabled = true,
+                    requires_cookie = false,
+                    status = "ready"
+                }
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            IReadOnlyList<SourceInfo> sources = await client.SourcesAsync(CancellationToken.None);
+
+            Assert.Equal("sources", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            SourceInfo source = Assert.Single(sources);
+            Assert.Equal("netease", source.Id);
+            Assert.Equal("NetEase", source.DisplayName);
+            Assert.True(source.Enabled);
+            Assert.False(source.RequiresCookie);
+            Assert.Equal("ready", source.Status);
+        }
+
+        [Fact]
+        public async Task HealthAsyncParsesFastApiErrorDetail()
+        {
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => CreateResponse(
+                    HttpStatusCode.Unauthorized,
+                    "{\"detail\":{\"code\":\"unauthorized\",\"message\":\"Invalid engine token.\",\"details\":{}}}")
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.HealthAsync(CancellationToken.None));
+
+            Assert.Equal("unauthorized", exception.Code);
+            Assert.Equal(401, exception.StatusCode);
+            Assert.Equal("Invalid engine token.", exception.Message);
+        }
+
+        [Fact]
+        public async Task HealthAsyncUsesRedactedStatusAndBodyWhenErrorParsingFails()
+        {
+            const string body = "{\"unexpected\":\"contains ENGINE_TOKEN_PLACEHOLDER\"}";
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => CreateResponse(HttpStatusCode.InternalServerError, body)
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.HealthAsync(CancellationToken.None));
+
+            Assert.Equal(500, exception.StatusCode);
+            Assert.Contains("500 InternalServerError", exception.Message);
+            Assert.Contains("{\"unexpected\":\"contains [redacted]\"}", exception.Message);
+            Assert.DoesNotContain(Token, exception.Message);
+        }
+
+        private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
+        {
+            return new FakeHttpHandler
+            {
+                Responder = request => CreateResponse(
+                    statusCode,
+                    JsonConvert.SerializeObject(payload))
+            };
+        }
+
+        private static HttpResponseMessage CreateResponse(HttpStatusCode statusCode, string json)
+        {
+            return new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }
+    }
+}

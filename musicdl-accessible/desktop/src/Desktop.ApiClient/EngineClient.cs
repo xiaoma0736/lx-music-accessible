@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Desktop.Models;
+using Newtonsoft.Json;
+
+namespace Desktop.ApiClient
+{
+    public sealed class EngineClient : IEngineClient
+    {
+        private readonly HttpClient _httpClient;
+        private readonly Uri _baseUrl;
+        private readonly string _token;
+
+        public EngineClient(string baseUrl, string token)
+            : this(baseUrl, token, new HttpClientHandler())
+        {
+        }
+
+        internal EngineClient(string baseUrl, string token, HttpMessageHandler handler)
+        {
+            _baseUrl = new Uri(baseUrl);
+            _token = token;
+            _httpClient = new HttpClient(handler);
+            _httpClient.DefaultRequestHeaders.Add("X-Engine-Token", token);
+        }
+
+        public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
+        {
+            return GetAsync<EngineInfo>("health", cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<SourceInfo>> SourcesAsync(CancellationToken cancellationToken)
+        {
+            return await GetAsync<SourceInfo[]>("sources", cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<T> GetAsync<T>(string relativePath, CancellationToken cancellationToken)
+        {
+            using (HttpResponseMessage response = await _httpClient
+                .GetAsync(BuildRequestUri(relativePath), HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                string body = response.Content == null
+                    ? string.Empty
+                    : await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw CreateApiException(response.StatusCode, body);
+                }
+
+                return JsonConvert.DeserializeObject<T>(body);
+            }
+        }
+
+        private Uri BuildRequestUri(string relativePath)
+        {
+            return new Uri(_baseUrl, relativePath);
+        }
+
+        private EngineApiException CreateApiException(HttpStatusCode statusCode, string body)
+        {
+            int statusCodeValue = (int)statusCode;
+            string code = null;
+            string message = null;
+
+            try
+            {
+                var errorResponse = JsonConvert.DeserializeObject<ApiErrorResponse>(body);
+                if (errorResponse != null && errorResponse.Detail != null)
+                {
+                    code = RedactToken(errorResponse.Detail.Code);
+                    message = RedactToken(errorResponse.Detail.Message);
+                }
+            }
+            catch (JsonException)
+            {
+            }
+
+            if (string.IsNullOrWhiteSpace(code) || message == null)
+            {
+                code = null;
+                message = "Engine request failed with status " + statusCodeValue + " " + statusCode + ": " + RedactToken(body);
+            }
+
+            return new EngineApiException(message, code, statusCodeValue);
+        }
+
+        private string RedactToken(string value)
+        {
+            if (string.IsNullOrEmpty(value) || string.IsNullOrEmpty(_token))
+            {
+                return value;
+            }
+
+            if (value.IndexOf(_token, StringComparison.Ordinal) < 0)
+            {
+                return value;
+            }
+
+            var redacted = new StringBuilder();
+            int sourceIndex = 0;
+            int tokenIndex;
+            while ((tokenIndex = value.IndexOf(_token, sourceIndex, StringComparison.Ordinal)) >= 0)
+            {
+                redacted.Append(value, sourceIndex, tokenIndex - sourceIndex);
+                redacted.Append("[redacted]");
+                sourceIndex = tokenIndex + _token.Length;
+            }
+
+            redacted.Append(value, sourceIndex, value.Length - sourceIndex);
+            return redacted.ToString();
+        }
+
+        private sealed class ApiErrorDetail
+        {
+            [JsonProperty("code")]
+            public string Code { get; set; }
+
+            [JsonProperty("message")]
+            public string Message { get; set; }
+
+            [JsonProperty("details")]
+            public object Details { get; set; }
+        }
+
+        private sealed class ApiErrorResponse
+        {
+            [JsonProperty("detail")]
+            public ApiErrorDetail Detail { get; set; }
+        }
+    }
+}
