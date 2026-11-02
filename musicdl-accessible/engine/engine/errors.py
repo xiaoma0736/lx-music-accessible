@@ -16,7 +16,7 @@ class EngineErrorCode(str, Enum):
 
 STATUS_BY_CODE = {
     EngineErrorCode.unauthorized: status.HTTP_401_UNAUTHORIZED,
-    EngineErrorCode.invalid_request: status.HTTP_422_UNPROCESSABLE_ENTITY,
+    EngineErrorCode.invalid_request: status.HTTP_422_UNPROCESSABLE_CONTENT,
     EngineErrorCode.not_found: status.HTTP_404_NOT_FOUND,
     EngineErrorCode.source_search_failed: status.HTTP_207_MULTI_STATUS,
     EngineErrorCode.download_start_failed: status.HTTP_502_BAD_GATEWAY,
