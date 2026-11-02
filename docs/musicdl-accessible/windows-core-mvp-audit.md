@@ -101,6 +101,7 @@ The commands below are the automation-ready checks. Manual audit completion is s
 |---|---|---:|---|---|
 | `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:00.60` | PASS |
 | `dotnet test WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 38 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 19，已跳过: 0，总计: 19，持续时间: 64 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 42，已跳过: 0，总计: 42，持续时间: 2 s` | PASS |
+| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 34 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 19，已跳过: 0，总计: 19，持续时间: 63 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 42，已跳过: 0，总计: 42，持续时间: 2 s` | PASS |
 
 ## Blockers
 
