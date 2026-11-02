@@ -595,7 +595,7 @@ namespace Desktop.UI.Forms
             menu.TabStop = false;
             menu.TabIndex = 0;
 
-            ToolStripMenuItem fileMenu = new ToolStripMenuItem("文件");
+            ToolStripMenuItem fileMenu = new ToolStripMenuItem("文件(&F)");
             fileMenu.DropDownItems.Add(new ToolStripMenuItem("退出", null, (sender, arguments) => Close()));
 
             focusKeyword = CreateMenuItem(
@@ -608,7 +608,7 @@ namespace Desktop.UI.Forms
             refresh = CreateMenuItem("Refresh", "刷新队列", Keys.F5, RefreshClicked);
             cancel = CreateMenuItem("Cancel", "取消任务", Keys.Control | Keys.Delete, CancelClicked);
             retry = CreateMenuItem("Retry", "重试任务", Keys.Control | Keys.R, RetryClicked);
-            ToolStripMenuItem actionMenu = new ToolStripMenuItem("操作");
+            ToolStripMenuItem actionMenu = new ToolStripMenuItem("操作(&O)");
             actionMenu.DropDownItems.Add(focusKeyword);
             actionMenu.DropDownItems.Add(search);
             actionMenu.DropDownItems.Add(add);
@@ -621,11 +621,11 @@ namespace Desktop.UI.Forms
             searchView.CheckOnClick = true;
             queueView = CreateMenuItem("QueueView", "下载队列", null, (sender, arguments) => ShowQueueView());
             queueView.CheckOnClick = true;
-            ToolStripMenuItem viewMenu = new ToolStripMenuItem("视图");
+            ToolStripMenuItem viewMenu = new ToolStripMenuItem("视图(&V)");
             viewMenu.DropDownItems.Add(searchView);
             viewMenu.DropDownItems.Add(queueView);
 
-            ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助");
+            ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
                 "键盘说明",
                 null,
@@ -680,12 +680,7 @@ namespace Desktop.UI.Forms
             _refresh.Visible = false;
             _searchViewMenu.Checked = true;
             _queueViewMenu.Checked = false;
-            _focusKeywordMenu.Enabled = true;
-            _searchMenu.Enabled = true;
-            _addMenu.Enabled = true;
-            _refreshMenu.Enabled = false;
-            _cancelMenu.Enabled = false;
-            _retryMenu.Enabled = false;
+            UpdateActionMenuState();
         }
 
         private void ShowQueueView()
@@ -704,12 +699,7 @@ namespace Desktop.UI.Forms
             _refresh.Visible = true;
             _searchViewMenu.Checked = false;
             _queueViewMenu.Checked = true;
-            _focusKeywordMenu.Enabled = false;
-            _searchMenu.Enabled = false;
-            _addMenu.Enabled = false;
-            _refreshMenu.Enabled = true;
-            _cancelMenu.Enabled = true;
-            _retryMenu.Enabled = true;
+            UpdateActionMenuState();
         }
 
         private void SearchClicked(object sender, EventArgs arguments)
@@ -803,6 +793,24 @@ namespace Desktop.UI.Forms
 
         private async Task TestConnectionAsync()
         {
+            if (_isBusy)
+            {
+                return;
+            }
+
+            SetBusy(true);
+            try
+            {
+                await TestConnectionCoreAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task TestConnectionCoreAsync()
+        {
             string baseUrl = _baseUrl.Text.Trim();
             string token = _token.Text;
             if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri parsedUrl)
@@ -878,6 +886,18 @@ namespace Desktop.UI.Forms
             }
         }
 
+        private void UpdateActionMenuState()
+        {
+            bool searchActionsEnabled = !_isBusy && _search.Visible;
+            bool queueActionsEnabled = !_isBusy && _refresh.Visible;
+            _focusKeywordMenu.Enabled = searchActionsEnabled;
+            _searchMenu.Enabled = searchActionsEnabled;
+            _addMenu.Enabled = searchActionsEnabled;
+            _refreshMenu.Enabled = queueActionsEnabled;
+            _cancelMenu.Enabled = queueActionsEnabled;
+            _retryMenu.Enabled = queueActionsEnabled;
+        }
+
         private void SetStatus(string text, Color color)
         {
             string message = text ?? string.Empty;
@@ -918,24 +938,19 @@ namespace Desktop.UI.Forms
             }
 
             _isBusy = isBusy;
+            UpdateActionMenuState();
+            _connect.Enabled = !isBusy;
+            _search.Enabled = !isBusy;
+            _add.Enabled = !isBusy;
+            _cancel.Enabled = !isBusy;
+            _retry.Enabled = !isBusy;
+            _refresh.Enabled = !isBusy;
             if (isBusy)
             {
                 _focusedBeforeBusy = ActiveControl;
-                _connect.Enabled = false;
-                _search.Enabled = false;
-                _add.Enabled = false;
-                _cancel.Enabled = false;
-                _retry.Enabled = false;
-                _refresh.Enabled = false;
                 return;
             }
 
-            _connect.Enabled = true;
-            _search.Enabled = true;
-            _add.Enabled = true;
-            _cancel.Enabled = true;
-            _retry.Enabled = true;
-            _refresh.Enabled = true;
             Control focused = _focusedBeforeBusy;
             _focusedBeforeBusy = null;
             if (focused != null && focused.Visible && focused.Enabled && focused.CanFocus)

@@ -16,7 +16,9 @@ The Windows Core MVP is keyboard-first and screen-reader-first. Actions run only
 
 `Ctrl+L`, `Ctrl+Enter`, `Ctrl+D`, `F5`, `Ctrl+Delete`, and `Ctrl+R` are bound through `ToolStripMenuItem.ShortcutKeys`. The classic Windows menu keys `Alt` and `F10` remain native and are not overridden.
 
-Shortcut availability follows the active workflow: focus, search, and add are enabled in search view; refresh, cancel, and retry are enabled in queue view. This prevents a shortcut from operating a hidden control.
+Shortcut availability follows the active workflow and the busy state: focus, search, and add are enabled in search view; refresh, cancel, and retry are enabled in queue view; all action shortcuts are disabled during a busy operation. This prevents a shortcut from operating a hidden control or starting concurrent work.
+
+MenuStrip and ToolStripMenuItem are a deliberate Task 9 exception to the broader MainMenu guidance. ToolStripMenuItem.ShortcutKeys supports Ctrl+Enter directly and exposes the action shortcuts discoverably, so the implementation keeps the native MenuStrip keyboard model while preserving the required shortcut map.
 
 ## Keyboard workflow
 
@@ -34,7 +36,6 @@ Shortcut availability follows the active workflow: focus, search, and add are en
    - `取消任务`
    - `重试任务`
    - `刷新队列`
-   - `状态`
 3. In the keyword field, use `Ctrl+L` to return focus to it and `Ctrl+Enter` to search.
 4. In search results, use arrow keys to review rows, `Space` or checkbox interaction as supported by the focused control, and `Ctrl+D` only after explicitly selecting the songs to download.
 5. Switch to queue view, use arrow keys to select a task, then use `F5`, `Ctrl+Delete`, or `Ctrl+R` for the explicit refresh, cancel, or retry action.

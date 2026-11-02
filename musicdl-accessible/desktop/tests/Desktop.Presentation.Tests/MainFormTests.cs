@@ -92,11 +92,11 @@ namespace Desktop.Presentation.Tests
                 MenuStrip menu = form.MainMenuForTests;
                 Assert.Equal("主菜单", menu.Name);
                 Assert.Equal(
-                    new[] { "文件", "操作", "视图", "帮助" },
+                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "帮助(&H)" },
                     menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
                 Assert.Equal(
                     new[] { "搜索", "下载队列" },
-                    menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text == "视图")
+                    menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text.StartsWith("视图"))
                         .DropDownItems.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
             }
             finally

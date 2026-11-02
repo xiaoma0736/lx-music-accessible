@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Desktop.ApiClient;
 using Desktop.Models;
@@ -32,6 +33,118 @@ namespace Desktop.Presentation.Tests
             finally
             {
                 form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Top_level_menus_expose_localized_mnemonics()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                ToolStripMenuItem[] menus = form.ShortcutMenuForTests.Items
+                    .OfType<ToolStripMenuItem>()
+                    .ToArray();
+                Assert.Equal(
+                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "帮助(&H)" },
+                    menus.Select(item => item.Text).ToArray());
+                Assert.Equal(new[] { Keys.F, Keys.O, Keys.V, Keys.H }, menus.Select(GetMnemonic).ToArray());
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Busy_state_disables_action_menu_shortcuts_by_workflow()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                string[] searchNames = { "FocusKeyword", "Search", "Add" };
+                string[] queueNames = { "Refresh", "Cancel", "Retry" };
+
+                form.IsBusy = true;
+                foreach (ToolStripMenuItem item in ActionItems(form))
+                {
+                    Assert.False(item.Enabled);
+                }
+                foreach (string name in new[] { "Connect", "Search", "Add", "Refresh", "Cancel", "Retry" })
+                {
+                    Assert.False(form.Controls.Find(name, true).Single().Enabled);
+                }
+
+                form.IsBusy = false;
+                AssertActionAvailability(form, searchNames, queueNames);
+
+                SwitchToQueueView(form);
+                form.IsBusy = true;
+                foreach (ToolStripMenuItem item in ActionItems(form))
+                {
+                    Assert.False(item.Enabled);
+                }
+
+                form.IsBusy = false;
+                AssertActionAvailability(form, queueNames, searchNames);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Busy_connection_test_blocks_reentry_and_restores_shortcuts()
+        {
+            string settingsPath = Path.Combine(
+                Path.GetTempPath(),
+                "MusicDLAccessibleTests",
+                Guid.NewGuid().ToString("N"),
+                "settings.json");
+            try
+            {
+                var store = new AppSettingsStore(settingsPath);
+                var initialClient = new FakeEngineClient
+                {
+                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                    SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } }
+                };
+                var healthGate = new TaskCompletionSource<EngineInfo>();
+                var candidate = new FakeEngineClient
+                {
+                    HealthGate = healthGate,
+                    SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } }
+                };
+                MainForm form = CreateForm(initialClient, store);
+                form.EngineClientFactoryForTests = (baseUrl, token) => candidate;
+                form.Show();
+                form.Controls.Find("BaseUrl", true).Single().Text = "http://127.0.0.1:9999/";
+                form.Controls.Find("Token", true).Single().Text = "secret-token";
+
+                System.Threading.Tasks.Task connectionTask = form.ConnectionTestForTestsAsync();
+                Assert.False(connectionTask.IsCompleted);
+                foreach (ToolStripMenuItem item in ActionItems(form))
+                {
+                    Assert.False(item.Enabled);
+                }
+
+                System.Threading.Tasks.Task blockedTask = form.ConnectionTestForTestsAsync();
+                Assert.True(blockedTask.IsCompleted);
+                Assert.Equal(1, candidate.HealthCalls);
+
+                healthGate.SetResult(new EngineInfo { EngineVersion = "1.0" });
+                await connectionTask;
+                Assert.Equal("连接成功", form.StatusTextForTests);
+                AssertActionAvailability(
+                    form,
+                    new[] { "FocusKeyword", "Search", "Add" },
+                    new[] { "Refresh", "Cancel", "Retry" });
+            }
+            finally
+            {
+                DeleteSettingsRoot(settingsPath);
             }
         }
 
@@ -189,6 +302,44 @@ namespace Desktop.Presentation.Tests
             {
                 DeleteSettingsRoot(settingsPath);
             }
+        }
+
+        private static ToolStripMenuItem[] ActionItems(MainForm form)
+        {
+            return new[]
+            {
+                FindItem(form.ShortcutMenuForTests, "FocusKeyword"),
+                FindItem(form.ShortcutMenuForTests, "Search"),
+                FindItem(form.ShortcutMenuForTests, "Add"),
+                FindItem(form.ShortcutMenuForTests, "Refresh"),
+                FindItem(form.ShortcutMenuForTests, "Cancel"),
+                FindItem(form.ShortcutMenuForTests, "Retry")
+            };
+        }
+
+        private static void AssertActionAvailability(
+            MainForm form,
+            string[] enabledNames,
+            string[] disabledNames)
+        {
+            foreach (string name in enabledNames)
+            {
+                Assert.True(FindItem(form.ShortcutMenuForTests, name).Enabled);
+            }
+
+            foreach (string name in disabledNames)
+            {
+                Assert.False(FindItem(form.ShortcutMenuForTests, name).Enabled);
+            }
+        }
+
+        private static Keys GetMnemonic(ToolStripMenuItem item)
+        {
+            string text = item.Text;
+            int separator = text.IndexOf('&');
+            return separator < 0 || separator + 1 >= text.Length
+                ? Keys.None
+                : (Keys)char.ToUpperInvariant(text[separator + 1]);
         }
 
         private static void AssertShortcut(MenuStrip menu, string name, string text, Keys shortcut)
