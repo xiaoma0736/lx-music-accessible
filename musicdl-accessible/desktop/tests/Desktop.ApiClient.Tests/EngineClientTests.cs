@@ -105,6 +105,105 @@ namespace Desktop.ApiClient.Tests
             Assert.DoesNotContain(Token, exception.Message);
         }
 
+        [Theory]
+        [InlineData("http://127.0.0.1:8765/api")]
+        [InlineData("http://127.0.0.1:8765/api/")]
+        public async Task HealthAsyncJoinsApiBasePathWithAndWithoutTrailingSlash(string baseUrl)
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                status = "ok",
+                engine_version = "0.1.0",
+                api_version = "1.0.0",
+                musicdl_version = "0.2.0"
+            });
+            var client = new EngineClient(baseUrl, Token, handler);
+
+            await client.HealthAsync(CancellationToken.None);
+
+            Assert.Equal("/api/health", handler.LastRequest.RequestUri.AbsolutePath);
+        }
+
+        [Theory]
+        [InlineData("http://127.0.0.1:8765/api")]
+        [InlineData("http://127.0.0.1:8765/api/")]
+        public async Task SourcesAsyncJoinsApiBasePathWithAndWithoutTrailingSlash(string baseUrl)
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new[]
+            {
+                new
+                {
+                    id = "netease",
+                    display_name = "NetEase",
+                    enabled = true,
+                    requires_cookie = false,
+                    status = "ready"
+                }
+            });
+            var client = new EngineClient(baseUrl, Token, handler);
+
+            await client.SourcesAsync(CancellationToken.None);
+
+            Assert.Equal("/api/sources", handler.LastRequest.RequestUri.AbsolutePath);
+        }
+
+        [Fact]
+        public async Task HealthAsyncThrowsApiExceptionWhenSuccessBodyIsNull()
+        {
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => CreateResponse(HttpStatusCode.OK, "null")
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.HealthAsync(CancellationToken.None));
+
+            Assert.Equal(200, exception.StatusCode);
+            Assert.Null(exception.Code);
+            Assert.Contains("health", exception.Message);
+            Assert.Contains("null", exception.Message);
+        }
+
+        [Fact]
+        public async Task SourcesAsyncThrowsApiExceptionWhenSuccessBodyIsNull()
+        {
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => CreateResponse(HttpStatusCode.OK, "null")
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.SourcesAsync(CancellationToken.None));
+
+            Assert.Equal(200, exception.StatusCode);
+            Assert.Null(exception.Code);
+            Assert.Contains("sources", exception.Message);
+            Assert.Contains("null", exception.Message);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task HealthAsyncFallsBackToStatusBodyWhenErrorMessageIsEmptyOrWhitespace(string errorMessage)
+        {
+            string body = "{\"detail\":{\"code\":\"server_error\",\"message\":\"" + errorMessage + "\"}}";
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => CreateResponse(HttpStatusCode.ServiceUnavailable, body)
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.HealthAsync(CancellationToken.None));
+
+            Assert.Equal(503, exception.StatusCode);
+            Assert.Null(exception.Code);
+            Assert.Contains("503 ServiceUnavailable", exception.Message);
+            Assert.Contains("\"code\":\"server_error\"", exception.Message);
+        }
+
         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
         {
             return new FakeHttpHandler

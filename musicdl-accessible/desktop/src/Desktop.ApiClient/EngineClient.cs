@@ -23,7 +23,7 @@ namespace Desktop.ApiClient
 
         internal EngineClient(string baseUrl, string token, HttpMessageHandler handler)
         {
-            _baseUrl = new Uri(baseUrl);
+            _baseUrl = NormalizeBaseUrl(new Uri(baseUrl));
             _token = token;
             _httpClient = new HttpClient(handler);
             _httpClient.DefaultRequestHeaders.Add("X-Engine-Token", token);
@@ -54,13 +54,33 @@ namespace Desktop.ApiClient
                     throw CreateApiException(response.StatusCode, body);
                 }
 
-                return JsonConvert.DeserializeObject<T>(body);
+                T result = JsonConvert.DeserializeObject<T>(body);
+                if (result == null)
+                {
+                    throw new EngineApiException(
+                        "Engine returned a null response for " + relativePath + ".",
+                        null,
+                        (int)response.StatusCode);
+                }
+
+                return result;
             }
         }
 
         private Uri BuildRequestUri(string relativePath)
         {
             return new Uri(_baseUrl, relativePath);
+        }
+
+        private static Uri NormalizeBaseUrl(Uri baseUrl)
+        {
+            var builder = new UriBuilder(baseUrl);
+            if (!builder.Path.EndsWith("/", StringComparison.Ordinal))
+            {
+                builder.Path += "/";
+            }
+
+            return builder.Uri;
         }
 
         private EngineApiException CreateApiException(HttpStatusCode statusCode, string body)
@@ -82,7 +102,7 @@ namespace Desktop.ApiClient
             {
             }
 
-            if (string.IsNullOrWhiteSpace(code) || message == null)
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(message))
             {
                 code = null;
                 message = "Engine request failed with status " + statusCodeValue + " " + statusCode + ": " + RedactToken(body);
