@@ -43,6 +43,9 @@ namespace Desktop.UI.Forms
         private readonly List<SourceInfo> _sourceItems = new List<SourceInfo>();
         private Control _focusedBeforeBusy;
         private bool _isBusy;
+        private bool _isPollStatusUpdate;
+        private int _statusNotificationAttempts;
+        private string _lastAnnouncedStatus;
 
         public event EventHandler SearchRequested;
         public event EventHandler AddSelectedRequested;
@@ -165,6 +168,21 @@ namespace Desktop.UI.Forms
         internal Timer QueueTimerForTests
         {
             get { return _queueTimer; }
+        }
+
+        internal int StatusNotificationAttemptsForTests
+        {
+            get { return _statusNotificationAttempts; }
+        }
+
+        internal string StatusTextForTests
+        {
+            get { return _status.Text; }
+        }
+
+        internal Task PollQueueForTestsAsync()
+        {
+            return PollQueueAsync();
         }
 
         public string Keyword
@@ -639,12 +657,25 @@ namespace Desktop.UI.Forms
 
         private async void QueueTimerTick(object sender, EventArgs arguments)
         {
+            await PollQueueAsync().ConfigureAwait(true);
+        }
+
+        private async Task PollQueueAsync()
+        {
             if (_presenter == null || IsDisposed || Disposing)
             {
                 return;
             }
 
-            await RunPresenterOperation(() => _presenter.PollTickAsync()).ConfigureAwait(true);
+            _isPollStatusUpdate = true;
+            try
+            {
+                await RunPresenterOperation(() => _presenter.PollTickAsync()).ConfigureAwait(true);
+            }
+            finally
+            {
+                _isPollStatusUpdate = false;
+            }
         }
 
         private void CancelClicked(object sender, EventArgs arguments)
@@ -748,17 +779,24 @@ namespace Desktop.UI.Forms
             string message = text ?? string.Empty;
             _status.Text = message;
             _status.ForeColor = color;
-            if (message.Length > 0)
-            try
+            bool shouldAnnounce = message.Length > 0
+                && (!_isPollStatusUpdate
+                    || !string.Equals(message, _lastAnnouncedStatus, StringComparison.Ordinal));
+            if (shouldAnnounce)
             {
-                _status.AccessibilityObject.RaiseAutomationNotification(
-                    AutomationNotificationKind.Other,
-                    AutomationNotificationProcessing.ImportantMostRecent,
-                    message);
-            }
-            catch (Exception)
-            {
-                // The visible label remains the fallback when UIA notification is unavailable.
+                _statusNotificationAttempts++;
+                _lastAnnouncedStatus = message;
+                try
+                {
+                    _status.AccessibilityObject.RaiseAutomationNotification(
+                        AutomationNotificationKind.Other,
+                        AutomationNotificationProcessing.ImportantMostRecent,
+                        message);
+                }
+                catch (Exception)
+                {
+                    // The visible label remains the fallback when UIA notification is unavailable.
+                }
             }
         }
 

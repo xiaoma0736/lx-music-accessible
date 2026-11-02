@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Desktop.ApiClient;
 using Desktop.Models;
+using TaskStatus = Desktop.Models.TaskStatus;
 using Desktop.UI.Forms;
 using Desktop.UI.Settings;
 using Xunit;
@@ -369,6 +371,75 @@ namespace Desktop.Presentation.Tests
                 form.SetTasks(new[] { new DownloadTask { TaskId = "task1" } });
 
                 Assert.Same(queue, form.ActiveControl);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Repeated_identical_poll_failures_are_announced_once()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                await form.PollQueueForTestsAsync();
+
+                client.TasksResult = null;
+                client.ListTasksException = new EngineApiException("stopped", "engine_unavailable", 503);
+                int announcementsBefore = form.StatusNotificationAttemptsForTests;
+
+                await form.PollQueueForTestsAsync();
+                await form.PollQueueForTestsAsync();
+                await form.PollQueueForTestsAsync();
+
+                Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Changed_poll_failure_message_is_announced_again()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                await form.PollQueueForTestsAsync();
+
+                client.TasksResult = null;
+                client.ListTasksException = new EngineApiException("stopped", "engine_unavailable", 503);
+                int announcementsBefore = form.StatusNotificationAttemptsForTests;
+
+                await form.PollQueueForTestsAsync();
+                await form.PollQueueForTestsAsync();
+                Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+
+                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
+                await form.PollQueueForTestsAsync();
+
+                Assert.Equal(announcementsBefore + 2, form.StatusNotificationAttemptsForTests);
+                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
             }
             finally
             {
