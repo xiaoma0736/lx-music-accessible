@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.Automation;
@@ -11,6 +12,7 @@ using Desktop.ApiClient;
 using Desktop.Models;
 using Desktop.UI.Presentation;
 using Desktop.UI.Settings;
+using Timer = System.Windows.Forms.Timer;
 
 namespace Desktop.UI.Forms
 {
@@ -43,8 +45,10 @@ namespace Desktop.UI.Forms
         private readonly List<SourceInfo> _sourceItems = new List<SourceInfo>();
         private Control _focusedBeforeBusy;
         private bool _isBusy;
-        private bool _isPollStatusUpdate;
+        private int _pollSequence;
+        private int _activePollSequence;
         private int _statusNotificationAttempts;
+        private int _pollStatusNotificationAttempts;
         private string _lastAnnouncedStatus;
 
         public event EventHandler SearchRequested;
@@ -173,6 +177,11 @@ namespace Desktop.UI.Forms
         internal int StatusNotificationAttemptsForTests
         {
             get { return _statusNotificationAttempts; }
+        }
+
+        internal int PollStatusNotificationAttemptsForTests
+        {
+            get { return _pollStatusNotificationAttempts; }
         }
 
         internal string StatusTextForTests
@@ -667,14 +676,20 @@ namespace Desktop.UI.Forms
                 return;
             }
 
-            _isPollStatusUpdate = true;
+            int sequence = Interlocked.Increment(ref _pollSequence);
+            if (Interlocked.CompareExchange(ref _activePollSequence, sequence, 0) != 0)
+            {
+                // An overlapping tick must never invalidate the active poll's status ownership.
+                return;
+            }
+
             try
             {
                 await RunPresenterOperation(() => _presenter.PollTickAsync()).ConfigureAwait(true);
             }
             finally
             {
-                _isPollStatusUpdate = false;
+                Interlocked.CompareExchange(ref _activePollSequence, 0, sequence);
             }
         }
 
@@ -779,19 +794,25 @@ namespace Desktop.UI.Forms
             string message = text ?? string.Empty;
             _status.Text = message;
             _status.ForeColor = color;
+            bool isPollStatusUpdate = _activePollSequence != 0;
             bool shouldAnnounce = message.Length > 0
-                && (!_isPollStatusUpdate
+                && (!isPollStatusUpdate
                     || !string.Equals(message, _lastAnnouncedStatus, StringComparison.Ordinal));
             if (shouldAnnounce)
             {
                 _statusNotificationAttempts++;
-                _lastAnnouncedStatus = message;
+                if (isPollStatusUpdate)
+                {
+                    _pollStatusNotificationAttempts++;
+                }
+
                 try
                 {
                     _status.AccessibilityObject.RaiseAutomationNotification(
                         AutomationNotificationKind.Other,
                         AutomationNotificationProcessing.ImportantMostRecent,
                         message);
+                    _lastAnnouncedStatus = message;
                 }
                 catch (Exception)
                 {

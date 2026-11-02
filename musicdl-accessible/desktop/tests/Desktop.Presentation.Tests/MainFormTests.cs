@@ -448,6 +448,65 @@ namespace Desktop.Presentation.Tests
         }
 
         [Fact]
+        public async Task Overlapping_poll_preserves_owner_failure_classification_and_deduplication()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                await form.PollQueueForTestsAsync();
+                form.QueueTimerForTests.Stop();
+
+                client.TasksResult = null;
+                var failure = new EngineApiException("stopped", "engine_unavailable", 503);
+                client.ListTasksException = failure;
+                client.ListTasksGate = new TaskCompletionSource<IReadOnlyList<DownloadTask>>();
+
+                Task blockedPoll = form.PollQueueForTestsAsync();
+                int notificationsBefore = form.StatusNotificationAttemptsForTests;
+                int pollNotificationsBefore = form.PollStatusNotificationAttemptsForTests;
+
+                await form.PollQueueForTestsAsync();
+
+                Assert.Equal(2, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore, form.PollStatusNotificationAttemptsForTests);
+
+                client.ListTasksGate.SetException(failure);
+                client.ListTasksGate = null;
+                await blockedPoll;
+
+                Assert.Equal(2, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
+
+                await form.PollQueueForTestsAsync();
+                Assert.Equal(3, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+
+                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
+                await form.PollQueueForTestsAsync();
+                Assert.Equal(4, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore + 2, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore + 2, form.PollStatusNotificationAttemptsForTests);
+                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
         public void Settings_store_round_trips_without_null_properties()
         {
             string path = Path.Combine(
