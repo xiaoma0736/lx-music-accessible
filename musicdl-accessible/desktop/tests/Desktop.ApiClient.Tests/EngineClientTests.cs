@@ -111,6 +111,37 @@ namespace Desktop.ApiClient.Tests
         }
 
         [Fact]
+        public async Task SearchAsyncSerializesSelectedSourcesAsSnakeCaseSources()
+        {
+            HttpResponseMessage response = CreateResponse(
+                HttpStatusCode.OK,
+                "{\"keyword\":\"hello\",\"results\":{},\"failures\":[]}");
+            string capturedRequestJson = null;
+            var handler = new FakeHttpHandler
+            {
+                Responder = request =>
+                {
+                    capturedRequestJson = request.Content.ReadAsStringAsync().Result;
+                    return response;
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            await client.SearchAsync(
+                new SearchRequest
+                {
+                    Keyword = "hello",
+                    LimitPerSource = 5,
+                    Sources = new[] { "MiguMusicClient", "NeteaseMusicClient" }
+                },
+                CancellationToken.None);
+
+            Assert.Equal(
+                "{\"keyword\":\"hello\",\"limit_per_source\":5,\"sources\":[\"MiguMusicClient\",\"NeteaseMusicClient\"]}",
+                capturedRequestJson);
+        }
+
+        [Fact]
         public async Task HealthAsyncParsesFastApiErrorDetail()
         {
             var handler = new FakeHttpHandler

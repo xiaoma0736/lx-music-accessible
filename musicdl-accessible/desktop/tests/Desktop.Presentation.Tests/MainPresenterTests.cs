@@ -50,6 +50,7 @@ public sealed class MainPresenterTests
 
         Assert.Single(client.SearchRequests);
         Assert.Equal("hello", client.SearchRequests[0].Keyword);
+        Assert.Equal(new[] { "selected" }, client.SearchRequests[0].Sources);
         Assert.Equal(
             new[] { "selected-song" },
             view.SearchResults.Select(song => song.SongId).ToArray());
@@ -81,6 +82,7 @@ public sealed class MainPresenterTests
         await presenter.SearchAsync();
 
         Assert.Single(client.SearchRequests);
+        Assert.Equal(new[] { "enabled" }, client.SearchRequests[0].Sources);
         Assert.Equal(
             new[] { "enabled-song" },
             view.SearchResults.Select(song => song.SongId).ToArray());

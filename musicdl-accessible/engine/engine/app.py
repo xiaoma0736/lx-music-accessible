@@ -80,13 +80,45 @@ def create_app(
     def sources(_: None = Depends(authorized)) -> list[SourceInfo]:
         return selected_adapter.sources()
 
+    def resolve_search_sources(
+        request_sources: list[str] | None,
+    ) -> tuple[list[str] | None, list[str]]:
+        if request_sources is None or len(request_sources) == 0:
+            return None, []
+
+        enabled_source_ids = {
+            source.id
+            for source in selected_adapter.sources()
+            if source.enabled
+        }
+        resolved_sources: list[str] = []
+        unknown_sources: list[str] = []
+        seen: set[str] = set()
+        for source_id in request_sources:
+            if source_id in seen:
+                continue
+            seen.add(source_id)
+            if source_id in enabled_source_ids:
+                resolved_sources.append(source_id)
+            else:
+                unknown_sources.append(source_id)
+        return resolved_sources, unknown_sources
+
     @app.post("/search")
     def search(request: SearchRequest, _: None = Depends(authorized)):
+        requested_sources, unknown_sources = resolve_search_sources(request.sources)
         page = selected_adapter.search(
             request.keyword,
             request.limit_per_source,
+            requested_sources,
         )
-        return page.response.model_dump()
+        response = page.response.model_copy(deep=True)
+        response.failures.extend({
+            "source": source_id,
+            "code": "unknown_source_requested",
+            "message": "Requested source is not enabled.",
+        } for source_id in unknown_sources)
+        return response.model_dump()
 
     @app.post("/downloads", response_model=DownloadTask)
     def create_download(

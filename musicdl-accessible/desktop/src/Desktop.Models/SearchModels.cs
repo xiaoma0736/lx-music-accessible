@@ -49,6 +49,9 @@ namespace Desktop.Models
 
         [JsonProperty("limit_per_source")]
         public int LimitPerSource { get; set; }
+
+        [JsonProperty("sources", NullValueHandling = NullValueHandling.Ignore)]
+        public string[] Sources { get; set; }
     }
 
     public sealed class SourceFailure

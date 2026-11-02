@@ -129,11 +129,27 @@ class MusicDLAdapter:
             )
         return self._clients[source]
 
-    def search(self, keyword: str, limit_per_source: int = 5) -> SearchPage:
+    def search(
+        self,
+        keyword: str,
+        limit_per_source: int = 5,
+        sources: list[str] | None = None,
+    ) -> SearchPage:
         del limit_per_source
+        if sources is None:
+            requested_sources = self.enabled_sources
+        else:
+            enabled_source_ids = set(self.enabled_sources)
+            seen: set[str] = set()
+            requested_sources = []
+            for source in sources:
+                if source in enabled_source_ids and source not in seen:
+                    requested_sources.append(source)
+                    seen.add(source)
+
         response = SearchResponse(keyword=keyword, results={}, failures=[])
         records: dict[str, SongRecord] = {}
-        for source in self.enabled_sources:
+        for source in requested_sources:
             try:
                 client = self._client_for(source)
                 raw_results = client.search(keyword=keyword)

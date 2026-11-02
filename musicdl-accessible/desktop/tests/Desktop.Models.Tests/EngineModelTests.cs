@@ -16,6 +16,33 @@ public sealed class EngineModelTests
     }
 
     [Fact]
+    public void Search_request_serializes_and_deserializes_snake_case_sources()
+    {
+        var request = new SearchRequest
+        {
+            Keyword = "hello",
+            LimitPerSource = 5,
+            Sources = new[] { "MiguMusicClient", "NeteaseMusicClient" }
+        };
+
+        string json = JsonConvert.SerializeObject(request);
+        SearchRequest deserialized = JsonConvert.DeserializeObject<SearchRequest>(
+            "{\"keyword\":\"hello\",\"limit_per_source\":5,\"sources\":[\"MiguMusicClient\",\"NeteaseMusicClient\"]}");
+
+        Assert.Contains("\"sources\":[\"MiguMusicClient\",\"NeteaseMusicClient\"]", json);
+        Assert.Equal(new[] { "MiguMusicClient", "NeteaseMusicClient" }, deserialized.Sources);
+    }
+
+    [Fact]
+    public void Search_request_omits_null_sources_for_backward_compatibility()
+    {
+        string json = JsonConvert.SerializeObject(
+            new SearchRequest { Keyword = "hello", LimitPerSource = 5 });
+
+        Assert.DoesNotContain("\"sources\"", json);
+    }
+
+    [Fact]
     public void Search_response_deserializes_partial_failure()
     {
         const string json = "{\"keyword\":\"hello\",\"results\":{\"MiguMusicClient\":[]},\"failures\":[{\"source\":\"QQMusicClient\",\"code\":\"source_search_failed\",\"message\":\"blocked\"}]}";

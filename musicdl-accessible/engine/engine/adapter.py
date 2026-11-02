@@ -33,7 +33,12 @@ class DownloadHandle(Protocol):
 @runtime_checkable
 class MusicDLAdapterLike(Protocol):
     def sources(self) -> list[SourceInfo]: ...
-    def search(self, keyword: str, limit_per_source: int = 5) -> SearchPage: ...
+    def search(
+        self,
+        keyword: str,
+        limit_per_source: int = 5,
+        sources: list[str] | None = None,
+    ) -> SearchPage: ...
     def get_record(self, song_id: str) -> SongRecord: ...
     def start_download(self, record: SongRecord, task_id: str, download_dir: Path) -> DownloadHandle: ...
 
@@ -91,8 +96,14 @@ class FakeMusicDLAdapter:
             SourceInfo(id="NeteaseMusicClient", display_name="NetEase Music"),
         ]
 
-    def search(self, keyword: str, limit_per_source: int = 5) -> SearchPage:
+    def search(
+        self,
+        keyword: str,
+        limit_per_source: int = 5,
+        sources: list[str] | None = None,
+    ) -> SearchPage:
         del limit_per_source
+        del sources
         response = SearchResponse(keyword=keyword, results={}, failures=[])
         raw = {
             "title": "Fake Song",

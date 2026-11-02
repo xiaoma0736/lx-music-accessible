@@ -76,7 +76,14 @@ namespace Desktop.UI.Presentation
 
                 IReadOnlyList<string> sourceIds = GetSearchSourceIds();
                 SearchResponse response = await _engineClient
-                    .SearchAsync(new SearchRequest { Keyword = keyword.Trim(), LimitPerSource = 5 }, CancellationToken.None)
+                    .SearchAsync(
+                        new SearchRequest
+                        {
+                            Keyword = keyword.Trim(),
+                            LimitPerSource = 5,
+                            Sources = sourceIds.ToArray()
+                        },
+                        CancellationToken.None)
                     .ConfigureAwait(true);
                 IReadOnlyList<Song> results = SelectResults(response, sourceIds);
                 _view.SetSearchResults(results);
