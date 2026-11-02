@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -34,9 +34,15 @@ namespace Desktop.UI.Forms
         private readonly Button _refresh;
         private readonly Label _status;
         private readonly Timer _queueTimer;
-        private readonly MainMenu _mainMenu;
-        private readonly MenuItem _searchViewMenu;
-        private readonly MenuItem _queueViewMenu;
+        private readonly MenuStrip _mainMenu;
+        private readonly ToolStripMenuItem _searchViewMenu;
+        private readonly ToolStripMenuItem _queueViewMenu;
+        private readonly ToolStripMenuItem _focusKeywordMenu;
+        private readonly ToolStripMenuItem _searchMenu;
+        private readonly ToolStripMenuItem _addMenu;
+        private readonly ToolStripMenuItem _refreshMenu;
+        private readonly ToolStripMenuItem _cancelMenu;
+        private readonly ToolStripMenuItem _retryMenu;
 
         private MainPresenter _presenter;
         private AppSettings _settings;
@@ -51,6 +57,7 @@ namespace Desktop.UI.Forms
         private int _pollStatusNotificationAttempts;
         private string _lastAnnouncedStatus;
 
+        public event EventHandler FocusKeywordRequested;
         public event EventHandler SearchRequested;
         public event EventHandler AddSelectedRequested;
         public event EventHandler RefreshQueueRequested;
@@ -89,6 +96,18 @@ namespace Desktop.UI.Forms
             StartPosition = FormStartPosition.CenterScreen;
             MinimumSize = new Size(880, 600);
             Size = new Size(settings.WindowWidth, settings.WindowHeight);
+
+            _mainMenu = CreateMenu(
+                out _searchViewMenu,
+                out _queueViewMenu,
+                out _focusKeywordMenu,
+                out _searchMenu,
+                out _addMenu,
+                out _refreshMenu,
+                out _cancelMenu,
+                out _retryMenu);
+            Controls.Add(_mainMenu);
+            MainMenuStrip = _mainMenu;
 
             _layout = CreateLayout();
             Controls.Add(_layout);
@@ -133,8 +152,6 @@ namespace Desktop.UI.Forms
             _layout.Controls.Add(_refresh, 2, 13);
             AddRow(_layout, _status, 14, 3);
 
-            _mainMenu = CreateMenu(out _searchViewMenu, out _queueViewMenu);
-            Menu = _mainMenu;
             ShowSearchView();
 
             _queueTimer = new Timer
@@ -144,6 +161,7 @@ namespace Desktop.UI.Forms
             };
             _queueTimer.Tick += QueueTimerTick;
 
+            EngineClientFactoryForTests = (baseUrl, token) => new EngineClient(baseUrl, token);
             _presenter = new MainPresenter(engineClient, this);
             SearchRequested += PresenterSearch;
             AddSelectedRequested += PresenterAdd;
@@ -164,10 +182,17 @@ namespace Desktop.UI.Forms
             };
         }
 
-        internal MainMenu MainMenuForTests
+        internal MenuStrip MainMenuForTests
         {
             get { return _mainMenu; }
         }
+
+        internal MenuStrip ShortcutMenuForTests
+        {
+            get { return _mainMenu; }
+        }
+
+        internal Func<string, string, IEngineClient> EngineClientFactoryForTests { get; set; }
 
         internal Timer QueueTimerForTests
         {
@@ -418,20 +443,10 @@ namespace Desktop.UI.Forms
             base.OnFormClosed(arguments);
         }
 
-        protected override bool ProcessCmdKey(ref Message message, Keys keyData)
-        {
-            if (keyData == (Keys.Control | Keys.D) && !_queue.Visible)
-            {
-                AddSelectedRequested?.Invoke(this, EventArgs.Empty);
-                return true;
-            }
-
-            return base.ProcessCmdKey(ref message, keyData);
-        }
-
         private static TableLayoutPanel CreateLayout()
         {
             TableLayoutPanel layout = new TableLayoutPanel();
+            layout.Name = "Layout";
             layout.Dock = DockStyle.Fill;
             layout.ColumnCount = 3;
             layout.RowCount = 15;
@@ -565,32 +580,88 @@ namespace Desktop.UI.Forms
             }
         }
 
-        private MainMenu CreateMenu(out MenuItem searchView, out MenuItem queueView)
+        private MenuStrip CreateMenu(
+            out ToolStripMenuItem searchView,
+            out ToolStripMenuItem queueView,
+            out ToolStripMenuItem focusKeyword,
+            out ToolStripMenuItem search,
+            out ToolStripMenuItem add,
+            out ToolStripMenuItem refresh,
+            out ToolStripMenuItem cancel,
+            out ToolStripMenuItem retry)
         {
-            MainMenu menu = new MainMenu();
+            MenuStrip menu = new MenuStrip();
             menu.Name = "主菜单";
+            menu.TabStop = false;
+            menu.TabIndex = 0;
 
-            MenuItem fileMenu = new MenuItem("文件");
-            MenuItem exitMenu = new MenuItem("退出", (sender, arguments) => Close());
-            fileMenu.MenuItems.Add(exitMenu);
+            ToolStripMenuItem fileMenu = new ToolStripMenuItem("文件");
+            fileMenu.DropDownItems.Add(new ToolStripMenuItem("退出", null, (sender, arguments) => Close()));
 
-            MenuItem viewMenu = new MenuItem("视图");
-            searchView = new MenuItem("搜索", (sender, arguments) => ShowSearchView());
-            queueView = new MenuItem("下载队列", (sender, arguments) => ShowQueueView());
-            searchView.Checked = true;
-            viewMenu.MenuItems.Add(searchView);
-            viewMenu.MenuItems.Add(queueView);
+            focusKeyword = CreateMenuItem(
+                "FocusKeyword",
+                "聚焦关键词",
+                Keys.Control | Keys.L,
+                (sender, arguments) => FocusKeyword());
+            search = CreateMenuItem("Search", "搜索", Keys.Control | Keys.Enter, SearchClicked);
+            add = CreateMenuItem("Add", "添加到下载队列", Keys.Control | Keys.D, AddClicked);
+            refresh = CreateMenuItem("Refresh", "刷新队列", Keys.F5, RefreshClicked);
+            cancel = CreateMenuItem("Cancel", "取消任务", Keys.Control | Keys.Delete, CancelClicked);
+            retry = CreateMenuItem("Retry", "重试任务", Keys.Control | Keys.R, RetryClicked);
+            ToolStripMenuItem actionMenu = new ToolStripMenuItem("操作");
+            actionMenu.DropDownItems.Add(focusKeyword);
+            actionMenu.DropDownItems.Add(search);
+            actionMenu.DropDownItems.Add(add);
+            actionMenu.DropDownItems.Add(new ToolStripSeparator());
+            actionMenu.DropDownItems.Add(refresh);
+            actionMenu.DropDownItems.Add(cancel);
+            actionMenu.DropDownItems.Add(retry);
 
-            MenuItem helpMenu = new MenuItem("帮助");
-            MenuItem keyboardMenu = new MenuItem(
+            searchView = CreateMenuItem("SearchView", "搜索", null, (sender, arguments) => ShowSearchView());
+            searchView.CheckOnClick = true;
+            queueView = CreateMenuItem("QueueView", "下载队列", null, (sender, arguments) => ShowQueueView());
+            queueView.CheckOnClick = true;
+            ToolStripMenuItem viewMenu = new ToolStripMenuItem("视图");
+            viewMenu.DropDownItems.Add(searchView);
+            viewMenu.DropDownItems.Add(queueView);
+
+            ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助");
+            helpMenu.DropDownItems.Add(new ToolStripMenuItem(
                 "键盘说明",
-                (sender, arguments) => StatusText = "Tab 切换，Enter 执行，空格勾选音源，Ctrl+D 添加选中歌曲，视图菜单切换结果和队列。");
-            helpMenu.MenuItems.Add(keyboardMenu);
+                null,
+                (sender, arguments) => StatusText = "Ctrl+L 聚焦关键词，Ctrl+Enter 搜索，Ctrl+D 添加，F5 刷新队列，Ctrl+Delete 取消，Ctrl+R 重试。"));
 
-            menu.MenuItems.Add(fileMenu);
-            menu.MenuItems.Add(viewMenu);
-            menu.MenuItems.Add(helpMenu);
+            menu.Items.Add(fileMenu);
+            menu.Items.Add(actionMenu);
+            menu.Items.Add(viewMenu);
+            menu.Items.Add(helpMenu);
             return menu;
+        }
+
+        private static ToolStripMenuItem CreateMenuItem(
+            string name,
+            string text,
+            Keys? shortcutKeys,
+            EventHandler clicked)
+        {
+            ToolStripMenuItem item = new ToolStripMenuItem(text, null, clicked);
+            item.Name = name;
+            if (shortcutKeys.HasValue)
+            {
+                item.ShortcutKeys = shortcutKeys.Value;
+            }
+
+            return item;
+        }
+
+        private void FocusKeyword()
+        {
+            if (_keyword.Visible && _keyword.Enabled && _keyword.CanFocus)
+            {
+                _keyword.Focus();
+            }
+
+            FocusKeywordRequested?.Invoke(this, EventArgs.Empty);
         }
 
         private void ShowSearchView()
@@ -609,6 +680,12 @@ namespace Desktop.UI.Forms
             _refresh.Visible = false;
             _searchViewMenu.Checked = true;
             _queueViewMenu.Checked = false;
+            _focusKeywordMenu.Enabled = true;
+            _searchMenu.Enabled = true;
+            _addMenu.Enabled = true;
+            _refreshMenu.Enabled = false;
+            _cancelMenu.Enabled = false;
+            _retryMenu.Enabled = false;
         }
 
         private void ShowQueueView()
@@ -627,6 +704,12 @@ namespace Desktop.UI.Forms
             _refresh.Visible = true;
             _searchViewMenu.Checked = false;
             _queueViewMenu.Checked = true;
+            _focusKeywordMenu.Enabled = false;
+            _searchMenu.Enabled = false;
+            _addMenu.Enabled = false;
+            _refreshMenu.Enabled = true;
+            _cancelMenu.Enabled = true;
+            _retryMenu.Enabled = true;
         }
 
         private void SearchClicked(object sender, EventArgs arguments)
@@ -713,6 +796,11 @@ namespace Desktop.UI.Forms
             await RunPresenterOperation(() => _presenter.RetrySelectedAsync()).ConfigureAwait(true);
         }
 
+        internal Task ConnectionTestForTestsAsync()
+        {
+            return TestConnectionAsync();
+        }
+
         private async Task TestConnectionAsync()
         {
             string baseUrl = _baseUrl.Text.Trim();
@@ -733,13 +821,14 @@ namespace Desktop.UI.Forms
             MainPresenter candidate = null;
             try
             {
-                candidate = new MainPresenter(new EngineClient(baseUrl, token), this);
+                candidate = new MainPresenter(EngineClientFactoryForTests(baseUrl, token), this);
                 await candidate.InitializeAsync().ConfigureAwait(true);
                 if (string.IsNullOrEmpty(ErrorTextValue) && _status.Text == "Connected")
                 {
                     _presenter = candidate;
                     _settings = ReadCurrentSettings();
                     _settingsStore.Save(_settings);
+                    StatusText = "连接成功";
                 }
             }
             catch (Exception exception)

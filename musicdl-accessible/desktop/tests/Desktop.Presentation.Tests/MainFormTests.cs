@@ -89,14 +89,15 @@ namespace Desktop.Presentation.Tests
                 Assert.True(queue.MultiSelect);
                 Assert.False(queue.HideSelection);
 
-                MainMenu menu = form.MainMenuForTests;
+                MenuStrip menu = form.MainMenuForTests;
                 Assert.Equal("主菜单", menu.Name);
                 Assert.Equal(
-                    new[] { "文件", "视图", "帮助" },
-                    menu.MenuItems.Cast<MenuItem>().Select(item => item.Text).ToArray());
+                    new[] { "文件", "操作", "视图", "帮助" },
+                    menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
                 Assert.Equal(
                     new[] { "搜索", "下载队列" },
-                    menu.MenuItems[1].MenuItems.Cast<MenuItem>().Select(item => item.Text).ToArray());
+                    menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text == "视图")
+                        .DropDownItems.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
             }
             finally
             {
@@ -249,10 +250,9 @@ namespace Desktop.Presentation.Tests
                     SwitchToSearchView(form);
                 }
 
-                bool handled = SendProcessCmdKey(form, Keys.Control | Keys.D);
+                ClickMenuItem(form, "Add");
 
                 Assert.Equal(queueView ? 0 : 1, addCalls);
-                Assert.Equal(!queueView, handled);
             }
             finally
             {
@@ -548,28 +548,20 @@ namespace Desktop.Presentation.Tests
 
         private static void SwitchToQueueView(MainForm form)
         {
-            form.MainMenuForTests.MenuItems[1].MenuItems[1].PerformClick();
+            ClickMenuItem(form, "QueueView");
         }
 
         private static void SwitchToSearchView(MainForm form)
         {
-            form.MainMenuForTests.MenuItems[1].MenuItems[0].PerformClick();
+            ClickMenuItem(form, "SearchView");
         }
 
-        private static bool SendProcessCmdKey(Form form, Keys keyData)
+        private static void ClickMenuItem(MainForm form, string name)
         {
-            MethodInfo method = typeof(Control).GetMethod(
-                "ProcessCmdKey",
-                BindingFlags.Instance | BindingFlags.NonPublic,
-                null,
-                new[] { typeof(Message).MakeByRefType(), typeof(Keys) },
-                null);
-            var arguments = new object[]
-            {
-                Message.Create(IntPtr.Zero, 0x0100, IntPtr.Zero, IntPtr.Zero),
-                keyData
-            };
-            return (bool)method.Invoke(form, arguments);
+            form.MainMenuForTests.Items.OfType<ToolStripMenuItem>()
+                .SelectMany(item => item.DropDownItems.OfType<ToolStripMenuItem>())
+                .Single(item => item.Name == name)
+                .PerformClick();
         }
 
         private static MainForm CreateForm(FakeEngineClient client = null)
