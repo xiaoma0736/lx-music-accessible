@@ -511,9 +511,9 @@ Task RetrySelectedAsync();
 ```
 
 - [ ] Step 1: Write fake classes and failing presenter tests:
-  - initialization loads health and all sources;
+  - initialization loads health and all enabled sources;
   - search sends explicitly selected source IDs and replaces results;
-  - when no source is selected, search uses all source IDs returned by `SourcesAsync`;
+  - when no source is selected, search uses all enabled IDs returned by `SourcesAsync`;
   - search failure sets visible `ErrorText` and keeps prior results;
   - one source failing does not prevent successful source results from being shown;
   - add selected creates one task per selected song and refreshes queue;
@@ -794,4 +794,5 @@ git commit -m "docs(windows): complete nvda core audit"
 - [ ] Keyboard-only workflow passes without mouse.
 - [ ] High contrast and DPI scaling checks pass.
 - [ ] Manual NVDA audit is recorded with no open blockers.
+
 
