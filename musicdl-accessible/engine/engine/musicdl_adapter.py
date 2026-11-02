@@ -76,7 +76,7 @@ def build_musicdl_client(
     work_dir: Path,
     search_size: int,
 ) -> Any:
-    from musicdl import MusicClient
+    from musicdl.musicdl import MusicClient
 
     return MusicClient(
         music_sources=[source],

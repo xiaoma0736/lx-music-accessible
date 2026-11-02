@@ -99,7 +99,7 @@ def download_worker(payload_path: Path, result_path: Path) -> None:
         "file_path": None,
     }
     try:
-        from musicdl import MusicClient
+        from musicdl.musicdl import MusicClient
         from musicdl.modules.utils.data import SongInfo
 
         with payload_path.open("rb") as stream:
