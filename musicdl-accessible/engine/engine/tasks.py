@@ -68,7 +68,7 @@ class TaskManager:
             self._cancel(task)
             return
         try:
-            handle = self.adapter.start_download(self.records[task_id], task_id)
+            handle = self.adapter.start_download(self.records[task_id], task_id, self.download_dir)
             self.handles[task_id] = handle
             if task_id in self.pending_cancels:
                 handle.cancel()

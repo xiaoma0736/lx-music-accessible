@@ -35,7 +35,7 @@ class MusicDLAdapterLike(Protocol):
     def sources(self) -> list[SourceInfo]: ...
     def search(self, keyword: str, limit_per_source: int = 5) -> SearchPage: ...
     def get_record(self, song_id: str) -> SongRecord: ...
-    def start_download(self, record: SongRecord, task_id: str) -> DownloadHandle: ...
+    def start_download(self, record: SongRecord, task_id: str, download_dir: Path) -> DownloadHandle: ...
 
 
 def stable_song_id(source: str, raw: dict[str, Any]) -> str:
@@ -118,7 +118,7 @@ class FakeMusicDLAdapter:
     def get_record(self, song_id: str) -> SongRecord:
         return self.records[song_id]
 
-    def start_download(self, record: SongRecord, task_id: str) -> DownloadHandle:
+    def start_download(self, record: SongRecord, task_id: str, download_dir: Path) -> DownloadHandle:
         from .downloader import FakeDownloadHandle
 
-        return FakeDownloadHandle(record=record, task_id=task_id)
+        return FakeDownloadHandle(record=record, task_id=task_id, output_dir=download_dir)
