@@ -84,7 +84,7 @@ musicdl-accessible/desktop/
 - Create: `musicdl-accessible/desktop/global.json`
 - Create: `musicdl-accessible/desktop/Directory.Build.props`
 - Create: `musicdl-accessible/desktop/WindowsCore.sln`
-- Create: four initial `.csproj` files listed above.
+- Create: five initial `.csproj` files listed in Tasks 1–2.
 - Create: `src/Desktop.UI/Program.cs`.
 
 **Interfaces:**
@@ -512,7 +512,8 @@ Task RetrySelectedAsync();
 
 - [ ] Step 1: Write fake classes and failing presenter tests:
   - initialization loads health and all sources;
-  - search sends selected source IDs and replaces results;
+  - search sends explicitly selected source IDs and replaces results;
+  - when no source is selected, search uses all source IDs returned by `SourcesAsync`;
   - search failure sets visible `ErrorText` and keeps prior results;
   - one source failing does not prevent successful source results from being shown;
   - add selected creates one task per selected song and refreshes queue;
@@ -793,3 +794,4 @@ git commit -m "docs(windows): complete nvda core audit"
 - [ ] Keyboard-only workflow passes without mouse.
 - [ ] High contrast and DPI scaling checks pass.
 - [ ] Manual NVDA audit is recorded with no open blockers.
+
