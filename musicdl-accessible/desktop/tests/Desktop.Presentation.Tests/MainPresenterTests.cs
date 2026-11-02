@@ -154,7 +154,7 @@ public sealed class MainPresenterTests
         Assert.Equal(new[] { "song1", "song2" }, client.CreatedSongIds.ToArray());
         Assert.Equal(1, client.ListTasksCalls);
         Assert.Equal(new[] { "task1" }, view.Tasks.Select(task => task.TaskId).ToArray());
-        Assert.Empty(view.SelectedSongIds);
+        Assert.Equal(new[] { "song1", "song2" }, view.SelectedSongIds.ToArray());
         Assert.False(view.IsBusy);
     }
 

@@ -39,7 +39,6 @@ public sealed class FakeMainView : IMainView
     public void SetTasks(IReadOnlyList<DownloadTask> tasks)
     {
         Tasks = Copy<DownloadTask>(tasks);
-        SelectedSongIds = new List<string>();
     }
 
     public IReadOnlyList<string> GetSelectedSourceIds()

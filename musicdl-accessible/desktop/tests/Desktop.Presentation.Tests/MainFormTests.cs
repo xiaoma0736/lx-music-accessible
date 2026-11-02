@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Linq;
 using System.Windows.Forms;
 using Desktop.Models;
@@ -157,6 +158,106 @@ namespace Desktop.Presentation.Tests
         }
 
         [Fact]
+        public void Main_form_shows_add_button_in_search_view()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                Button add = Find<Button>(form, "Add");
+
+                Assert.True(add.Visible);
+                Assert.True(add.TabStop);
+                Assert.Equal(7, add.TabIndex);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Main_form_preserves_search_and_queue_selection_across_set_tasks()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                var songs = new[]
+                {
+                    new Song { SongId = "song-1", Title = "歌曲一" },
+                    new Song { SongId = "song-2", Title = "歌曲二" }
+                };
+                form.SetSearchResults(songs);
+                ListView results = Find<ListView>(form, "SearchResults");
+                IntPtr _ = results.Handle;
+                results.SelectedIndices.Add(0);
+                results.SelectedIndices.Add(1);
+                form.SyncSearchSelectionForTests();
+
+                var originalTasks = new[]
+                {
+                    new DownloadTask { TaskId = "task-1", Title = "任务一" },
+                    new DownloadTask { TaskId = "task-2", Title = "任务二" },
+                    new DownloadTask { TaskId = "task-3", Title = "任务三" }
+                };
+                form.SetTasks(originalTasks);
+                ListView queue = Find<ListView>(form, "Queue");
+                IntPtr __ = queue.Handle;
+                queue.SelectedIndices.Add(0);
+                queue.SelectedIndices.Add(2);
+
+                var refreshedTasks = new[]
+                {
+                    new DownloadTask { TaskId = "task-2", Title = "任务二" },
+                    new DownloadTask { TaskId = "task-3", Title = "任务三" },
+                    new DownloadTask { TaskId = "task-4", Title = "任务四" }
+                };
+                form.SetTasks(refreshedTasks);
+
+                Assert.Equal(new[] { "song-1", "song-2" }, form.GetSelectedSongIds().ToArray());
+                Assert.Equal(new[] { 0, 1 }, results.SelectedIndices.Cast<int>().ToArray());
+                Assert.Equal("task-3", form.GetSelectedTaskId());
+                Assert.Equal(new[] { 1 }, queue.SelectedIndices.Cast<int>().ToArray());
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Main_form_ctrl_d_adds_only_in_search_view(bool queueView)
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                int addCalls = 0;
+                form.AddSelectedRequested += (sender, arguments) => addCalls++;
+                if (queueView)
+                {
+                    SwitchToQueueView(form);
+                }
+                else
+                {
+                    SwitchToQueueView(form);
+                    SwitchToSearchView(form);
+                }
+
+                bool handled = SendProcessCmdKey(form, Keys.Control | Keys.D);
+
+                Assert.Equal(queueView ? 0 : 1, addCalls);
+                Assert.Equal(!queueView, handled);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
         public void Settings_store_round_trips_without_null_properties()
         {
             string path = Path.Combine(
@@ -194,6 +295,32 @@ namespace Desktop.Presentation.Tests
                     Directory.Delete(root, true);
                 }
             }
+        }
+
+        private static void SwitchToQueueView(MainForm form)
+        {
+            form.MainMenuForTests.MenuItems[1].MenuItems[1].PerformClick();
+        }
+
+        private static void SwitchToSearchView(MainForm form)
+        {
+            form.MainMenuForTests.MenuItems[1].MenuItems[0].PerformClick();
+        }
+
+        private static bool SendProcessCmdKey(Form form, Keys keyData)
+        {
+            MethodInfo method = typeof(Control).GetMethod(
+                "ProcessCmdKey",
+                BindingFlags.Instance | BindingFlags.NonPublic,
+                null,
+                new[] { typeof(Message).MakeByRefType(), typeof(Keys) },
+                null);
+            var arguments = new object[]
+            {
+                Message.Create(IntPtr.Zero, 0x0100, IntPtr.Zero, IntPtr.Zero),
+                keyData
+            };
+            return (bool)method.Invoke(form, arguments);
         }
 
         private static MainForm CreateForm(FakeEngineClient client = null)

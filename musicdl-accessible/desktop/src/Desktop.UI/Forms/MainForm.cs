@@ -270,11 +270,10 @@ namespace Desktop.UI.Forms
         }
         public void SetTasks(IReadOnlyList<DownloadTask> tasks)
         {
+            List<string> selectedTaskIds = GetSelectedTaskIds();
             _queue.BeginUpdate();
             try
             {
-                _searchResults.SelectedItems.Clear();
-                _queue.SelectedItems.Clear();
                 _queue.Items.Clear();
                 if (tasks != null)
                 {
@@ -294,6 +293,14 @@ namespace Desktop.UI.Forms
                         item.Name = task.TaskId;
                         item.Tag = task;
                         _queue.Items.Add(item);
+                    }
+
+                    foreach (ListViewItem item in _queue.Items)
+                    {
+                        if (item != null && selectedTaskIds.Contains(item.Name))
+                        {
+                            item.Selected = true;
+                        }
                     }
                 }
             }
@@ -322,6 +329,20 @@ namespace Desktop.UI.Forms
         {
             return new List<string>(_selectedSongIds);
         }
+        private List<string> GetSelectedTaskIds()
+        {
+            List<string> ids = new List<string>();
+            foreach (ListViewItem item in _queue.SelectedItems)
+            {
+                if (item != null && !string.IsNullOrEmpty(item.Name) && !ids.Contains(item.Name))
+                {
+                    ids.Add(item.Name);
+                }
+            }
+
+            return ids;
+        }
+
         public string GetSelectedTaskId()
         {
             if (_queue.SelectedItems.Count == 0)
@@ -345,7 +366,7 @@ namespace Desktop.UI.Forms
 
         protected override bool ProcessCmdKey(ref Message message, Keys keyData)
         {
-            if (keyData == (Keys.Control | Keys.D))
+            if (keyData == (Keys.Control | Keys.D) && !_queue.Visible)
             {
                 AddSelectedRequested?.Invoke(this, EventArgs.Empty);
                 return true;
@@ -461,6 +482,7 @@ namespace Desktop.UI.Forms
             status.Height = 58;
             status.TextAlign = ContentAlignment.TopLeft;
             status.TabStop = false;
+            status.TabIndex = 12;
             status.Dock = DockStyle.Fill;
             return status;
         }
@@ -527,7 +549,7 @@ namespace Desktop.UI.Forms
             _search.Visible = true;
             _searchResults.Visible = true;
             _queue.Visible = false;
-            _add.Visible = false;
+            _add.Visible = true;
             _cancel.Visible = false;
             _retry.Visible = false;
             _refresh.Visible = false;
