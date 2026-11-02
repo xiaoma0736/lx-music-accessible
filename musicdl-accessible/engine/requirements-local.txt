@@ -1,0 +1,2 @@
+﻿# Personal local development dependency. Do not redistribute the derived package.
+-e ../../musicdl
