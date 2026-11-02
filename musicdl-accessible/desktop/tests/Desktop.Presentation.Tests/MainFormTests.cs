@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using Desktop.Models;
+using Desktop.UI.Forms;
+using Desktop.UI.Settings;
+using Xunit;
+
+namespace Desktop.Presentation.Tests
+{
+    public sealed class MainFormTests
+    {
+        [Fact]
+        public void Main_form_uses_accessible_control_contract()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                Assert.Equal(System.Drawing.SystemFonts.MessageBoxFont, form.Font);
+                Assert.Equal(AutoScaleMode.Dpi, form.AutoScaleMode);
+
+                TextBox baseUrl = Find<TextBox>(form, "BaseUrl");
+                TextBox token = Find<TextBox>(form, "Token");
+                Button connect = Find<Button>(form, "Connect");
+                TextBox keyword = Find<TextBox>(form, "Keyword");
+                CheckedListBox sources = Find<CheckedListBox>(form, "Sources");
+                Button search = Find<Button>(form, "Search");
+                ListView results = Find<ListView>(form, "SearchResults");
+                Button add = Find<Button>(form, "Add");
+                ListView queue = Find<ListView>(form, "Queue");
+                Button cancel = Find<Button>(form, "Cancel");
+                Button retry = Find<Button>(form, "Retry");
+                Button refresh = Find<Button>(form, "Refresh");
+                Label status = Find<Label>(form, "Status");
+
+                Assert.Equal("引擎地址", baseUrl.AccessibleName);
+                Assert.Equal("访问令牌", token.AccessibleName);
+                Assert.Equal("连接测试", connect.AccessibleName);
+                Assert.Equal("关键词", keyword.AccessibleName);
+                Assert.Equal("音源", sources.AccessibleName);
+                Assert.Equal("搜索", search.AccessibleName);
+                Assert.Equal("搜索结果", results.AccessibleName);
+                Assert.Equal("添加到下载队列", add.AccessibleName);
+                Assert.Equal("下载队列", queue.AccessibleName);
+                Assert.Equal("取消任务", cancel.AccessibleName);
+                Assert.Equal("重试任务", retry.AccessibleName);
+                Assert.Equal("刷新队列", refresh.AccessibleName);
+                Assert.Equal("状态", status.AccessibleName);
+
+                Assert.Equal(0, baseUrl.TabIndex);
+                Assert.Equal(1, token.TabIndex);
+                Assert.Equal(2, connect.TabIndex);
+                Assert.Equal(3, keyword.TabIndex);
+                Assert.Equal(4, sources.TabIndex);
+                Assert.Equal(5, search.TabIndex);
+                Assert.Equal(6, results.TabIndex);
+                Assert.Equal(7, add.TabIndex);
+                Assert.Equal(8, queue.TabIndex);
+                Assert.Equal(9, cancel.TabIndex);
+                Assert.Equal(10, retry.TabIndex);
+                Assert.Equal(11, refresh.TabIndex);
+                Assert.Equal(12, status.TabIndex);
+
+                Assert.True(token.TabStop);
+                Assert.True(token.UseSystemPasswordChar);
+                Assert.Equal("用于引擎身份验证，不会完整显示", token.AccessibleDescription);
+                Assert.True(results.TabStop);
+                Assert.True(queue.TabStop);
+                Assert.False(status.TabStop);
+
+                Assert.Equal(
+                    new[] { "标题", "歌手", "专辑", "音源", "音质", "时长" },
+                    ColumnNames(results));
+                Assert.Equal(
+                    new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" },
+                    ColumnNames(queue));
+                Assert.Equal(View.Details, results.View);
+                Assert.True(results.FullRowSelect);
+                Assert.True(results.MultiSelect);
+                Assert.False(results.HideSelection);
+                Assert.Equal(View.Details, queue.View);
+                Assert.True(queue.FullRowSelect);
+                Assert.True(queue.MultiSelect);
+                Assert.False(queue.HideSelection);
+
+                MainMenu menu = form.MainMenuForTests;
+                Assert.Equal("主菜单", menu.Name);
+                Assert.Equal(
+                    new[] { "文件", "视图", "帮助" },
+                    menu.MenuItems.Cast<MenuItem>().Select(item => item.Text).ToArray());
+                Assert.Equal(
+                    new[] { "搜索", "下载队列" },
+                    menu.MenuItems[1].MenuItems.Cast<MenuItem>().Select(item => item.Text).ToArray());
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Main_form_renders_data_and_selection_does_not_call_engine()
+        {
+            var client = new FakeEngineClient();
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.SetSources(new[]
+                {
+                    new SourceInfo { Id = "netease", DisplayName = "网易云音乐", Enabled = true },
+                    new SourceInfo { Id = "qq", DisplayName = "QQ 音乐", Enabled = true }
+                });
+                Find<CheckedListBox>(form, "Sources").SetItemChecked(1, true);
+                Assert.Equal(new[] { "qq" }, form.GetSelectedSourceIds().ToArray());
+
+                var song = new Song
+                {
+                    SongId = "song-1",
+                    Title = "测试歌曲",
+                    Artists = new[] { "歌手" },
+                    Album = "专辑",
+                    Source = "qq",
+                    Ext = "mp3",
+                    DurationSeconds = 185
+                };
+                form.SetSearchResults(new[] { song });
+                ListView results = Find<ListView>(form, "SearchResults");
+                IntPtr _ = results.Handle;
+                results.SelectedIndices.Add(0);
+                form.SyncSearchSelectionForTests();
+                Assert.Equal("song-1", ((Song)results.Items[0].Tag).SongId);
+                Assert.Equal(new[] { "song-1" }, form.GetSelectedSongIds().ToArray());
+
+                var task = new DownloadTask
+                {
+                    TaskId = "task-1",
+                    Title = "测试歌曲",
+                    Source = "qq",
+                    Status = TaskStatus.Downloading
+                };
+                form.SetTasks(new[] { task });
+                ListView queue = Find<ListView>(form, "Queue");
+                Assert.Equal("task-1", queue.Items[0].Name);
+                Assert.Same(task, queue.Items[0].Tag);
+
+                Assert.Equal(0, client.HealthCalls);
+                Assert.Equal(0, client.SourcesCalls);
+                Assert.Empty(client.SearchRequests);
+                Assert.Equal(0, client.ListTasksCalls);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Settings_store_round_trips_without_null_properties()
+        {
+            string path = Path.Combine(
+                Path.GetTempPath(),
+                "MusicDLAccessibleTests",
+                Guid.NewGuid().ToString("N"),
+                "settings.json");
+            try
+            {
+                var store = new AppSettingsStore(path);
+                var settings = new AppSettings
+                {
+                    BaseUrl = "http://127.0.0.1:8765",
+                    Token = "local-token",
+                    SelectedSourceIds = new List<string> { "qq" },
+                    WindowWidth = 1150,
+                    WindowHeight = 760
+                };
+
+                store.Save(settings);
+                AppSettings loaded = store.Load();
+
+                Assert.Equal(settings.BaseUrl, loaded.BaseUrl);
+                Assert.Equal(settings.Token, loaded.Token);
+                Assert.Equal(settings.SelectedSourceIds, loaded.SelectedSourceIds);
+                Assert.Equal(settings.WindowWidth, loaded.WindowWidth);
+                Assert.Equal(settings.WindowHeight, loaded.WindowHeight);
+                Assert.True(File.ReadAllText(path).IndexOf("\"Token\": null", StringComparison.Ordinal) < 0);
+            }
+            finally
+            {
+                string root = Path.GetDirectoryName(Path.GetDirectoryName(path));
+                if (root != null && Directory.Exists(root))
+                {
+                    Directory.Delete(root, true);
+                }
+            }
+        }
+
+        private static MainForm CreateForm(FakeEngineClient client = null)
+        {
+            return new MainForm(
+                client ?? new FakeEngineClient(),
+                new AppSettings(),
+                new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")));
+        }
+
+        private static T Find<T>(Control owner, string name) where T : Control
+        {
+            return owner.Controls.Find(name, true).OfType<T>().Single();
+        }
+
+        private static string[] ColumnNames(ListView listView)
+        {
+            return listView.Columns.Cast<ColumnHeader>().Select(column => column.Text).ToArray();
+        }
+    }
+}

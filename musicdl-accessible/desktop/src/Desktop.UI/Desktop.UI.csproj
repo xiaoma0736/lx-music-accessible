@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>Desktop.UI</RootNamespace>
@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Desktop.ApiClient\Desktop.ApiClient.csproj" />
     <ProjectReference Include="..\Desktop.Models\Desktop.Models.csproj" />
+    <InternalsVisibleTo Include="Desktop.Presentation.Tests" />
   </ItemGroup>
 </Project>

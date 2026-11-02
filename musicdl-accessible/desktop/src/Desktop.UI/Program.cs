@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Windows.Forms;
+using Desktop.UI.Forms;
+using Desktop.UI.Settings;
 
 namespace Desktop.UI
 {
@@ -10,7 +12,10 @@ namespace Desktop.UI
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Forms.MainForm());
+
+            AppSettingsStore settingsStore = new AppSettingsStore();
+            AppSettings settings = settingsStore.Load();
+            Application.Run(new MainForm(new ApiClient.EngineClient(settings.BaseUrl, settings.Token), settings, settingsStore));
         }
     }
 }
