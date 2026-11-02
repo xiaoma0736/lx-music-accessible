@@ -1,0 +1,155 @@
+﻿from pathlib import Path
+import os
+from typing import Annotated, Optional
+
+from fastapi import Depends, FastAPI, Header, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
+from .errors import EngineError, EngineErrorCode
+from .models import (
+    DownloadRequest,
+    DownloadTask,
+    EngineInfo,
+    EngineSettings,
+    SearchRequest,
+    SourceInfo,
+)
+from .tasks import TaskManager
+
+
+def create_app(
+    adapter: Optional[MusicDLAdapterLike] = None,
+    token: str | None = None,
+    download_dir: Optional[Path] = None,
+) -> FastAPI:
+    root_download_dir = Path(download_dir or Path("downloads"))
+    if adapter is None:
+        from .musicdl_adapter import MusicDLAdapter
+
+        selected_adapter = MusicDLAdapter(work_dir=root_download_dir)
+    else:
+        selected_adapter = adapter
+    task_manager = TaskManager(selected_adapter, download_dir=root_download_dir)
+    settings = EngineSettings(
+        enabled_sources=[source.id for source in selected_adapter.sources()],
+        download_dir=str(root_download_dir),
+    )
+    if token is None:
+        token = os.getenv("ENGINE_TOKEN")
+    if not token:
+        raise RuntimeError("Set ENGINE_TOKEN before starting the LAN engine.")
+
+    app = FastAPI(
+        title="musicdl Accessible Engine",
+        version="0.1.0",
+    )
+
+    @app.exception_handler(EngineError)
+    async def engine_error_handler(request: Request, error: EngineError):
+        return JSONResponse(
+            status_code=error.status_code,
+            content={
+                "detail": {
+                    "code": error.code.value,
+                    "message": error.message,
+                    "details": error.details,
+                }
+            },
+        )
+
+    def authorized(
+        x_engine_token: Annotated[str | None, Header()] = None,
+    ) -> None:
+        if x_engine_token != token:
+            raise EngineError(
+                EngineErrorCode.unauthorized,
+                "Invalid engine token.",
+            )
+
+    @app.get("/health", response_model=EngineInfo)
+    def health(_: None = Depends(authorized)) -> EngineInfo:
+        return EngineInfo(
+            engine_version="0.1.0",
+            api_version="v1",
+            musicdl_version="2.14.0",
+        )
+
+    @app.get("/sources", response_model=list[SourceInfo])
+    def sources(_: None = Depends(authorized)) -> list[SourceInfo]:
+        return selected_adapter.sources()
+
+    @app.post("/search")
+    def search(request: SearchRequest, _: None = Depends(authorized)):
+        page = selected_adapter.search(
+            request.keyword,
+            request.limit_per_source,
+        )
+        return page.response.model_dump()
+
+    @app.post("/downloads", response_model=DownloadTask)
+    def create_download(
+        request: DownloadRequest,
+        _: None = Depends(authorized),
+    ) -> DownloadTask:
+        return task_manager.create(request)
+
+    @app.get("/downloads", response_model=list[DownloadTask])
+    def downloads(_: None = Depends(authorized)) -> list[DownloadTask]:
+        task_manager.poll_once()
+        return task_manager.list_tasks()
+
+    @app.get("/downloads/{task_id}", response_model=DownloadTask)
+    def download(task_id: str, _: None = Depends(authorized)) -> DownloadTask:
+        task_manager.poll_once()
+        return task_manager.get(task_id)
+
+    @app.post("/downloads/{task_id}/cancel", response_model=DownloadTask)
+    def cancel(task_id: str, _: None = Depends(authorized)) -> DownloadTask:
+        return task_manager.cancel(task_id)
+
+    @app.post("/downloads/{task_id}/retry", response_model=DownloadTask)
+    def retry(task_id: str, _: None = Depends(authorized)) -> DownloadTask:
+        return task_manager.retry(task_id)
+
+    @app.get("/downloads/{task_id}/file")
+    def download_file(task_id: str, _: None = Depends(authorized)):
+        path = task_manager.file_path(task_id)
+        return FileResponse(path, filename=path.name)
+
+    @app.get("/settings", response_model=EngineSettings)
+    def get_settings(_: None = Depends(authorized)) -> EngineSettings:
+        return settings
+
+    @app.put("/settings", response_model=EngineSettings)
+    def put_settings(
+        new_settings: EngineSettings,
+        _: None = Depends(authorized),
+    ) -> EngineSettings:
+        nonlocal settings
+        settings = new_settings
+        return settings
+
+    @app.get("/events")
+    def events(after_id: int = 0, _: None = Depends(authorized)):
+        task_manager.poll_once()
+        return {"events": task_manager.events(after_id=after_id)}
+
+    return app
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run(
+        "engine.app:create_app",
+        factory=True,
+        host="127.0.0.1",
+        port=8765,
+    )
+
+
+if __name__ == "__main__":
+    main()
+
