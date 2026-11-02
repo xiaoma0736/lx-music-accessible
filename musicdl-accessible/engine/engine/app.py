@@ -1,4 +1,5 @@
 ﻿from pathlib import Path
+import os
 from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, Header, Request
@@ -20,16 +21,26 @@ from .tasks import TaskManager
 
 def create_app(
     adapter: Optional[MusicDLAdapterLike] = None,
-    token: str = "change-me",
+    token: str | None = None,
     download_dir: Optional[Path] = None,
 ) -> FastAPI:
-    selected_adapter = adapter or FakeMusicDLAdapter()
     root_download_dir = Path(download_dir or Path("downloads"))
+    if adapter is None:
+        from .musicdl_adapter import MusicDLAdapter
+
+        selected_adapter = MusicDLAdapter(work_dir=root_download_dir)
+    else:
+        selected_adapter = adapter
     task_manager = TaskManager(selected_adapter, download_dir=root_download_dir)
     settings = EngineSettings(
         enabled_sources=[source.id for source in selected_adapter.sources()],
         download_dir=str(root_download_dir),
     )
+    if token is None:
+        token = os.getenv("ENGINE_TOKEN")
+    if not token:
+        raise RuntimeError("Set ENGINE_TOKEN before starting the LAN engine.")
+
     app = FastAPI(
         title="musicdl Accessible Engine",
         version="0.1.0",
@@ -141,3 +152,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
