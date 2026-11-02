@@ -1,2 +1,4 @@
-﻿# Personal local development dependency. Do not redistribute the derived package.
--e ../../musicdl
+# Stable upstream dependency for personal local use.
+# Prefer a private checkout when testing upstream fixes:
+# pip install -e <path-to-private-musicdl-checkout>
+musicdl==2.14.0
