@@ -39,12 +39,54 @@ namespace Desktop.ApiClient
             return await GetAsync<SourceInfo[]>("sources", cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+        public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
+        {
+            return PostAsync<DownloadTask>(
+                "downloads",
+                new DownloadRequest { SongId = songId },
+                cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<DownloadTask>> ListTasksAsync(CancellationToken cancellationToken)
+        {
+            DownloadTask[] tasks = await GetAsync<DownloadTask[]>("downloads", cancellationToken).ConfigureAwait(false);
+            return tasks;
+        }
+
+        public Task<DownloadTask> GetTaskAsync(string taskId, CancellationToken cancellationToken)
+        {
+            return GetAsync<DownloadTask>(
+                "downloads/" + Uri.EscapeDataString(taskId),
+                cancellationToken);
+        }
+
+        public Task<DownloadTask> CancelAsync(string taskId, CancellationToken cancellationToken)
+        {
+            return PostAsync<DownloadTask>(
+                "downloads/" + Uri.EscapeDataString(taskId) + "/cancel",
+                null,
+                cancellationToken);
+        }
+
+        public Task<DownloadTask> RetryAsync(string taskId, CancellationToken cancellationToken)
+        {
+            return PostAsync<DownloadTask>(
+                "downloads/" + Uri.EscapeDataString(taskId) + "/retry",
+                null,
+                cancellationToken);
+        }
+
+        public Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+        {
+            return PostAsync<SearchResponse>("search", request, cancellationToken);
+        }
+
+        private async Task<T> PostAsync<T>(string relativePath, object request, CancellationToken cancellationToken)
         {
             string requestJson = JsonConvert.SerializeObject(request);
             using (var content = new StringContent(requestJson, Encoding.UTF8, "application/json"))
             using (HttpResponseMessage response = await _httpClient
-                .PostAsync(BuildRequestUri("search"), content, cancellationToken)
+                .PostAsync(BuildRequestUri(relativePath), content, cancellationToken)
                 .ConfigureAwait(false))
             {
                 string body = response.Content == null
@@ -56,11 +98,11 @@ namespace Desktop.ApiClient
                     throw CreateApiException(response.StatusCode, body);
                 }
 
-                SearchResponse result = JsonConvert.DeserializeObject<SearchResponse>(body);
+                T result = JsonConvert.DeserializeObject<T>(body);
                 if (result == null)
                 {
                     throw new EngineApiException(
-                        "Engine returned a null response for search.",
+                        "Engine returned a null response for " + relativePath + ".",
                         null,
                         (int)response.StatusCode);
                 }
@@ -99,7 +141,7 @@ namespace Desktop.ApiClient
 
         private Uri BuildRequestUri(string relativePath)
         {
-            return new Uri(_baseUrl, relativePath);
+            return new Uri(_baseUrl.AbsoluteUri + relativePath);
         }
 
         private static Uri NormalizeBaseUrl(Uri baseUrl)

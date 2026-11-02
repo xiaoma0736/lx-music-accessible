@@ -12,5 +12,15 @@ namespace Desktop.ApiClient
         Task<IReadOnlyList<SourceInfo>> SourcesAsync(CancellationToken cancellationToken);
 
         Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken);
+
+        Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken);
+
+        Task<IReadOnlyList<DownloadTask>> ListTasksAsync(CancellationToken cancellationToken);
+
+        Task<DownloadTask> GetTaskAsync(string taskId, CancellationToken cancellationToken);
+
+        Task<DownloadTask> CancelAsync(string taskId, CancellationToken cancellationToken);
+
+        Task<DownloadTask> RetryAsync(string taskId, CancellationToken cancellationToken);
     }
 }

@@ -247,6 +247,162 @@ namespace Desktop.ApiClient.Tests
             Assert.Contains("\"code\":\"server_error\"", exception.Message);
         }
 
+        [Fact]
+        public async Task CreateDownloadAsyncPostsSongIdAndParsesTask()
+        {
+            HttpResponseMessage response = CreateHandler(HttpStatusCode.OK, new
+            {
+                task_id = "task-1",
+                song_id = "abc",
+                status = "queued"
+            }).Responder(null);
+            string capturedRequestJson = null;
+            var handler = new FakeHttpHandler
+            {
+                Responder = request =>
+                {
+                    capturedRequestJson = request.Content.ReadAsStringAsync().Result;
+                    return response;
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            DownloadTask task = await client.CreateDownloadAsync("abc", CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
+            Assert.Equal("/downloads", handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.Equal("{\"song_id\":\"abc\"}", capturedRequestJson);
+            Assert.True(handler.LastRequest.Headers.Contains("X-Engine-Token"));
+            Assert.Equal("task-1", task.TaskId);
+            Assert.Equal("abc", task.SongId);
+            Assert.Equal(Desktop.Models.TaskStatus.Queued, task.Status);
+        }
+
+        [Fact]
+        public async Task ListTasksAsyncGetsDownloadsAndParsesTasks()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new[]
+            {
+                new
+                {
+                    task_id = "task-1",
+                    song_id = "abc",
+                    source = "migu",
+                    title = "Song",
+                    status = "downloading",
+                    progress = 25
+                }
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            IReadOnlyList<DownloadTask> tasks = await client.ListTasksAsync(CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
+            Assert.Equal("/downloads", handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.True(handler.LastRequest.Headers.Contains("X-Engine-Token"));
+            DownloadTask task = Assert.Single(tasks);
+            Assert.Equal("task-1", task.TaskId);
+            Assert.Equal("abc", task.SongId);
+            Assert.Equal("migu", task.Source);
+            Assert.Equal("Song", task.Title);
+            Assert.Equal(Desktop.Models.TaskStatus.Downloading, task.Status);
+            Assert.Equal(25, task.Progress);
+        }
+
+        [Fact]
+        public async Task GetTaskAsyncGetsEscapedTaskUriAndParsesTask()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                task_id = "task/1?x= y",
+                song_id = "abc",
+                source = "migu",
+                title = "Song",
+                artists = new[] { "Artist One", "Artist Two" },
+                album = "Album",
+                status = "failed",
+                progress = 40,
+                downloaded_bytes = 128,
+                total_bytes = 512,
+                speed_bytes_per_second = 32,
+                error_code = "source_error",
+                error_message = "Download failed.",
+                created_at = "2026-01-01T00:00:00Z",
+                completed_at = "2026-01-01T00:01:00Z",
+                file_path = @"C:\Downloads\Song.mp3",
+                file_available = true
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            DownloadTask task = await client.GetTaskAsync("task/1?x= y", CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
+            Assert.Equal("/downloads/task%2F1%3Fx%3D%20y", handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.True(handler.LastRequest.Headers.Contains("X-Engine-Token"));
+            Assert.Equal("task/1?x= y", task.TaskId);
+            Assert.Equal("abc", task.SongId);
+            Assert.Equal("migu", task.Source);
+            Assert.Equal("Song", task.Title);
+            Assert.Equal(new[] { "Artist One", "Artist Two" }, task.Artists);
+            Assert.Equal("Album", task.Album);
+            Assert.Equal(Desktop.Models.TaskStatus.Failed, task.Status);
+            Assert.Equal(40, task.Progress);
+            Assert.Equal(128, task.DownloadedBytes);
+            Assert.Equal(512, task.TotalBytes);
+            Assert.Equal(32, task.SpeedBytesPerSecond);
+            Assert.Equal("source_error", task.ErrorCode);
+            Assert.Equal("Download failed.", task.ErrorMessage);
+            Assert.Equal("2026-01-01T00:00:00Z", task.CreatedAt);
+            Assert.Equal("2026-01-01T00:01:00Z", task.CompletedAt);
+            Assert.Equal(@"C:\Downloads\Song.mp3", task.FilePath);
+            Assert.True(task.FileAvailable);
+        }
+
+        [Fact]
+        public async Task CancelAsyncPostsEscapedTaskUriAndParsesCancelledTask()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                task_id = "task/1?x= y",
+                song_id = "abc",
+                status = "cancelled"
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            DownloadTask task = await client.CancelAsync("task/1?x= y", CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
+            Assert.Equal("/downloads/task%2F1%3Fx%3D%20y/cancel", handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.True(handler.LastRequest.Headers.Contains("X-Engine-Token"));
+            Assert.Equal("task/1?x= y", task.TaskId);
+            Assert.Equal("abc", task.SongId);
+            Assert.Equal(Desktop.Models.TaskStatus.Cancelled, task.Status);
+        }
+
+        [Fact]
+        public async Task RetryAsyncPostsEscapedTaskUriAndParsesTask()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                task_id = "task/1?x= y",
+                song_id = "abc",
+                status = "downloading",
+                error_code = (string)null,
+                error_message = (string)null
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            DownloadTask task = await client.RetryAsync("task/1?x= y", CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
+            Assert.Equal("/downloads/task%2F1%3Fx%3D%20y/retry", handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.True(handler.LastRequest.Headers.Contains("X-Engine-Token"));
+            Assert.Equal("task/1?x= y", task.TaskId);
+            Assert.Equal("abc", task.SongId);
+            Assert.Equal(Desktop.Models.TaskStatus.Downloading, task.Status);
+            Assert.Null(task.ErrorCode);
+            Assert.Null(task.ErrorMessage);
+        }
         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
         {
             return new FakeHttpHandler
