@@ -14,7 +14,15 @@ public sealed class FakeMainView : IMainView
     public string Keyword { get; set; }
     public string StatusText { get; set; }
     public string ErrorText { get; set; }
-    public bool IsBusy { get; set; }
+    private bool _isBusy;
+
+    public bool IsBusy
+    {
+        get { return _isBusy; }
+        set { SetIsBusy(value); }
+    }
+
+    public int IsBusyChangeCount { get; private set; }
     public bool QueueVisible { get; set; }
 
     public IReadOnlyList<SourceInfo> Sources { get; private set; } = new SourceInfo[0];
@@ -24,6 +32,12 @@ public sealed class FakeMainView : IMainView
     public IList<string> SelectedSourceIds { get; set; } = new List<string>();
     public IList<string> SelectedSongIds { get; set; } = new List<string>();
     public string SelectedTaskId { get; set; }
+
+    public void SetIsBusy(bool isBusy)
+    {
+        _isBusy = isBusy;
+        IsBusyChangeCount++;
+    }
 
     public void SetSources(IReadOnlyList<SourceInfo> sources)
     {

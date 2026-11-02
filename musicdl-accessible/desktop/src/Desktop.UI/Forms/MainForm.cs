@@ -31,6 +31,7 @@ namespace Desktop.UI.Forms
         private readonly Button _retry;
         private readonly Button _refresh;
         private readonly Label _status;
+        private readonly Timer _queueTimer;
         private readonly MainMenu _mainMenu;
         private readonly MenuItem _searchViewMenu;
         private readonly MenuItem _queueViewMenu;
@@ -129,6 +130,13 @@ namespace Desktop.UI.Forms
             Menu = _mainMenu;
             ShowSearchView();
 
+            _queueTimer = new Timer
+            {
+                Interval = 1000,
+                Enabled = false
+            };
+            _queueTimer.Tick += QueueTimerTick;
+
             _presenter = new MainPresenter(engineClient, this);
             SearchRequested += PresenterSearch;
             AddSelectedRequested += PresenterAdd;
@@ -139,12 +147,24 @@ namespace Desktop.UI.Forms
             {
                 ApplySettings(_settings);
                 await RunPresenterOperation(() => _presenter.InitializeAsync()).ConfigureAwait(true);
+                if (!IsDisposed
+                    && !Disposing
+                    && string.IsNullOrEmpty(ErrorTextValue)
+                    && _status.Text == "Connected")
+                {
+                    _queueTimer.Start();
+                }
             };
         }
 
         internal MainMenu MainMenuForTests
         {
             get { return _mainMenu; }
+        }
+
+        internal Timer QueueTimerForTests
+        {
+            get { return _queueTimer; }
         }
 
         public string Keyword
@@ -287,8 +307,8 @@ namespace Desktop.UI.Forms
                         ListViewItem item = new ListViewItem(task.Title ?? string.Empty);
                         item.SubItems.Add(task.Source ?? string.Empty);
                         item.SubItems.Add(task.Status.ToString());
-                        item.SubItems.Add(task.Progress.ToString(CultureInfo.InvariantCulture) + "%");
-                        item.SubItems.Add(task.DownloadedBytes.ToString(CultureInfo.InvariantCulture));
+                        item.SubItems.Add(FormatProgress(task));
+                        item.SubItems.Add(FormatMegabytes(task.DownloadedBytes));
                         item.SubItems.Add(task.ErrorMessage ?? task.ErrorCode ?? string.Empty);
                         item.Name = task.TaskId;
                         item.Tag = task;
@@ -354,8 +374,15 @@ namespace Desktop.UI.Forms
             return task == null ? _queue.SelectedItems[0].Name : task.TaskId;
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs arguments)
+        {
+            _queueTimer.Stop();
+            base.OnFormClosing(arguments);
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs arguments)
         {
+            _queueTimer.Dispose();
             SearchRequested -= PresenterSearch;
             AddSelectedRequested -= PresenterAdd;
             RefreshQueueRequested -= PresenterRefresh;
@@ -610,6 +637,16 @@ namespace Desktop.UI.Forms
             await RunPresenterOperation(() => _presenter.RefreshQueueAsync()).ConfigureAwait(true);
         }
 
+        private async void QueueTimerTick(object sender, EventArgs arguments)
+        {
+            if (_presenter == null || IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            await RunPresenterOperation(() => _presenter.PollTickAsync()).ConfigureAwait(true);
+        }
+
         private void CancelClicked(object sender, EventArgs arguments)
         {
             CancelRequested?.Invoke(sender, arguments);
@@ -757,6 +794,31 @@ namespace Desktop.UI.Forms
             {
                 focused.Focus();
             }
+        }
+
+        private static string FormatProgress(DownloadTask task)
+        {
+            if (task == null
+                || !task.TotalBytes.HasValue
+                || task.TotalBytes.Value <= 0
+                || !task.SpeedBytesPerSecond.HasValue)
+            {
+                return "进度未知";
+            }
+
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}% | {1} / {2} | {3}/s",
+                task.Progress.ToString(CultureInfo.InvariantCulture),
+                FormatMegabytes(task.DownloadedBytes),
+                FormatMegabytes(task.TotalBytes.Value),
+                FormatMegabytes(task.SpeedBytesPerSecond.Value));
+        }
+
+        private static string FormatMegabytes(long byteCount)
+        {
+            return (byteCount / 1048576D)
+                .ToString("0.0", CultureInfo.InvariantCulture) + " MB";
         }
 
         private static string JoinArtists(string[] artists)

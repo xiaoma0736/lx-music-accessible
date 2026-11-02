@@ -284,6 +284,101 @@ public sealed class MainPresenterTests
         Assert.False(view.IsBusy);
     }
 
+    [Fact]
+    public async Task Poll_updates_visible_queue_tasks()
+    {
+        var client = new FakeEngineClient
+        {
+            TasksResult = new[]
+            {
+                new DownloadTask { TaskId = "task1" },
+                new DownloadTask { TaskId = "task2" }
+            }
+        };
+        var view = new FakeMainView { QueueVisible = true };
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.PollTickAsync();
+
+        Assert.Equal(1, client.ListTasksCalls);
+        Assert.Equal(
+            new[] { "task1", "task2" },
+            view.Tasks.Select(task => task.TaskId).ToArray());
+    }
+
+    [Fact]
+    public async Task Poll_does_not_call_engine_when_queue_is_not_visible()
+    {
+        var client = new FakeEngineClient();
+        var view = new FakeMainView { QueueVisible = false };
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.PollTickAsync();
+
+        Assert.Equal(0, client.ListTasksCalls);
+        Assert.Empty(view.Tasks);
+    }
+
+    [Fact]
+    public async Task Poll_ignores_tick_while_previous_poll_is_running()
+    {
+        var tasks = new[] { new DownloadTask { TaskId = "task1" } };
+        var client = new FakeEngineClient
+        {
+            ListTasksGate = new TaskCompletionSource<IReadOnlyList<DownloadTask>>()
+        };
+        var view = new FakeMainView { QueueVisible = true };
+        var presenter = new MainPresenter(client, view);
+
+        Task first = presenter.PollTickAsync();
+        await presenter.PollTickAsync();
+        client.ListTasksGate.SetResult(tasks);
+        await first;
+
+        Assert.Equal(1, client.ListTasksCalls);
+        Assert.Equal(new[] { "task1" }, view.Tasks.Select(task => task.TaskId).ToArray());
+    }
+
+    [Fact]
+    public async Task Poll_failure_shows_error_and_preserves_existing_tasks()
+    {
+        var client = new FakeEngineClient
+        {
+            TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+        };
+        var view = new FakeMainView { QueueVisible = true };
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.PollTickAsync();
+        client.TasksResult = null;
+        client.ListTasksException = new EngineApiException("stopped", "engine_unavailable", 503);
+        await presenter.PollTickAsync();
+
+        Assert.Equal(2, client.ListTasksCalls);
+        Assert.Equal("engine_unavailable: stopped", view.ErrorText);
+        Assert.Equal(new[] { "task1" }, view.Tasks.Select(task => task.TaskId).ToArray());
+    }
+
+    [Fact]
+    public async Task Poll_does_not_change_busy_state()
+    {
+        var tasks = new[] { new DownloadTask { TaskId = "task1" } };
+        var client = new FakeEngineClient
+        {
+            ListTasksGate = new TaskCompletionSource<IReadOnlyList<DownloadTask>>()
+        };
+        var view = new FakeMainView { QueueVisible = true };
+        var presenter = new MainPresenter(client, view);
+
+        Task poll = presenter.PollTickAsync();
+        Assert.False(view.IsBusy);
+        client.ListTasksGate.SetResult(tasks);
+        await poll;
+
+        Assert.False(view.IsBusy);
+        Assert.Equal(0, view.IsBusyChangeCount);
+    }
+
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)
     {
         return new FakeEngineClient { SearchResponse = new SearchResponse { Results = results } };

@@ -14,6 +14,7 @@ namespace Desktop.UI.Presentation
         private readonly IMainView _view;
         private readonly List<SourceInfo> _enabledSources = new List<SourceInfo>();
         private int _operationInProgress;
+        private int _pollInProgress;
 
         public MainPresenter(IEngineClient engineClient, IMainView view)
         {
@@ -214,6 +215,35 @@ namespace Desktop.UI.Presentation
             finally
             {
                 EndOperation();
+            }
+        }
+
+        public async Task PollTickAsync()
+        {
+            if (!_view.QueueVisible)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _pollInProgress, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                IReadOnlyList<DownloadTask> tasks = await _engineClient
+                    .ListTasksAsync(CancellationToken.None)
+                    .ConfigureAwait(true);
+                _view.SetTasks(tasks);
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                Volatile.Write(ref _pollInProgress, 0);
             }
         }
 

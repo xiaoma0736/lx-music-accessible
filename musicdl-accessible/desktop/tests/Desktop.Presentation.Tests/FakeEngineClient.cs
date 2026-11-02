@@ -25,6 +25,7 @@ public sealed class FakeEngineClient : IEngineClient
 
     public IReadOnlyList<DownloadTask> TasksResult { get; set; }
     public Exception ListTasksException { get; set; }
+    public TaskCompletionSource<IReadOnlyList<DownloadTask>> ListTasksGate { get; set; }
 
     public IList<string> CancelledTaskIds { get; } = new List<string>();
     public Exception CancelException { get; set; }
@@ -78,6 +79,11 @@ public sealed class FakeEngineClient : IEngineClient
     public Task<IReadOnlyList<DownloadTask>> ListTasksAsync(CancellationToken cancellationToken)
     {
         ListTasksCalls++;
+        if (ListTasksGate != null)
+        {
+            return ListTasksGate.Task;
+        }
+
         return Result(TasksResult, ListTasksException);
     }
 

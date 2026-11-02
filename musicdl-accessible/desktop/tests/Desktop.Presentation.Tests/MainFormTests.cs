@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Linq;
 using System.Windows.Forms;
+using Desktop.ApiClient;
 using Desktop.Models;
 using Desktop.UI.Forms;
 using Desktop.UI.Settings;
@@ -250,6 +251,124 @@ namespace Desktop.Presentation.Tests
 
                 Assert.Equal(queueView ? 0 : 1, addCalls);
                 Assert.Equal(!queueView, handled);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_timer_starts_once_after_successful_initial_source_load()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+
+                Assert.Equal(1, client.HealthCalls);
+                Assert.Equal(1, client.SourcesCalls);
+                Assert.True(form.QueueTimerForTests.Enabled);
+                Assert.Equal(1000, form.QueueTimerForTests.Interval);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_timer_does_not_start_after_initial_source_load_failure()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthException = new EngineApiException("denied", "unauthorized", 401)
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+
+                Assert.False(form.QueueTimerForTests.Enabled);
+                Assert.Equal(0, client.SourcesCalls);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_timer_stops_during_form_close()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                Assert.True(form.QueueTimerForTests.Enabled);
+                bool timerEnabledDuringClosing = true;
+                form.FormClosing += (sender, arguments) =>
+                    timerEnabledDuringClosing = form.QueueTimerForTests.Enabled;
+                form.Close();
+
+                Assert.False(timerEnabledDuringClosing);
+                Assert.False(form.QueueTimerForTests.Enabled);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_renders_progress_text_and_unknown_progress()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                var downloading = new DownloadTask
+                {
+                    TaskId = "downloading",
+                    Progress = 45,
+                    DownloadedBytes = 12897485,
+                    TotalBytes = 28416205,
+                    SpeedBytesPerSecond = 2202010
+                };
+                var unknown = new DownloadTask { TaskId = "unknown" };
+                form.SetTasks(new[] { downloading, unknown });
+                ListView queue = Find<ListView>(form, "Queue");
+
+                Assert.Equal(
+                    "45% | 12.3 MB / 27.1 MB | 2.1 MB/s",
+                    queue.Items[0].SubItems[3].Text);
+                Assert.Equal("进度未知", queue.Items[1].SubItems[3].Text);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_refresh_does_not_move_keyboard_focus()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                SwitchToQueueView(form);
+                ListView queue = Find<ListView>(form, "Queue");
+                IntPtr _ = queue.Handle;
+                queue.Focus();
+
+                form.SetTasks(new[] { new DownloadTask { TaskId = "task1" } });
+
+                Assert.Same(queue, form.ActiveControl);
             }
             finally
             {
