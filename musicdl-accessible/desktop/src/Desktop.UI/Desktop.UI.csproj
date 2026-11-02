@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Desktop.UI</RootNamespace>
+    <AssemblyName>MusicDLAccessible</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Desktop.ApiClient\Desktop.ApiClient.csproj" />
+    <ProjectReference Include="..\Desktop.Models\Desktop.Models.csproj" />
+  </ItemGroup>
+</Project>
