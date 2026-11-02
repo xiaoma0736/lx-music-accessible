@@ -1,0 +1,310 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Desktop.ApiClient;
+using Desktop.Models;
+
+namespace Desktop.UI.Presentation
+{
+    public sealed class MainPresenter
+    {
+        private readonly IEngineClient _engineClient;
+        private readonly IMainView _view;
+        private readonly List<SourceInfo> _enabledSources = new List<SourceInfo>();
+        private int _operationInProgress;
+
+        public MainPresenter(IEngineClient engineClient, IMainView view)
+        {
+            if (engineClient == null)
+            {
+                throw new ArgumentNullException(nameof(engineClient));
+            }
+
+            if (view == null)
+            {
+                throw new ArgumentNullException(nameof(view));
+            }
+
+            _engineClient = engineClient;
+            _view = view;
+        }
+
+        public async Task InitializeAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                await _engineClient.HealthAsync(CancellationToken.None).ConfigureAwait(true);
+                IReadOnlyList<SourceInfo> sources = await _engineClient
+                    .SourcesAsync(CancellationToken.None)
+                    .ConfigureAwait(true);
+                StoreEnabledSources(sources);
+                _view.SetSources(_enabledSources);
+                _view.StatusText = "Connected";
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        public async Task SearchAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                string keyword = _view.Keyword;
+                if (string.IsNullOrWhiteSpace(keyword))
+                {
+                    _view.ErrorText = "请输入关键词";
+                    return;
+                }
+
+                IReadOnlyList<string> sourceIds = GetSearchSourceIds();
+                SearchResponse response = await _engineClient
+                    .SearchAsync(new SearchRequest { Keyword = keyword.Trim(), LimitPerSource = 5 }, CancellationToken.None)
+                    .ConfigureAwait(true);
+                IReadOnlyList<Song> results = SelectResults(response, sourceIds);
+                _view.SetSearchResults(results);
+                _view.StatusText = "Search complete";
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        public async Task AddSelectedAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                IReadOnlyList<string> songIds = _view.GetSelectedSongIds();
+                if (songIds == null || songIds.Count == 0)
+                {
+                    _view.ErrorText = "请先选择要下载的歌曲";
+                    return;
+                }
+
+                for (int index = 0; index < songIds.Count; index++)
+                {
+                    await _engineClient
+                        .CreateDownloadAsync(songIds[index], CancellationToken.None)
+                        .ConfigureAwait(true);
+                }
+
+                await RefreshTasksAsync().ConfigureAwait(true);
+                _view.StatusText = "Added " + songIds.Count + " download(s)";
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        public async Task RefreshQueueAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                await RefreshTasksAsync().ConfigureAwait(true);
+                _view.StatusText = "Queue refreshed";
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        public async Task CancelSelectedAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                string taskId = _view.GetSelectedTaskId();
+                if (string.IsNullOrEmpty(taskId))
+                {
+                    _view.ErrorText = "请先选择下载任务";
+                    return;
+                }
+
+                await _engineClient.CancelAsync(taskId, CancellationToken.None).ConfigureAwait(true);
+                await RefreshTasksAsync().ConfigureAwait(true);
+                _view.StatusText = "Task cancelled";
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        public async Task RetrySelectedAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                string taskId = _view.GetSelectedTaskId();
+                if (string.IsNullOrEmpty(taskId))
+                {
+                    _view.ErrorText = "请先选择下载任务";
+                    return;
+                }
+
+                await _engineClient.RetryAsync(taskId, CancellationToken.None).ConfigureAwait(true);
+                await RefreshTasksAsync().ConfigureAwait(true);
+                _view.StatusText = "Task retry requested";
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        private async Task RefreshTasksAsync()
+        {
+            IReadOnlyList<DownloadTask> tasks = await _engineClient
+                .ListTasksAsync(CancellationToken.None)
+                .ConfigureAwait(true);
+            _view.SetTasks(tasks);
+        }
+
+        private IReadOnlyList<string> GetSearchSourceIds()
+        {
+            IReadOnlyList<string> selectedIds = _view.GetSelectedSourceIds();
+            if (selectedIds != null && selectedIds.Count > 0)
+            {
+                return selectedIds;
+            }
+
+            return _enabledSources.Select(source => source.Id).ToArray();
+        }
+
+        private void StoreEnabledSources(IReadOnlyList<SourceInfo> sources)
+        {
+            _enabledSources.Clear();
+            if (sources == null)
+            {
+                return;
+            }
+
+            for (int index = 0; index < sources.Count; index++)
+            {
+                SourceInfo source = sources[index];
+                if (source != null && source.Enabled)
+                {
+                    _enabledSources.Add(source);
+                }
+            }
+        }
+
+        private IReadOnlyList<Song> SelectResults(SearchResponse response, IReadOnlyList<string> sourceIds)
+        {
+            var results = new List<Song>();
+            if (response == null || response.Results == null)
+            {
+                return results;
+            }
+
+            for (int sourceIndex = 0; sourceIndex < sourceIds.Count; sourceIndex++)
+            {
+                Song[] sourceSongs;
+                if (!response.Results.TryGetValue(sourceIds[sourceIndex], out sourceSongs)
+                    || sourceSongs == null)
+                {
+                    continue;
+                }
+
+                for (int songIndex = 0; songIndex < sourceSongs.Length; songIndex++)
+                {
+                    Song song = sourceSongs[songIndex];
+                    if (song != null)
+                    {
+                        results.Add(song);
+                    }
+                }
+            }
+
+            return results;
+        }
+
+        private bool BeginOperation()
+        {
+            if (Interlocked.CompareExchange(ref _operationInProgress, 1, 0) != 0)
+            {
+                return false;
+            }
+
+            _view.ErrorText = string.Empty;
+            _view.IsBusy = true;
+            return true;
+        }
+
+        private void EndOperation()
+        {
+            _view.IsBusy = false;
+            Volatile.Write(ref _operationInProgress, 0);
+        }
+
+        private void ShowError(Exception exception)
+        {
+            EngineApiException apiException = exception as EngineApiException;
+            if (apiException != null)
+            {
+                _view.ErrorText = apiException.Code + ": " + apiException.Message;
+                return;
+            }
+
+            _view.ErrorText = "Unexpected error: " + exception.GetType().Name;
+        }
+    }
+}

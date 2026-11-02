@@ -1,0 +1,94 @@
+﻿using System;
+using System.Collections.Generic;
+using Desktop.Models;
+using Desktop.UI.Presentation;
+
+public sealed class FakeMainView : IMainView
+{
+    public event EventHandler SearchRequested;
+    public event EventHandler AddSelectedRequested;
+    public event EventHandler RefreshQueueRequested;
+    public event EventHandler CancelRequested;
+    public event EventHandler RetryRequested;
+
+    public string Keyword { get; set; }
+    public string StatusText { get; set; }
+    public string ErrorText { get; set; }
+    public bool IsBusy { get; set; }
+    public bool QueueVisible { get; set; }
+
+    public IReadOnlyList<SourceInfo> Sources { get; private set; } = new SourceInfo[0];
+    public IReadOnlyList<Song> SearchResults { get; private set; } = new Song[0];
+    public IReadOnlyList<DownloadTask> Tasks { get; private set; } = new DownloadTask[0];
+
+    public IList<string> SelectedSourceIds { get; set; } = new List<string>();
+    public IList<string> SelectedSongIds { get; set; } = new List<string>();
+    public string SelectedTaskId { get; set; }
+
+    public void SetSources(IReadOnlyList<SourceInfo> sources)
+    {
+        Sources = Copy<SourceInfo>(sources);
+    }
+
+    public void SetSearchResults(IReadOnlyList<Song> songs)
+    {
+        SearchResults = Copy<Song>(songs);
+        SelectedSongIds = new List<string>();
+    }
+
+    public void SetTasks(IReadOnlyList<DownloadTask> tasks)
+    {
+        Tasks = Copy<DownloadTask>(tasks);
+        SelectedSongIds = new List<string>();
+    }
+
+    public IReadOnlyList<string> GetSelectedSourceIds()
+    {
+        return new List<string>(SelectedSourceIds);
+    }
+
+    public IReadOnlyList<string> GetSelectedSongIds()
+    {
+        return new List<string>(SelectedSongIds);
+    }
+
+    public string GetSelectedTaskId()
+    {
+        return SelectedTaskId;
+    }
+
+    public void RaiseSearchRequested()
+    {
+        SearchRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RaiseAddSelectedRequested()
+    {
+        AddSelectedRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RaiseRefreshQueueRequested()
+    {
+        RefreshQueueRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RaiseCancelRequested()
+    {
+        CancelRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RaiseRetryRequested()
+    {
+        RetryRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static IReadOnlyList<T> Copy<T>(IReadOnlyList<T> values)
+    {
+        if (values == null)
+        {
+            return new T[0];
+        }
+
+        return new List<T>(values);
+    }
+}
