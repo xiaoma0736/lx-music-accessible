@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -65,6 +66,48 @@ namespace Desktop.ApiClient.Tests
             Assert.True(source.Enabled);
             Assert.False(source.RequiresCookie);
             Assert.Equal("ready", source.Status);
+        }
+
+        [Fact]
+        public async Task SearchAsyncPostsRequestAndParsesResultsAndPartialFailures()
+        {
+            HttpResponseMessage response = CreateResponse(
+                HttpStatusCode.OK,
+                "{\"keyword\":\"hello\",\"results\":{\"migu\":[{\"song_id\":\"migu-song-1\",\"source\":\"migu\",\"title\":\"Hello\",\"artists\":[\"Artist\"],\"album\":\"Album\",\"ext\":\"mp3\",\"quality\":\"320k\",\"downloadable\":true}]},\"failures\":[{\"source\":\"qq\",\"code\":\"source_error\",\"message\":\"QQ search failed.\"}]}");
+            string capturedRequestJson = null;
+            var handler = new FakeHttpHandler
+            {
+                Responder = request =>
+                {
+                    capturedRequestJson = request.Content.ReadAsStringAsync().Result;
+                    return response;
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+            var searchRequest = new SearchRequest
+            {
+                Keyword = "hello",
+                LimitPerSource = 5
+            };
+
+            SearchResponse result = await client.SearchAsync(searchRequest, CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
+            Assert.EndsWith("/search", handler.LastRequest.RequestUri.AbsolutePath);
+            string requestJson = capturedRequestJson;
+            Assert.Contains("\"keyword\":\"hello\"", requestJson);
+            Assert.Contains("\"limit_per_source\":5", requestJson);
+            Assert.True(handler.LastRequest.Headers.Contains("X-Engine-Token"));
+
+            Song song = Assert.Single(result.Results["migu"]);
+            Assert.Equal("migu-song-1", song.SongId);
+            Assert.Equal("migu", song.Source);
+            Assert.Equal("Hello", song.Title);
+
+            SourceFailure failure = Assert.Single(result.Failures);
+            Assert.Equal("qq", failure.Source);
+            Assert.Equal("source_error", failure.Code);
+            Assert.Equal("QQ search failed.", failure.Message);
         }
 
         [Fact]

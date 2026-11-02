@@ -10,5 +10,7 @@ namespace Desktop.ApiClient
         Task<EngineInfo> HealthAsync(CancellationToken cancellationToken);
 
         Task<IReadOnlyList<SourceInfo>> SourcesAsync(CancellationToken cancellationToken);
+
+        Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken);
     }
 }

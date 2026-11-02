@@ -39,6 +39,36 @@ namespace Desktop.ApiClient
             return await GetAsync<SourceInfo[]>("sources", cancellationToken).ConfigureAwait(false);
         }
 
+        public async Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+        {
+            string requestJson = JsonConvert.SerializeObject(request);
+            using (var content = new StringContent(requestJson, Encoding.UTF8, "application/json"))
+            using (HttpResponseMessage response = await _httpClient
+                .PostAsync(BuildRequestUri("search"), content, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                string body = response.Content == null
+                    ? string.Empty
+                    : await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw CreateApiException(response.StatusCode, body);
+                }
+
+                SearchResponse result = JsonConvert.DeserializeObject<SearchResponse>(body);
+                if (result == null)
+                {
+                    throw new EngineApiException(
+                        "Engine returned a null response for search.",
+                        null,
+                        (int)response.StatusCode);
+                }
+
+                return result;
+            }
+        }
+
         private async Task<T> GetAsync<T>(string relativePath, CancellationToken cancellationToken)
         {
             using (HttpResponseMessage response = await _httpClient
