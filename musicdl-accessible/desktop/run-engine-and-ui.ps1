@@ -126,7 +126,7 @@ try {
         throw 'The engine did not become healthy within 30 seconds.'
     }
 
-    $appPath = Join-Path -Path $PSScriptRoot -ChildPath 'src\Desktop.UI\bin\Debug\net48\MusicDLAccessible.exe'
+    $appPath = Join-Path -Path ([Environment]::GetFolderPath('LocalApplicationData')) -ChildPath 'MusicDLAccessible\build\Debug\net48\MusicDLAccessible.exe'
     if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) {
         throw "MusicDLAccessible.exe not found: $appPath"
     }
