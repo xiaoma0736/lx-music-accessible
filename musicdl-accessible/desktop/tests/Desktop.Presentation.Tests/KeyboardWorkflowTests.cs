@@ -401,7 +401,7 @@ namespace Desktop.Presentation.Tests
 
         private static void DeleteSettingsRoot(string path)
         {
-            string root = Path.GetDirectoryName(Path.GetDirectoryName(path));
+            string root = Path.GetDirectoryName(path);
             if (root != null && Directory.Exists(root))
             {
                 Directory.Delete(root, true);
