@@ -1,4 +1,4 @@
-﻿# Launches the local Engine MVP and the Windows Core MVP together.
+# Launches the local Engine MVP and the Windows Core MVP together.
 # Close MusicDLAccessible normally, or press Ctrl+C in this console, to stop both processes.
 # The finally block closes the desktop app first and then stops the engine process.
 [CmdletBinding()]
@@ -19,7 +19,7 @@ function Stop-LaunchProcess {
         if (-not $Process.HasExited) {
             $null = $Process.CloseMainWindow()
             if (-not $Process.WaitForExit(3000)) {
-                Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+                & taskkill.exe /PID $Process.Id /T /F | Out-Null
                 $null = $Process.WaitForExit(3000)
             }
         }
@@ -34,7 +34,19 @@ function Stop-LaunchProcess {
 
 $engineToken = $env:ENGINE_TOKEN
 if ([string]::IsNullOrWhiteSpace($engineToken)) {
-    throw 'ENGINE_TOKEN environment variable is required.'
+    Write-Host 'ENGINE_TOKEN is not set. Enter a local access token for this launch.'
+    $secureToken = Read-Host -Prompt 'ENGINE_TOKEN' -AsSecureString
+    $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+    try {
+        $engineToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
+    }
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($engineToken)) {
+    throw 'ENGINE_TOKEN cannot be empty.'
 }
 
 $engineDirectory = Join-Path -Path $PSScriptRoot -ChildPath '..\engine'
@@ -58,6 +70,18 @@ if (-not (Test-Path -LiteralPath $solutionPath -PathType Leaf)) {
     throw "Desktop solution not found: $solutionPath"
 }
 
+Write-Host "Checking engine runtime: $pythonPath"
+& $pythonPath -c "import uvicorn, musicdl"
+if ($LASTEXITCODE -ne 0) {
+    throw "The selected Python runtime cannot import uvicorn and musicdl. Create musicdl-accessible\engine\.venv and install musicdl-accessible\engine\requirements-local.txt."
+}
+
+Write-Host "Building $solutionPath..."
+& dotnet build $solutionPath --configuration Debug
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet build failed with exit code $LASTEXITCODE."
+}
+
 $engineProcess = $null
 $uiProcess = $null
 try {
@@ -76,16 +100,30 @@ try {
         throw 'The engine process could not be started.'
     }
 
-    Start-Sleep -Milliseconds 500
-    if ($engineProcess.HasExited) {
-        throw "The engine process exited during startup with code $($engineProcess.ExitCode)."
-    }
-    Write-Host "Engine process started with PID $($engineProcess.Id)."
+    Write-Host "Engine process started with PID $($engineProcess.Id). Waiting for /health..."
+    $headers = @{ 'X-Engine-Token' = $engineToken }
+    $engineReady = $false
+    for ($attempt = 1; $attempt -le 60; $attempt++) {
+        if ($engineProcess.HasExited) {
+            throw "The engine process exited during startup with code $($engineProcess.ExitCode)."
+        }
 
-    Write-Host "Building $solutionPath..."
-    & dotnet build $solutionPath --configuration Debug
-    if ($LASTEXITCODE -ne 0) {
-        throw "dotnet build failed with exit code $LASTEXITCODE."
+        try {
+            $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -Headers $headers -TimeoutSec 2
+            if ($health.status -eq 'ok') {
+                $engineReady = $true
+                break
+            }
+        }
+        catch {
+            # Startup can take several seconds; the loop reports failure below.
+        }
+
+        Start-Sleep -Milliseconds 500
+    }
+
+    if (-not $engineReady) {
+        throw 'The engine did not become healthy within 30 seconds.'
     }
 
     $appPath = Join-Path -Path $PSScriptRoot -ChildPath 'src\Desktop.UI\bin\Debug\net48\MusicDLAccessible.exe'
@@ -93,11 +131,27 @@ try {
         throw "MusicDLAccessible.exe not found: $appPath"
     }
 
-    $uiProcess = Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath) -PassThru
+    $previousZoneCheck = [Environment]::GetEnvironmentVariable('SEE_MASK_NOZONECHECKS', 'Process')
+    $env:SEE_MASK_NOZONECHECKS = '1'
+    try {
+        $uiProcess = Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath) -PassThru
+    }
+    finally {
+        if ($null -eq $previousZoneCheck) {
+            Remove-Item -Path 'Env:SEE_MASK_NOZONECHECKS' -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:SEE_MASK_NOZONECHECKS = $previousZoneCheck
+        }
+    }
+
     Write-Host "MusicDLAccessible started with PID $($uiProcess.Id)."
     Write-Host 'Close the Windows app or press Ctrl+C here to stop the launcher safely.'
 
     $uiProcess.WaitForExit()
+    if ($uiProcess.ExitCode -ne 0) {
+        Write-Warning "MusicDLAccessible exited with code $($uiProcess.ExitCode)."
+    }
 }
 finally {
     Write-Host 'Stopping the desktop and engine processes...'
