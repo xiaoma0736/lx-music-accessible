@@ -15,7 +15,27 @@ namespace Desktop.UI
 
             AppSettingsStore settingsStore = new AppSettingsStore();
             AppSettings settings = settingsStore.Load();
-            Application.Run(new MainForm(new ApiClient.EngineClient(settings.BaseUrl, settings.Token), settings, settingsStore));
+            EngineRuntime.EngineProcessHost host = new EngineRuntime.EngineProcessHost(settings);
+
+            using (Forms.StartupForm startupForm = new Forms.StartupForm(host))
+            {
+                if (startupForm.ShowDialog() != DialogResult.OK)
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                Application.Run(new Forms.MainForm(
+                    new ApiClient.EngineClient(settings.BaseUrl, settings.Token),
+                    settings,
+                    settingsStore));
+            }
+            finally
+            {
+                host.StopOwnedProcess();
+            }
         }
     }
 }
