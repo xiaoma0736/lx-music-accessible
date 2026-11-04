@@ -31,3 +31,36 @@ def test_upstream_check_reports_update_availability(monkeypatch):
     assert body["current_version"] == "2.14.0"
     assert body["latest_version"] == "2.15.0"
     assert body["update_available"] is True
+
+
+def test_upstream_check_reads_real_upstream_lock(monkeypatch):
+    monkeypatch.setattr(
+        app_module,
+        "latest_release",
+        lambda project: {"tag_name": "v2.14.0", "version": "2.14.0"},
+    )
+    app = create_app(adapter=FakeMusicDLAdapter(), token="test-token")
+    client = TestClient(app)
+    response = client.get("/upstream/check", headers=AUTH)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["current_version"] == "2.14.0"
+    assert body["latest_version"] == "2.14.0"
+    assert body["update_available"] is False
+
+
+def test_upstream_check_returns_error_on_github_failure(monkeypatch):
+    def raise_connection_error(project):
+        raise ConnectionError("Network is unreachable")
+
+    monkeypatch.setattr(app_module, "latest_release", raise_connection_error)
+    app = create_app(adapter=FakeMusicDLAdapter(), token="test-token")
+    client = TestClient(app)
+    response = client.get("/upstream/check", headers=AUTH)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["latest_version"] == ""
+    assert body["update_available"] is False
+    assert body["error"].startswith("Unable to reach GitHub:")

@@ -1,5 +1,4 @@
-﻿import json
-from pathlib import Path
+﻿from pathlib import Path
 from typing import Any, Dict
 
 import httpx
@@ -13,7 +12,8 @@ def read_lock(path: Path) -> Dict[str, str]:
         line = raw_line.strip()
         if line.startswith("- ") and ":" in line:
             name, value = line[2:].split(":", 1)
-            lock[name.strip()] = value.strip()
+            key = name.strip().lower().replace(" ", "_")
+            lock[key] = value.strip()
     return lock
 
 
