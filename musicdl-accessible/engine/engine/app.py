@@ -17,6 +17,8 @@ from .models import (
     SourceInfo,
 )
 from .tasks import TaskManager
+from . import upstream as upstream_module
+from .upstream import latest_release, read_lock
 
 
 def create_app(
@@ -24,7 +26,8 @@ def create_app(
     token: str | None = None,
     download_dir: Optional[Path] = None,
 ) -> FastAPI:
-    root_download_dir = Path(download_dir or Path("downloads"))
+    download_dir = download_dir or os.getenv("ENGINE_DOWNLOAD_DIR") or Path("downloads")
+    root_download_dir = Path(download_dir)
     if adapter is None:
         from .musicdl_adapter import MusicDLAdapter
 
@@ -67,6 +70,29 @@ def create_app(
                 EngineErrorCode.unauthorized,
                 "Invalid engine token.",
             )
+
+    @app.get("/upstream/check")
+    def upstream_check(_: None = Depends(authorized)) -> dict:
+        lock = read_lock(upstream_module.LOCK_PATH)
+        current_version = lock.get("stable_version", "")
+        project = lock.get("project", "CharlesPikachu/musicdl")
+        try:
+            release = latest_release(project)
+            latest_version = str(release.get("version", ""))
+            error = None
+        except Exception as exception:
+            release = {}
+            latest_version = ""
+            error = f"Unable to reach GitHub: {exception}"
+
+        return {
+            "project": project,
+            "current_version": current_version,
+            "latest_version": latest_version,
+            "update_available": bool(latest_version and latest_version != current_version),
+            "release_url": release.get("html_url", ""),
+            "error": error,
+        }
 
     @app.get("/health", response_model=EngineInfo)
     def health(_: None = Depends(authorized)) -> EngineInfo:
@@ -184,4 +210,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
