@@ -12,14 +12,20 @@ namespace Desktop.UI.EngineRuntime
     {
         private readonly AppSettings _settings;
         private readonly IProcessRunner _runner;
+        private readonly IHealthProber _healthProber;
         private IEngineProcessHandle _ownedProcess;
 
         public EngineProcessHost(AppSettings settings)
-            : this(settings, new ProcessRunner())
+            : this(settings, new ProcessRunner(), new HttpHealthProber())
         {
         }
 
         public EngineProcessHost(AppSettings settings, IProcessRunner runner)
+            : this(settings, runner, new HttpHealthProber())
+        {
+        }
+
+        public EngineProcessHost(AppSettings settings, IProcessRunner runner, IHealthProber healthProber)
         {
             if (settings == null)
             {
@@ -31,8 +37,14 @@ namespace Desktop.UI.EngineRuntime
                 throw new ArgumentNullException(nameof(runner));
             }
 
+            if (healthProber == null)
+            {
+                throw new ArgumentNullException(nameof(healthProber));
+            }
+
             _settings = settings;
             _runner = runner;
+            _healthProber = healthProber;
         }
 
         public void Prepare(Action<string> report)
@@ -57,6 +69,8 @@ namespace Desktop.UI.EngineRuntime
 
         public void StartOwned(Action<string> report)
         {
+            StopOwnedProcess();
+
             string engineRoot = GetEngineRoot();
             string venvPython = Path.Combine(engineRoot, ".venv", "Scripts", "python.exe");
 
@@ -75,7 +89,15 @@ namespace Desktop.UI.EngineRuntime
 
             _ownedProcess = _runner.Start(start, report);
 
-            WaitForEngineHealth(report);
+            try
+            {
+                WaitForEngineHealth(report);
+            }
+            catch
+            {
+                StopOwnedProcess();
+                throw;
+            }
         }
 
         public void StopOwnedProcess()
@@ -97,28 +119,67 @@ namespace Desktop.UI.EngineRuntime
             }
         }
 
+        internal static string ResolveEngineRoot(string baseDirectory)
+        {
+            string fullPath = Path.GetFullPath(baseDirectory);
+
+            // 1. Build manifest (written at build time for redirected outputs).
+            string manifestPath = Path.Combine(fullPath, "engineroot.txt");
+            if (File.Exists(manifestPath))
+            {
+                string manifestRoot = File.ReadAllText(manifestPath).Trim();
+                if (!string.IsNullOrEmpty(manifestRoot) && Directory.Exists(manifestRoot))
+                {
+                    return Path.GetFullPath(manifestRoot);
+                }
+            }
+
+            // 2. Standard/portable: six parents from the exe reaches the shared root.
+            string candidate = Path.GetFullPath(baseDirectory);
+            for (int segment = 0; segment < 6; segment++)
+            {
+                candidate = Path.Combine(candidate, "..");
+            }
+
+            candidate = Path.GetFullPath(Path.Combine(candidate, "engine"));
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            // 3. Fallback: walk upward looking for desktop+engine siblings.
+            string current = Path.GetDirectoryName(Path.GetFullPath(baseDirectory));
+            string root = Path.GetPathRoot(Path.GetFullPath(baseDirectory));
+            while (!string.IsNullOrEmpty(current)
+                && !string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+            {
+                string engineCandidate = Path.Combine(current, "engine");
+                string desktopCandidate = Path.Combine(current, "desktop");
+                if (Directory.Exists(engineCandidate) && Directory.Exists(desktopCandidate))
+                {
+                    return Path.GetFullPath(engineCandidate);
+                }
+
+                current = Path.GetDirectoryName(current);
+            }
+
+            return candidate;
+        }
+
         private void WaitForEngineHealth(Action<string> report)
         {
+            Stopwatch stopwatch = Stopwatch.StartNew();
             bool ready = false;
-            for (int attempt = 0; attempt < 60 && !ready; attempt++)
+            while (!ready && stopwatch.ElapsedMilliseconds < 30000L)
             {
                 if (_ownedProcess.HasExited)
                 {
                     throw new InvalidOperationException("The engine exited during startup.");
                 }
 
-                try
-                {
-                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(
-                        _settings.BaseUrl.TrimEnd('/') + "/health");
-                    request.Headers["X-Engine-Token"] = _settings.Token;
-                    request.Timeout = 2000;
-                    using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                    {
-                        ready = response.StatusCode == HttpStatusCode.OK;
-                    }
-                }
-                catch (WebException)
+                ready = _healthProber.IsHealthy(_settings.BaseUrl, _settings.Token);
+
+                if (!ready)
                 {
                     Thread.Sleep(500);
                 }
@@ -130,10 +191,21 @@ namespace Desktop.UI.EngineRuntime
                     "The engine did not become healthy within 30 seconds.");
             }
 
+            if (_ownedProcess.HasExited)
+            {
+                throw new InvalidOperationException(
+                    "The engine exited after the health check returned OK.");
+            }
+
             if (report != null)
             {
                 report("本地引擎已启动。");
             }
+        }
+
+        private static string GetEngineRoot()
+        {
+            return ResolveEngineRoot(AppDomain.CurrentDomain.BaseDirectory);
         }
 
         private static string GetBasePythonPath()
@@ -144,17 +216,6 @@ namespace Desktop.UI.EngineRuntime
                 "Python",
                 "Python313",
                 "python.exe");
-        }
-
-        private static string GetEngineRoot()
-        {
-            string result = AppDomain.CurrentDomain.BaseDirectory;
-            for (int segment = 0; segment < 6; segment++)
-            {
-                result = Path.Combine(result, "..");
-            }
-
-            return Path.GetFullPath(Path.Combine(result, "engine"));
         }
     }
 
@@ -220,6 +281,28 @@ namespace Desktop.UI.EngineRuntime
         }
     }
 
+    public sealed class HttpHealthProber : IHealthProber
+    {
+        public bool IsHealthy(string baseUrl, string token)
+        {
+            try
+            {
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(
+                    baseUrl.TrimEnd('/') + "/health");
+                request.Headers["X-Engine-Token"] = token;
+                request.Timeout = 2000;
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                {
+                    return response.StatusCode == HttpStatusCode.OK;
+                }
+            }
+            catch (WebException)
+            {
+                return false;
+            }
+        }
+    }
+
     public sealed class EngineProcessHandle : IEngineProcessHandle
     {
         private readonly Process _process;
@@ -236,7 +319,40 @@ namespace Desktop.UI.EngineRuntime
 
         public void Kill(bool entireProcessTree)
         {
-            _process.Kill();
+            if (_process.HasExited)
+            {
+                return;
+            }
+
+            if (!entireProcessTree)
+            {
+                _process.Kill();
+                return;
+            }
+
+            // .NET Framework 4.8 does not expose Process.Kill(bool entireProcessTree).
+            // Use taskkill /T /F for reliable tree termination. For the current single
+            // Uvicorn process this is equivalent to Process.Kill(), but the /T flag
+            // ensures any future child workers are also terminated.
+            ProcessStartInfo kill = new ProcessStartInfo
+            {
+                FileName = "taskkill",
+                Arguments = "/T /F /PID " + _process.Id.ToString(CultureInfo.InvariantCulture),
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            using (Process killer = Process.Start(kill))
+            {
+                if (killer != null)
+                {
+                    killer.WaitForExit();
+                }
+            }
         }
     }
 }
+
+
+

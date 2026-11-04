@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using Desktop.UI.EngineRuntime;
 using Desktop.UI.Settings;
 using Xunit;
@@ -33,9 +34,40 @@ public sealed class EngineProcessHostTests
         }
     }
 
+    private sealed class TransientExitHandle : IEngineProcessHandle
+    {
+        private bool _exited;
+        public int KillCallCount { get; private set; }
+        public bool HasExited { get { return _exited; } }
+        public void MarkExited() { _exited = true; }
+        public void Kill(bool entireProcessTree) { KillCallCount++; _exited = true; }
+    }
+
+    private sealed class FakeHealthProber : IHealthProber
+    {
+        public bool IsHealthyResult { get; set; }
+
+        public int ProbeCallCount { get; private set; }
+
+        public Action OnProbe { get; set; }
+
+        public bool IsHealthy(string baseUrl, string token)
+        {
+            ProbeCallCount++;
+            if (OnProbe != null)
+            {
+                OnProbe();
+            }
+
+            return IsHealthyResult;
+        }
+    }
+
     private sealed class RecordingRunner : IProcessRunner
     {
         public List<ProcessStartInfo> Started { get; } = new List<ProcessStartInfo>();
+
+        public List<IEngineProcessHandle> HandlesToReturn { get; } = new List<IEngineProcessHandle>();
 
         public IEngineProcessHandle HandleToReturn { get; set; }
 
@@ -47,6 +79,13 @@ public sealed class EngineProcessHostTests
         public IEngineProcessHandle Start(ProcessStartInfo startInfo, Action<string> report)
         {
             Started.Add(startInfo);
+            if (HandlesToReturn.Count > 0)
+            {
+                IEngineProcessHandle handle = HandlesToReturn[0];
+                HandlesToReturn.RemoveAt(0);
+                return handle;
+            }
+
             if (HandleToReturn != null)
             {
                 return HandleToReturn;
@@ -99,6 +138,83 @@ public sealed class EngineProcessHostTests
     }
 
     [Fact]
+    public void StartOwned_ReportsSuccessOnlyAfterHealthGatePasses()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        FakeHandle handle = new FakeHandle(false);
+        runner.HandleToReturn = handle;
+        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        List<string> reported = new List<string>();
+        AppSettings settings = new AppSettings { Token = "secret-token" };
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        host.StartOwned(reported.Add);
+
+        Assert.Equal(1, prober.ProbeCallCount);
+        Assert.Contains("本地引擎已启动。", reported);
+    }
+
+    [Fact]
+    public void StartOwned_ThrowsWhenProcessExitsAfterHealthy()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        TransientExitHandle handle = new TransientExitHandle();
+        runner.HandleToReturn = handle;
+        FakeHealthProber prober = new FakeHealthProber
+        {
+            IsHealthyResult = true,
+            OnProbe = delegate { handle.MarkExited(); }
+        };
+        AppSettings settings = new AppSettings { Token = "secret-token" };
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
+
+        Assert.Equal(1, prober.ProbeCallCount);
+        Assert.Equal(1, handle.KillCallCount);
+    }
+
+    [Fact]
+    public void StartOwned_CleansUpOwnedProcessOnFailure()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        FakeHandle handle = new FakeHandle(true);
+        runner.HandleToReturn = handle;
+        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = false };
+        AppSettings settings = new AppSettings { Token = "secret-token" };
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
+
+        Assert.Equal(1, handle.KillCallCount);
+    }
+
+    [Fact]
+    public void StartOwned_StopsPriorOwnedProcessBeforeStartingNew()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        FakeHandle firstHandle = new FakeHandle(false);
+        FakeHandle secondHandle = new FakeHandle(true);
+        runner.HandlesToReturn.Add(firstHandle);
+        runner.HandlesToReturn.Add(secondHandle);
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.IsHealthyResult = true;
+        AppSettings settings = new AppSettings { Token = "secret-token" };
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        host.StartOwned(message => { });
+
+        Assert.Equal(0, firstHandle.KillCallCount);
+        Assert.Equal(0, secondHandle.KillCallCount);
+
+        prober.IsHealthyResult = false;
+        Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
+
+        Assert.Equal(1, firstHandle.KillCallCount);
+        Assert.Equal(1, secondHandle.KillCallCount);
+    }
+
+    [Fact]
     public void StopOwnedProcess_KillsOwnedHandle()
     {
         RecordingRunner runner = new RecordingRunner();
@@ -137,5 +253,34 @@ public sealed class EngineProcessHostTests
 
         host.StopOwnedProcess();
     }
+
+    [Fact]
+    public void ResolveEngineRoot_ResolvesFromStandardDebugBuildLayout()
+    {
+        string baseDirectory = Path.Combine(
+            Path.GetTempPath(), "project", "musicdl-accessible", "desktop",
+            "src", "Desktop.UI", "bin", "Debug", "net48");
+
+        string result = EngineProcessHost.ResolveEngineRoot(baseDirectory);
+
+        Assert.EndsWith(
+            Path.Combine("musicdl-accessible", "engine"),
+            result,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ResolveEngineRoot_SupportsPortableSiblingLayout()
+    {
+        string baseDirectory = "C:\\MusicDLAccessible\\desktop\\src\\Desktop.UI\\bin\\Debug\\net48";
+
+        string result = EngineProcessHost.ResolveEngineRoot(baseDirectory);
+
+        Assert.Equal(
+            "C:\\MusicDLAccessible\\engine",
+            result);
+    }
 }
+
+
 

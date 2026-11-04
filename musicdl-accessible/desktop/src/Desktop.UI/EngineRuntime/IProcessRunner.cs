@@ -16,4 +16,9 @@ namespace Desktop.UI.EngineRuntime
 
         IEngineProcessHandle Start(ProcessStartInfo startInfo, Action<string> report);
     }
+
+    public interface IHealthProber
+    {
+        bool IsHealthy(string baseUrl, string token);
+    }
 }

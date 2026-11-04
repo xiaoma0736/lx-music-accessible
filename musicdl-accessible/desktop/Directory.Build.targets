@@ -1,0 +1,9 @@
+﻿<Project>
+  <Target Name="WriteEngineRootManifest" AfterTargets="Build"
+          Condition="'$(MSBuildProjectName)' == 'Desktop.UI'">
+    <WriteLinesToFile
+      File="$(TargetDir)engineroot.txt"
+      Lines="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\engine'))"
+      Overwrite="true" />
+  </Target>
+</Project>

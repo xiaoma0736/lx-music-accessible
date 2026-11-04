@@ -1,4 +1,4 @@
-# Launches the local Engine MVP and the Windows Core MVP together.
+﻿# Launches the local Engine MVP and the Windows Core MVP together.
 # Close MusicDLAccessible normally, or press Ctrl+C in this console, to stop both processes.
 # The finally block closes the desktop app first and then stops the engine process.
 [CmdletBinding()]
@@ -126,7 +126,7 @@ try {
         throw 'The engine did not become healthy within 30 seconds.'
     }
 
-    $appPath = Join-Path -Path ([Environment]::GetFolderPath('LocalApplicationData')) -ChildPath 'MusicDLAccessible\build\Debug\net48\MusicDLAccessible.exe'
+$appPath = Join-Path -Path ([Environment]::GetFolderPath('LocalApplicationData')) -ChildPath 'MusicDLAccessible\build\Debug\net48\MusicDLAccessible.exe'
     if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) {
         throw "MusicDLAccessible.exe not found: $appPath"
     }
@@ -159,3 +159,4 @@ finally {
     Stop-LaunchProcess -Process $engineProcess
     Write-Host 'Cleanup complete.'
 }
+
