@@ -28,9 +28,9 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal(FormBorderStyle.FixedDialog, form.FormBorderStyle);
                 Assert.False(form.ShowInTaskbar);
 
-                Label downloadLabel = Find<Label>(form, "DownloadDirectoryLabel");
+                AccessibleLabel downloadLabel = Find<AccessibleLabel>(form, "DownloadDirectoryLabel");
                 TextBox download = Find<TextBox>(form, "DownloadDirectory");
-                Label limitLabel = Find<Label>(form, "LimitPerSourceLabel");
+                AccessibleLabel limitLabel = Find<AccessibleLabel>(form, "LimitPerSourceLabel");
                 NumericUpDown limit = Find<NumericUpDown>(form, "LimitPerSource");
                 Label message = Find<Label>(form, "Message");
                 Button save = Find<Button>(form, "Save");
@@ -41,6 +41,7 @@ namespace Desktop.Presentation.Tests
                 Assert.False(downloadLabel.UseMnemonic);
                 Assert.False(downloadLabel.TabStop);
                 Assert.Equal(0, downloadLabel.TabIndex);
+                Assert.Same(download, downloadLabel.AssociatedControl);
 
                 Assert.Equal("下载目录", download.AccessibleName);
                 Assert.Equal(@"C:\Music", download.Text);
@@ -52,6 +53,7 @@ namespace Desktop.Presentation.Tests
                 Assert.False(limitLabel.UseMnemonic);
                 Assert.False(limitLabel.TabStop);
                 Assert.Equal(2, limitLabel.TabIndex);
+                Assert.Same(limit, limitLabel.AssociatedControl);
 
                 Assert.Equal("每音源结果数", limit.AccessibleName);
                 Assert.Equal(1m, limit.Minimum);
@@ -143,6 +145,77 @@ namespace Desktop.Presentation.Tests
             finally
             {
                 DeleteSettingsRoot(settingsPath);
+            }
+        }
+
+        [Fact]
+        public void Failed_save_rolls_back_settings_and_cancel_remains_safe()
+        {
+            string settingsPath = CreateBlockedSettingsPath();
+            try
+            {
+                AppSettings settings = new AppSettings
+                {
+                    DownloadDirectory = @"C:\Old",
+                    LimitPerSource = 5
+                };
+                AppSettingsStore store = new AppSettingsStore(settingsPath);
+                using (SettingsForm form = CreateForm(settings, store))
+                {
+                    Find<TextBox>(form, "DownloadDirectory").Text = @"C:\New";
+                    Find<NumericUpDown>(form, "LimitPerSource").Value = 13m;
+
+                    TextBox download = Find<TextBox>(form, "DownloadDirectory");
+                    Button save = Find<Button>(form, "Save");
+                    form.Show();
+                    save.PerformClick();
+
+                    Assert.Equal(@"C:\Old", settings.DownloadDirectory);
+                    Assert.Equal(5, settings.LimitPerSource);
+                    Assert.StartsWith("保存设置失败：", form.ResultMessage);
+                    Assert.NotEqual(DialogResult.OK, form.DialogResult);
+                    Assert.Same(download, form.ActiveControl);
+
+                    Find<Button>(form, "Cancel").PerformClick();
+
+                    Assert.Equal(@"C:\Old", settings.DownloadDirectory);
+                    Assert.Equal(5, settings.LimitPerSource);
+                    Assert.Equal("已取消设置。", form.ResultMessage);
+                    Assert.Equal(DialogResult.Cancel, form.DialogResult);
+                }
+            }
+            finally
+            {
+                DeleteSettingsRoot(settingsPath);
+            }
+        }
+
+        [Fact]
+        public void Runtime_tab_traversal_follows_actionable_settings_order()
+        {
+            AppSettings settings = new AppSettings
+            {
+                DownloadDirectory = @"C:\Music",
+                LimitPerSource = 7
+            };
+            using (SettingsForm form = CreateForm(
+                settings,
+                new AppSettingsStore(CreateSettingsPath())))
+            {
+                TextBox download = Find<TextBox>(form, "DownloadDirectory");
+                NumericUpDown limit = Find<NumericUpDown>(form, "LimitPerSource");
+                Button save = Find<Button>(form, "Save");
+                Button cancel = Find<Button>(form, "Cancel");
+                form.Show();
+                download.Focus();
+
+                Assert.Same(download, form.ActiveControl);
+                Assert.True(form.SelectNextControl(download, true, true, true, false));
+                Assert.Same(limit, form.ActiveControl);
+                Assert.True(form.SelectNextControl(limit, true, true, true, false));
+                Assert.Same(save, form.ActiveControl);
+                Assert.True(form.SelectNextControl(save, true, true, true, false));
+                Assert.Same(cancel, form.ActiveControl);
             }
         }
 
@@ -241,6 +314,18 @@ namespace Desktop.Presentation.Tests
         private static T Find<T>(Control owner, string name) where T : Control
         {
             return owner.Controls.Find(name, true).OfType<T>().Single();
+        }
+
+        private static string CreateBlockedSettingsPath()
+        {
+            string root = Path.Combine(
+                Path.GetTempPath(),
+                "MusicDLAccessibleTests",
+                Guid.NewGuid().ToString("N"));
+            string blockedDirectory = Path.Combine(root, "settings.json");
+            Directory.CreateDirectory(root);
+            File.WriteAllText(blockedDirectory, "blocked");
+            return Path.Combine(blockedDirectory, "settings.json");
         }
 
         private static string CreateSettingsPath()

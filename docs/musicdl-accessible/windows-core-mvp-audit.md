@@ -84,7 +84,7 @@ Repeat launch, connection, search, result and queue review, action status, and e
 | ID | Requirement | Evidence required | Result | Notes |
 |---|---|---|---|---|
 | DOD-01 | `dotnet build WindowsCore.sln -c Debug` succeeds. | Exit code `0`; build summary `已成功生成。`, `0 个警告`, `0 个错误` in the Automated verification section. | PASS |  |
-| DOD-02 | `dotnet test WindowsCore.sln -c Debug` passes with zero failures. | Exit code `0`; 4 + 20 + 68 = 92 passed, 0 failed, 0 skipped in the Automated verification section. | PASS |  |
+| DOD-02 | `dotnet test WindowsCore.sln -c Debug` passes with zero failures. | Exit code `0`; 4 + 20 + 70 = 94 passed, 0 failed, 0 skipped in the Automated verification section. | PASS |  |
 | DOD-03 | App starts with .NET Framework 4.8 WinForms. | Launch the built `MusicDLAccessible.exe` directly and record a successful manual startup. | PENDING |  |
 | DOD-04 | Health, sources, search, add download, queue, cancel, retry, and polling work against Engine MVP. | Execute the complete manual core workflow and record every result above. | PENDING |  |
 | DOD-05 | No network work is triggered by focus movement, list selection, or polling. | Record KB-05 and KB-06. | PENDING |  |
@@ -100,8 +100,8 @@ The commands below are the automation-ready checks. Manual audit completion is s
 
 | Command | Working directory | Exit code | Exact result | Status |
 |---|---|---:|---|---|
-| `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:00.75` | PASS |
-| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 36 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 20，已跳过: 0，总计: 20，持续时间: 66 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 68，已跳过: 0，总计: 68，持续时间: 1 s` | PASS |
+| `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:00.64` | PASS |
+| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 36 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 20，已跳过: 0，总计: 20，持续时间: 65 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 70，已跳过: 0，总计: 70，持续时间: 1 s` | PASS |
 
 ## Blockers
 

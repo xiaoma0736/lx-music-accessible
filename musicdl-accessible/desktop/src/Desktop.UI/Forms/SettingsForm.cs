@@ -10,9 +10,9 @@ namespace Desktop.UI.Forms
     {
         private readonly AppSettings _settings;
         private readonly AppSettingsStore _settingsStore;
-        private readonly Label _downloadDirectoryLabel;
+        private readonly AccessibleLabel _downloadDirectoryLabel;
         private readonly TextBox _downloadDirectoryTextBox;
-        private readonly Label _limitLabel;
+        private readonly AccessibleLabel _limitLabel;
         private readonly NumericUpDown _limitUpDown;
         private readonly Label _messageLabel;
         private readonly Button _saveButton;
@@ -62,7 +62,7 @@ namespace Desktop.UI.Forms
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            _downloadDirectoryLabel = new Label
+            _downloadDirectoryLabel = new AccessibleLabel
             {
                 Name = "DownloadDirectoryLabel",
                 Text = "下载目录",
@@ -82,7 +82,7 @@ namespace Desktop.UI.Forms
                 TabIndex = 1
             };
 
-            _limitLabel = new Label
+            _limitLabel = new AccessibleLabel
             {
                 Name = "LimitPerSourceLabel",
                 Text = "每音源结果数",
@@ -158,6 +158,9 @@ namespace Desktop.UI.Forms
             layout.Controls.Add(buttonPanel, 0, 5);
             Controls.Add(layout);
 
+            _downloadDirectoryLabel.AssociatedControl = _downloadDirectoryTextBox;
+            _limitLabel.AssociatedControl = _limitUpDown;
+
             AcceptButton = _saveButton;
             CancelButton = _cancelButton;
         }
@@ -172,6 +175,8 @@ namespace Desktop.UI.Forms
                 return;
             }
 
+            string originalDownloadDirectory = _settings.DownloadDirectory;
+            int originalLimitPerSource = _settings.LimitPerSource;
             try
             {
                 _settings.DownloadDirectory = downloadDirectory.Trim();
@@ -183,8 +188,10 @@ namespace Desktop.UI.Forms
             }
             catch (Exception exception)
             {
+                _settings.DownloadDirectory = originalDownloadDirectory;
+                _settings.LimitPerSource = originalLimitPerSource;
                 Report("保存设置失败：" + exception.Message);
-                _saveButton.Focus();
+                _downloadDirectoryTextBox.Focus();
             }
         }
 
@@ -212,5 +219,10 @@ namespace Desktop.UI.Forms
                 _messageLabel.Refresh();
             }
         }
+    }
+
+    internal sealed class AccessibleLabel : Label
+    {
+        public Control AssociatedControl { get; set; }
     }
 }
