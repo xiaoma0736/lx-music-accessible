@@ -1,8 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string] $LockPath,
     [Parameter(Mandatory = $true)][string] $Version,
     [Parameter(Mandatory = $true)][string] $Commit,
+    [string] $SourceTag = 'not tagged',
     [switch] $SkipBackup
 )
 
@@ -17,6 +18,19 @@ if ($Commit -notmatch '^[0-9a-fA-F]{40}$') {
     throw "Commit must be a full 40-character Git SHA: $Commit"
 }
 $Commit = $Commit.ToLowerInvariant()
+
+# An empty marker would fabricate a reference. The resolver supplies either an
+# existing tag name or this explicit not-tagged marker.
+if ($SourceTag -ne 'not tagged' -and $SourceTag -notmatch '^[A-Za-z0-9][A-Za-z0-9./_-]*$') {
+    throw "SourceTag must be 'not tagged' or a valid tag name: $SourceTag"
+}
+$SourceTagIsGitReference = ($SourceTag -ne 'not tagged')
+if ($SourceTagIsGitReference) {
+    $sourceUrl = "https://github.com/CharlesPikachu/musicdl/tree/$SourceTag"
+}
+else {
+    $sourceUrl = "https://github.com/CharlesPikachu/musicdl/tree/$Commit"
+}
 
 if (-not (Test-Path -LiteralPath $LockPath -PathType Leaf)) {
     throw "Lock file not found: $LockPath"
@@ -62,13 +76,13 @@ try {
                 $newLine = "$prefix" + 'Stable version: ' + $Version
             }
             elseif ($key -eq 'stable source tag') {
-                $newLine = "$prefix" + 'Stable source tag: ' + "v$Version"
+                $newLine = "$prefix" + 'Stable source tag: ' + $SourceTag
             }
             elseif ($key -eq 'commit') {
                 $newLine = "$prefix" + 'Commit: ' + $Commit
             }
             elseif ($key -eq 'source url') {
-                $newLine = "$prefix" + 'Source URL: ' + "https://github.com/CharlesPikachu/musicdl/tree/v$Version"
+                $newLine = "$prefix" + 'Source URL: ' + $sourceUrl
             }
             elseif ($key -eq 'last reviewed') {
                 $newLine = "$prefix" + 'Last reviewed: ' + [System.DateTime]::UtcNow.ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -95,7 +109,7 @@ try {
                 $newMetadata += "- Commit: $Commit"
             }
             else {
-                $newMetadata += "- Source URL: https://github.com/CharlesPikachu/musicdl/tree/v$Version"
+                $newMetadata += "- Source URL: $sourceUrl"
             }
         }
 
