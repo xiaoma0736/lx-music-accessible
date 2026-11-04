@@ -4,3 +4,6 @@
 /projects/
 /content/
 /archive/
+
+# Isolated development worktrees
+.worktrees/
