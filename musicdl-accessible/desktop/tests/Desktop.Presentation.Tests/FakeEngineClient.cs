@@ -33,9 +33,13 @@ public sealed class FakeEngineClient : IEngineClient
     public IList<string> RetriedTaskIds { get; } = new List<string>();
     public Exception RetryException { get; set; }
 
+    public UpstreamCheck UpstreamCheck { get; set; }
+    public Exception UpstreamCheckException { get; set; }
+
     public int HealthCalls { get; private set; }
     public int SourcesCalls { get; private set; }
     public int ListTasksCalls { get; private set; }
+    public int UpstreamCheckCalls { get; private set; }
 
     public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
     {
@@ -102,6 +106,12 @@ public sealed class FakeEngineClient : IEngineClient
     {
         RetriedTaskIds.Add(taskId);
         return Result(new DownloadTask { TaskId = taskId }, RetryException);
+    }
+
+    public Task<UpstreamCheck> CheckUpstreamAsync(CancellationToken cancellationToken)
+    {
+        UpstreamCheckCalls++;
+        return Result(UpstreamCheck, UpstreamCheckException);
     }
 
     private static Task<T> Result<T>(T result, Exception exception)

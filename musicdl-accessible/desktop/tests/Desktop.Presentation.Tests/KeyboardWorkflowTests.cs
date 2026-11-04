@@ -46,9 +46,9 @@ namespace Desktop.Presentation.Tests
                     .OfType<ToolStripMenuItem>()
                     .ToArray();
                 Assert.Equal(
-                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "帮助(&H)" },
+                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "工具(&T)", "帮助(&H)" },
                     menus.Select(item => item.Text).ToArray());
-                Assert.Equal(new[] { Keys.F, Keys.O, Keys.V, Keys.H }, menus.Select(GetMnemonic).ToArray());
+                Assert.Equal(new[] { Keys.F, Keys.O, Keys.V, Keys.T, Keys.H }, menus.Select(GetMnemonic).ToArray());
             }
             finally
             {

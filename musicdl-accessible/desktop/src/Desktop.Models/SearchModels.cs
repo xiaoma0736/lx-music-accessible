@@ -42,6 +42,27 @@ namespace Desktop.Models
         public bool Downloadable { get; set; }
     }
 
+    public sealed class UpstreamCheck
+    {
+        [JsonProperty("project")]
+        public string Project { get; set; } = "";
+
+        [JsonProperty("current_version")]
+        public string CurrentVersion { get; set; } = "";
+
+        [JsonProperty("latest_version")]
+        public string LatestVersion { get; set; } = "";
+
+        [JsonProperty("update_available")]
+        public bool UpdateAvailable { get; set; }
+
+        [JsonProperty("release_url")]
+        public string ReleaseUrl { get; set; } = "";
+
+        [JsonProperty("error")]
+        public string Error { get; set; } = "";
+    }
+
     public sealed class SearchRequest
     {
         [JsonProperty("keyword")]

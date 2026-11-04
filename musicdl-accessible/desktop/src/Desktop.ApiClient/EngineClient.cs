@@ -39,6 +39,11 @@ namespace Desktop.ApiClient
             return await GetAsync<SourceInfo[]>("sources", cancellationToken).ConfigureAwait(false);
         }
 
+        public async Task<UpstreamCheck> CheckUpstreamAsync(CancellationToken cancellation)
+        {
+            return await GetAsync<UpstreamCheck>("upstream/check", cancellation).ConfigureAwait(false);
+        }
+
         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
         {
             return PostAsync<DownloadTask>(

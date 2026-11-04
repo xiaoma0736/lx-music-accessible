@@ -379,6 +379,83 @@ public sealed class MainPresenterTests
         Assert.Equal(0, view.IsBusyChangeCount);
     }
 
+    [Fact]
+    public async Task CheckUpstream_ShowsReadableStatusWithoutChangingView()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            UpstreamCheck = new UpstreamCheck
+            {
+                Project = "CharlesPikachu/musicdl",
+                CurrentVersion = "2.14.0",
+                LatestVersion = "2.15.0",
+                UpdateAvailable = true
+            }
+        };
+        FakeMainView view = new FakeMainView();
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.CheckUpstreamAsync();
+
+        Assert.Equal(1, client.UpstreamCheckCalls);
+        Assert.Contains("上游有新版本：2.15.0", view.StatusText);
+        Assert.Empty(view.SearchResults);
+        Assert.Empty(view.Tasks);
+        Assert.Equal(2, view.IsBusyChangeCount);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task CheckUpstream_ShowsEngineErrorAsReadableStatus()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            UpstreamCheck = new UpstreamCheck { Error = "upstream unavailable" }
+        };
+        FakeMainView view = new FakeMainView();
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.CheckUpstreamAsync();
+
+        Assert.Equal("检查上游版本失败：upstream unavailable", view.StatusText);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task CheckUpstream_ClientFailureShowsReadableStatusAndEndsBusyState()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            UpstreamCheckException = new EngineApiException("engine stopped", "engine_unavailable", 503)
+        };
+        FakeMainView view = new FakeMainView();
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.CheckUpstreamAsync();
+
+        Assert.Equal("检查上游版本失败：engine stopped", view.StatusText);
+        Assert.True(view.IsBusyChangeCount > 0);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task Upstream_check_does_not_run_while_another_operation_is_busy()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchGate = new TaskCompletionSource<SearchResponse>()
+        };
+        FakeMainView view = new FakeMainView { Keyword = "hello" };
+        MainPresenter presenter = new MainPresenter(client, view);
+        Task search = presenter.SearchAsync();
+
+        await presenter.CheckUpstreamAsync();
+
+        Assert.Equal(0, client.UpstreamCheckCalls);
+        client.SearchGate.SetResult(new SearchResponse());
+        await search;
+    }
+
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)
     {
         return new FakeEngineClient { SearchResponse = new SearchResponse { Results = results } };

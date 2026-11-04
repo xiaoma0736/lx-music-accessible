@@ -69,6 +69,33 @@ namespace Desktop.ApiClient.Tests
         }
 
         [Fact]
+        public async Task CheckUpstreamAsync_ReturnsSnakeCasePayload()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                project = "CharlesPikachu/musicdl",
+                current_version = "2.14.0",
+                latest_version = "2.15.0",
+                update_available = true,
+                release_url = "https://example.com/release",
+                error = ""
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            UpstreamCheck result = await client.CheckUpstreamAsync(CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
+            Assert.Equal("upstream/check", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal("CharlesPikachu/musicdl", result.Project);
+            Assert.Equal("2.14.0", result.CurrentVersion);
+            Assert.Equal("2.15.0", result.LatestVersion);
+            Assert.True(result.UpdateAvailable);
+            Assert.Equal("https://example.com/release", result.ReleaseUrl);
+            Assert.Equal("", result.Error);
+        }
+
+        [Fact]
         public async Task SearchAsyncPostsRequestAndParsesResultsAndPartialFailures()
         {
             HttpResponseMessage response = CreateResponse(

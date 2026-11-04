@@ -43,6 +43,7 @@ namespace Desktop.UI.Forms
         private readonly ToolStripMenuItem _refreshMenu;
         private readonly ToolStripMenuItem _cancelMenu;
         private readonly ToolStripMenuItem _retryMenu;
+        private readonly ToolStripMenuItem _upstreamCheckMenu;
 
         private MainPresenter _presenter;
         private AppSettings _settings;
@@ -63,6 +64,7 @@ namespace Desktop.UI.Forms
         public event EventHandler RefreshQueueRequested;
         public event EventHandler CancelRequested;
         public event EventHandler RetryRequested;
+        public event EventHandler UpstreamCheckRequested;
 
         public MainForm()
             : this(new EngineClient("http://127.0.0.1:8765", string.Empty), new AppSettings(), new AppSettingsStore())
@@ -105,7 +107,8 @@ namespace Desktop.UI.Forms
                 out _addMenu,
                 out _refreshMenu,
                 out _cancelMenu,
-                out _retryMenu);
+                out _retryMenu,
+                out _upstreamCheckMenu);
             Controls.Add(_mainMenu);
             MainMenuStrip = _mainMenu;
 
@@ -168,6 +171,7 @@ namespace Desktop.UI.Forms
             RefreshQueueRequested += PresenterRefresh;
             CancelRequested += PresenterCancel;
             RetryRequested += PresenterRetry;
+            UpstreamCheckRequested += PresenterUpstreamCheck;
             Load += async (sender, arguments) =>
             {
                 ApplySettings(_settings);
@@ -440,6 +444,7 @@ namespace Desktop.UI.Forms
             RefreshQueueRequested -= PresenterRefresh;
             CancelRequested -= PresenterCancel;
             RetryRequested -= PresenterRetry;
+            UpstreamCheckRequested -= PresenterUpstreamCheck;
             base.OnFormClosed(arguments);
         }
 
@@ -588,7 +593,8 @@ namespace Desktop.UI.Forms
             out ToolStripMenuItem add,
             out ToolStripMenuItem refresh,
             out ToolStripMenuItem cancel,
-            out ToolStripMenuItem retry)
+            out ToolStripMenuItem retry,
+            out ToolStripMenuItem upstreamCheck)
         {
             MenuStrip menu = new MenuStrip();
             menu.Name = "主菜单";
@@ -625,6 +631,13 @@ namespace Desktop.UI.Forms
             viewMenu.DropDownItems.Add(searchView);
             viewMenu.DropDownItems.Add(queueView);
 
+            ToolStripMenuItem upstreamMenuItem = CreateMenuItem(
+                "CheckUpstream",
+                "检查上游更新",
+                null,
+                UpstreamCheckClicked);
+            ToolStripMenuItem toolsMenu = new ToolStripMenuItem("工具(&T)");
+            toolsMenu.DropDownItems.Add(upstreamMenuItem);
             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
                 "键盘说明",
@@ -634,7 +647,9 @@ namespace Desktop.UI.Forms
             menu.Items.Add(fileMenu);
             menu.Items.Add(actionMenu);
             menu.Items.Add(viewMenu);
+            menu.Items.Add(toolsMenu);
             menu.Items.Add(helpMenu);
+            upstreamCheck = upstreamMenuItem;
             return menu;
         }
 
@@ -700,6 +715,11 @@ namespace Desktop.UI.Forms
             _searchViewMenu.Checked = false;
             _queueViewMenu.Checked = true;
             UpdateActionMenuState();
+        }
+
+        private void UpstreamCheckClicked(object sender, EventArgs arguments)
+        {
+            UpstreamCheckRequested?.Invoke(sender, arguments);
         }
 
         private void SearchClicked(object sender, EventArgs arguments)
@@ -784,6 +804,11 @@ namespace Desktop.UI.Forms
         private async void PresenterRetry(object sender, EventArgs arguments)
         {
             await RunPresenterOperation(() => _presenter.RetrySelectedAsync()).ConfigureAwait(true);
+        }
+
+        private async void PresenterUpstreamCheck(object sender, EventArgs arguments)
+        {
+            await RunPresenterOperation(() => _presenter.CheckUpstreamAsync()).ConfigureAwait(true);
         }
 
         internal Task ConnectionTestForTestsAsync()
@@ -890,6 +915,7 @@ namespace Desktop.UI.Forms
         {
             bool searchActionsEnabled = !_isBusy && _search.Visible;
             bool queueActionsEnabled = !_isBusy && _refresh.Visible;
+            _upstreamCheckMenu.Enabled = !_isBusy;
             _focusKeywordMenu.Enabled = searchActionsEnabled;
             _searchMenu.Enabled = searchActionsEnabled;
             _addMenu.Enabled = searchActionsEnabled;

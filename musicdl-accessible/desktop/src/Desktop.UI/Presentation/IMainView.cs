@@ -11,6 +11,7 @@ namespace Desktop.UI.Presentation
         event EventHandler RefreshQueueRequested;
         event EventHandler CancelRequested;
         event EventHandler RetryRequested;
+        event EventHandler UpstreamCheckRequested;
 
         string Keyword { get; set; }
         string StatusText { set; }

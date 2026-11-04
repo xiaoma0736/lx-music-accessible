@@ -10,6 +10,7 @@ public sealed class FakeMainView : IMainView
     public event EventHandler RefreshQueueRequested;
     public event EventHandler CancelRequested;
     public event EventHandler RetryRequested;
+    public event EventHandler UpstreamCheckRequested;
 
     public string Keyword { get; set; }
     public string StatusText { get; set; }
@@ -93,6 +94,11 @@ public sealed class FakeMainView : IMainView
     public void RaiseRetryRequested()
     {
         RetryRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RaiseUpstreamCheckRequested()
+    {
+        UpstreamCheckRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private static IReadOnlyList<T> Copy<T>(IReadOnlyList<T> values)

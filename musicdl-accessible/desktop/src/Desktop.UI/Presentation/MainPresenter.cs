@@ -247,6 +247,35 @@ namespace Desktop.UI.Presentation
             }
         }
 
+        public async Task CheckUpstreamAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                _view.StatusText = "正在检查上游版本...";
+                UpstreamCheck result = await _engineClient
+                    .CheckUpstreamAsync(CancellationToken.None)
+                    .ConfigureAwait(true);
+                _view.StatusText = !string.IsNullOrEmpty(result.Error)
+                    ? "检查上游版本失败：" + result.Error
+                    : result.UpdateAvailable
+                        ? "上游有新版本：" + result.LatestVersion
+                        : "已是最新版本：" + result.CurrentVersion;
+            }
+            catch (Exception exception)
+            {
+                _view.StatusText = "检查上游版本失败：" + exception.Message;
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
         private async Task RefreshTasksAsync()
         {
             IReadOnlyList<DownloadTask> tasks = await _engineClient

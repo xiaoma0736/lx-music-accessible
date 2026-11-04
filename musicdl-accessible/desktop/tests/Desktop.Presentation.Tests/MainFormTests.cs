@@ -92,8 +92,15 @@ namespace Desktop.Presentation.Tests
                 MenuStrip menu = form.MainMenuForTests;
                 Assert.Equal("主菜单", menu.Name);
                 Assert.Equal(
-                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "帮助(&H)" },
+                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "工具(&T)", "帮助(&H)" },
                     menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
+                ToolStripMenuItem toolsMenu = menu.Items.OfType<ToolStripMenuItem>()
+                    .First(item => item.Text == "工具(&T)");
+                ToolStripMenuItem upstreamCheck = Assert.Single(toolsMenu.DropDownItems.OfType<ToolStripMenuItem>());
+                Assert.Equal("CheckUpstream", upstreamCheck.Name);
+                Assert.Equal("检查上游更新", upstreamCheck.Text);
+                Assert.Equal(Keys.None, upstreamCheck.ShortcutKeys);
+                Assert.True(upstreamCheck.Enabled);
                 Assert.Equal(
                     new[] { "搜索", "下载队列" },
                     menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text.StartsWith("视图"))
