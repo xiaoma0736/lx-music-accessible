@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using Newtonsoft.Json;
 
 namespace Desktop.UI.Settings
@@ -12,6 +13,11 @@ namespace Desktop.UI.Settings
         {
             BaseUrl = "http://127.0.0.1:8765";
             Token = string.Empty;
+            DownloadDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Music",
+                "MusicDLAccessible");
+            LimitPerSource = 5;
             SelectedSourceIds = new List<string>();
             WindowWidth = 1100;
             WindowHeight = 760;
@@ -24,6 +30,10 @@ namespace Desktop.UI.Settings
         public List<string> SelectedSourceIds { get; set; }
 
         public int WindowWidth { get; set; }
+
+        public string DownloadDirectory { get; set; }
+
+        public int LimitPerSource { get; set; }
 
         public int WindowHeight { get; set; }
     }
@@ -62,7 +72,7 @@ namespace Desktop.UI.Settings
             {
                 if (!File.Exists(_filePath))
                 {
-                    return new AppSettings();
+                    return Normalize(new AppSettings());
                 }
 
                 try
@@ -73,7 +83,7 @@ namespace Desktop.UI.Settings
                 }
                 catch (Exception exception) when (IsJsonOrIoException(exception))
                 {
-                    return new AppSettings();
+                    return Normalize(new AppSettings());
                 }
             }
         }
@@ -125,9 +135,31 @@ namespace Desktop.UI.Settings
                 result.BaseUrl = "http://127.0.0.1:8765";
             }
 
-            if (result.Token == null)
+            if (string.IsNullOrWhiteSpace(result.Token))
             {
-                result.Token = string.Empty;
+                byte[] bytes = new byte[32];
+                using (RandomNumberGenerator generator = RandomNumberGenerator.Create())
+                {
+                    generator.GetBytes(bytes);
+                }
+
+                result.Token = Convert.ToBase64String(bytes)
+                    .TrimEnd('=')
+                    .Replace('+', '-')
+                    .Replace('/', '_');
+            }
+
+            if (result.LimitPerSource < 1 || result.LimitPerSource > 20)
+            {
+                result.LimitPerSource = 5;
+            }
+
+            if (string.IsNullOrWhiteSpace(result.DownloadDirectory))
+            {
+                result.DownloadDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Music",
+                    "MusicDLAccessible");
             }
 
             if (result.SelectedSourceIds == null)
