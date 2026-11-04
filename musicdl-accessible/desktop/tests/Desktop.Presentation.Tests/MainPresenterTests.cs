@@ -36,6 +36,33 @@ public sealed class MainPresenterTests
     }
 
     [Fact]
+    public async Task Search_uses_default_limit_when_not_configured()
+    {
+        FakeEngineClient client = new FakeEngineClient();
+        FakeMainView view = new FakeMainView { Keyword = "hello" };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.SearchAsync();
+
+        Assert.Single(client.SearchRequests);
+        Assert.Equal(5, client.SearchRequests[0].LimitPerSource);
+    }
+
+    [Fact]
+    public async Task Search_uses_configured_non_default_limit()
+    {
+        FakeEngineClient client = new FakeEngineClient();
+        FakeMainView view = new FakeMainView { Keyword = "hello" };
+        MainPresenter presenter = new MainPresenter(client, view);
+        presenter.SearchLimitPerSource = 13;
+
+        await presenter.SearchAsync();
+
+        Assert.Single(client.SearchRequests);
+        Assert.Equal(13, client.SearchRequests[0].LimitPerSource);
+    }
+
+    [Fact]
     public async Task Search_uses_results_from_selected_sources_only()
     {
         var client = CreateSearchClient(new Dictionary<string, Song[]>

@@ -166,6 +166,7 @@ namespace Desktop.UI.Forms
 
             EngineClientFactoryForTests = (baseUrl, token) => new EngineClient(baseUrl, token);
             _presenter = new MainPresenter(engineClient, this);
+            _presenter.SearchLimitPerSource = settings.LimitPerSource;
             SearchRequested += PresenterSearch;
             AddSelectedRequested += PresenterAdd;
             RefreshQueueRequested += PresenterRefresh;
@@ -602,7 +603,20 @@ namespace Desktop.UI.Forms
             menu.TabIndex = 0;
 
             ToolStripMenuItem fileMenu = new ToolStripMenuItem("文件(&F)");
-            fileMenu.DropDownItems.Add(new ToolStripMenuItem("退出", null, (sender, arguments) => Close()));
+            ToolStripMenuItem settingsMenu = CreateMenuItem(
+                "Settings",
+                "设置",
+                null,
+                SettingsClicked);
+            settingsMenu.AccessibleName = "设置";
+            ToolStripMenuItem exitMenu = new ToolStripMenuItem(
+                "退出",
+                null,
+                (sender, arguments) => Close());
+            exitMenu.Name = "Exit";
+            exitMenu.AccessibleName = "退出";
+            fileMenu.DropDownItems.Add(settingsMenu);
+            fileMenu.DropDownItems.Add(exitMenu);
 
             focusKeyword = CreateMenuItem(
                 "FocusKeyword",
@@ -667,6 +681,30 @@ namespace Desktop.UI.Forms
             }
 
             return item;
+        }
+
+        internal void ApplySettingsDialogResult(DialogResult result)
+        {
+            if (result == DialogResult.OK)
+            {
+                _presenter.SearchLimitPerSource = _settings.LimitPerSource;
+                StatusText = "设置已保存。下载目录将在下次启动引擎时生效。";
+            }
+            else
+            {
+                StatusText = "已取消设置。";
+            }
+        }
+
+        private void SettingsClicked(object sender, EventArgs arguments)
+        {
+            DialogResult result;
+            using (SettingsForm dialog = new SettingsForm(_settings, _settingsStore))
+            {
+                result = dialog.ShowDialog(this);
+            }
+
+            ApplySettingsDialogResult(result);
         }
 
         private void FocusKeyword()
@@ -855,6 +893,7 @@ namespace Desktop.UI.Forms
             try
             {
                 candidate = new MainPresenter(EngineClientFactoryForTests(baseUrl, token), this);
+                candidate.SearchLimitPerSource = _presenter.SearchLimitPerSource;
                 await candidate.InitializeAsync().ConfigureAwait(true);
                 if (string.IsNullOrEmpty(ErrorTextValue) && _status.Text == "Connected")
                 {
@@ -882,6 +921,8 @@ namespace Desktop.UI.Forms
                 BaseUrl = _baseUrl.Text.Trim(),
                 Token = _token.Text,
                 SelectedSourceIds = new List<string>(GetSelectedSourceIds()),
+                DownloadDirectory = _settings.DownloadDirectory,
+                LimitPerSource = _presenter.SearchLimitPerSource,
                 WindowWidth = Width,
                 WindowHeight = Height
             };

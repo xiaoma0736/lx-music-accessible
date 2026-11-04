@@ -71,9 +71,9 @@ if (-not (Test-Path -LiteralPath $solutionPath -PathType Leaf)) {
 }
 
 Write-Host "Checking engine runtime: $pythonPath"
-& $pythonPath -c "import uvicorn, musicdl"
+& $pythonPath -c "import sys, uvicorn, musicdl; print(sys.version)"
 if ($LASTEXITCODE -ne 0) {
-    throw "The selected Python runtime cannot import uvicorn and musicdl. Create musicdl-accessible\engine\.venv and install musicdl-accessible\engine\requirements-local.txt."
+    throw "The selected Python runtime cannot import sys, uvicorn, and musicdl. Create musicdl-accessible\engine\.venv and install musicdl-accessible\engine\requirements-local.txt."
 }
 
 Write-Host "Building $solutionPath..."

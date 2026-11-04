@@ -1,8 +1,8 @@
 ﻿# MusicDL Accessible Windows Core MVP audit
 
 **Audit status:** PENDING
-**Audit date:** 2026-11-02
-**Worktree:** `D:\000\codex\.worktrees\musicdl-windows-core-mvp`
+**Audit date:** 2026-11-04
+**Worktree:** `D:\000\codex\.worktrees\musicdl-windows-client`
 
 > This is an automation-ready audit template only. The manual NVDA, keyboard-only, High Contrast, and DPI-scaling checks below have **not** been performed and remain **PENDING**. No manual check is claimed as passed.
 
@@ -22,11 +22,11 @@
 3. Choose a nonempty test keyword that returns at least two downloadable results.
 4. Set a real local token in the current shell without writing it into this document:
    - PowerShell: `$env:ENGINE_TOKEN = '<enter the local token interactively>'`
-5. From the repository root, launch both processes:
-   - `powershell -NoProfile -ExecutionPolicy Bypass -File musicdl-accessible\desktop\run-engine-and-ui.ps1`
-6. Confirm the launcher selects `musicdl-accessible\engine\.venv\Scripts\python.exe` when present and otherwise uses the available `python`.
-7. Confirm the engine uses `engine.app:create_app` in factory mode at `http://127.0.0.1:8765`, the desktop solution builds in Debug, and `MusicDLAccessible.exe` starts.
-8. Let the launcher clean up when the desktop app exits or Ctrl+C is used. If an orphan remains, stop only the PID printed by the launcher, then record that anomaly.
+5. Build with `dotnet build WindowsCore.sln -c Debug` from `musicdl-accessible\desktop`.
+6. Start `musicdl-accessible\desktop\src\Desktop.UI\bin\Debug\MusicDLAccessible.exe` directly. Confirm the app reports Python 3.13, environment preparation, engine startup, and readiness through `启动状态` and `启动详细输出`.
+7. Close the desktop app normally and let it stop the engine it owns. If an orphan remains after a failed shutdown, stop only that recorded engine PID, then record the anomaly.
+
+> `run-engine-and-ui.ps1` remains a developer-only dual-process debugging launcher. It is not the portable startup path used for the manual audit.
 
 Do not paste the token into this audit or any captured output.
 
@@ -36,6 +36,7 @@ For every NVDA check, start with NVDA running, use the standard NVDA review and 
 
 | ID | Check | Reproduction steps | Expected result | Result | Notes |
 |---|---|---|---|---|---|
+| NV-00 | Portable startup is perceivable | Start the app with NVDA running, review startup status and output, then wait for the main window. | NVDA can read each startup stage, the error reason on failure, and the `引擎已就绪。` state before the main form opens. | PENDING |  |
 | NV-01 | Initial controls are perceivable | Start NVDA, launch the app, press `Tab` repeatedly from the first control, then use `Shift+Tab`; use NVDA review commands for every visible control. | NVDA announces `引擎地址`, `访问令牌`, `连接测试`, `关键词`, `音源`, `搜索`, and `搜索结果` in workflow order without reading unlabeled controls or non-tab-stop layout text as actionable controls. | PENDING |  |
 | NV-02 | Base URL and token entry are perceivable | In `引擎地址`, enter `http://127.0.0.1:8765`; move to `访问令牌`, enter the local token, then use NVDA current-line/current-field commands. | NVDA announces each field and confirms that the token field is masked. It does not speak the token value during normal typed-echo suppression or field review. | PENDING |  |
 | NV-03 | Successful connection is perceivable | Activate `连接测试` with `Enter` or `Space` while the engine is running. Listen for the result. | NVDA perceives `连接成功`; visible status shows the same success; focus stays in a predictable place. Settings are saved only after health succeeds. | PENDING |  |
@@ -83,12 +84,12 @@ Repeat launch, connection, search, result and queue review, action status, and e
 | ID | Requirement | Evidence required | Result | Notes |
 |---|---|---|---|---|
 | DOD-01 | `dotnet build WindowsCore.sln -c Debug` succeeds. | Exit code `0`; build summary `已成功生成。`, `0 个警告`, `0 个错误` in the Automated verification section. | PASS |  |
-| DOD-02 | `dotnet test WindowsCore.sln -c Debug` passes with zero failures. | Exit code `0`; 4 + 19 + 42 = 65 passed, 0 failed, 0 skipped in the Automated verification section. | PASS |  |
-| DOD-03 | App starts with .NET Framework 4.8 WinForms. | Launch the built `MusicDLAccessible.exe` through the launcher and record a successful manual startup. | PENDING |  |
+| DOD-02 | `dotnet test WindowsCore.sln -c Debug` passes with zero failures. | Exit code `0`; 4 + 20 + 68 = 92 passed, 0 failed, 0 skipped in the Automated verification section. | PASS |  |
+| DOD-03 | App starts with .NET Framework 4.8 WinForms. | Launch the built `MusicDLAccessible.exe` directly and record a successful manual startup. | PENDING |  |
 | DOD-04 | Health, sources, search, add download, queue, cancel, retry, and polling work against Engine MVP. | Execute the complete manual core workflow and record every result above. | PENDING |  |
 | DOD-05 | No network work is triggered by focus movement, list selection, or polling. | Record KB-05 and KB-06. | PENDING |  |
 | DOD-06 | Token is masked and not logged. | Confirm token masking during entry/review and inspect visible output plus app/log output without finding the token. | PENDING |  |
-| DOD-07 | NVDA can complete the entire core workflow. | All NV-01 through NV-12 are PASS with no open blocker. | PENDING |  |
+| DOD-07 | NVDA can complete the entire core workflow. | All NV-00 through NV-12 are PASS with no open blocker. | PENDING |  |
 | DOD-08 | Keyboard-only workflow passes without mouse. | All KB-01 through KB-07 are PASS with no open blocker. | PENDING |  |
 | DOD-09 | High Contrast and DPI scaling checks pass. | HC-01, DPI-125, and DPI-150 are PASS. | PENDING |  |
 | DOD-10 | Manual NVDA audit is recorded with no open blockers. | Every manual row has PASS (or an explicitly fixed and retested FAIL) and no unresolved blocker. | PENDING |  |
@@ -99,9 +100,8 @@ The commands below are the automation-ready checks. Manual audit completion is s
 
 | Command | Working directory | Exit code | Exact result | Status |
 |---|---|---:|---|---|
-| `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:00.60` | PASS |
-| `dotnet test WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 38 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 19，已跳过: 0，总计: 19，持续时间: 64 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 42，已跳过: 0，总计: 42，持续时间: 2 s` | PASS |
-| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 34 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 19，已跳过: 0，总计: 19，持续时间: 63 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 42，已跳过: 0，总计: 42，持续时间: 2 s` | PASS |
+| `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:00.75` | PASS |
+| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 36 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 20，已跳过: 0，总计: 20，持续时间: 66 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 68，已跳过: 0，总计: 68，持续时间: 1 s` | PASS |
 
 ## Blockers
 

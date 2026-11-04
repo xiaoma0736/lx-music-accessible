@@ -16,6 +16,8 @@ namespace Desktop.UI.Presentation
         private int _operationInProgress;
         private int _pollInProgress;
 
+        public int SearchLimitPerSource { get; set; } = 5;
+
         public MainPresenter(IEngineClient engineClient, IMainView view)
         {
             if (engineClient == null)
@@ -81,7 +83,7 @@ namespace Desktop.UI.Presentation
                         new SearchRequest
                         {
                             Keyword = keyword.Trim(),
-                            LimitPerSource = 5,
+                            LimitPerSource = SearchLimitPerSource,
                             Sources = sourceIds.ToArray()
                         },
                         CancellationToken.None)
