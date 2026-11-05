@@ -20,3 +20,7 @@ test = ["pytest>=8,<9"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --basetemp=.pytest-temp"
+
+[tool.setuptools.packages.find]
+include = ["engine", "scripts"]
+namespaces = false
