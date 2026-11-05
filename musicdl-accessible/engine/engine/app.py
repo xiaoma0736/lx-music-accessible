@@ -1,4 +1,4 @@
-﻿from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 import os
 from typing import Annotated, Optional
@@ -17,6 +17,7 @@ from .models import (
     SearchRequest,
     SourceInfo,
 )
+from .runtime import configure_musicdl_runtime
 from .tasks import TaskManager
 from . import upstream as upstream_module
 from .upstream import latest_release, parse_semantic_version, read_lock
@@ -36,10 +37,13 @@ def create_app(
 ) -> FastAPI:
     download_dir = download_dir or os.getenv("ENGINE_DOWNLOAD_DIR") or Path("downloads")
     root_download_dir = Path(download_dir)
+    runtime_app_data = configure_musicdl_runtime()
+    adapter_work_dir = runtime_app_data.parent / "search-work"
+    adapter_work_dir.mkdir(parents=True, exist_ok=True)
     if adapter is None:
         from .musicdl_adapter import MusicDLAdapter
 
-        selected_adapter = MusicDLAdapter(work_dir=root_download_dir)
+        selected_adapter = MusicDLAdapter(work_dir=adapter_work_dir)
     else:
         selected_adapter = adapter
     task_manager = TaskManager(selected_adapter, download_dir=root_download_dir)

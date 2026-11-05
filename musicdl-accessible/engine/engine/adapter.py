@@ -1,4 +1,4 @@
-﻿from dataclasses import dataclass
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -59,6 +59,14 @@ def stable_song_id(source: str, raw: dict[str, Any]) -> str:
     return sha256(material.encode("utf-8")).hexdigest()[:32]
 
 
+def optional_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return round(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
 def song_from_raw(source: str, raw: dict[str, Any], song_id: str) -> Song:
     artists = raw.get("artists", [])
     if isinstance(artists, str):
@@ -66,7 +74,7 @@ def song_from_raw(source: str, raw: dict[str, Any], song_id: str) -> Song:
     ext = raw.get("ext")
     if ext and not ext.startswith("."):
         ext = f".{ext}"
-    bitrate = raw.get("bitrate")
+    bitrate = optional_int(raw.get("bitrate"))
     quality = f"{bitrate}kbps" if bitrate else (ext.removeprefix(".") if ext else None)
     return Song(
         song_id=song_id,
@@ -76,8 +84,8 @@ def song_from_raw(source: str, raw: dict[str, Any], song_id: str) -> Song:
         album=raw.get("album"),
         ext=ext,
         quality=quality,
-        file_size_bytes=raw.get("file_size_bytes"),
-        duration_s=raw.get("duration_s"),
+        file_size_bytes=optional_int(raw.get("file_size_bytes")),
+        duration_s=optional_int(raw.get("duration_s")),
         bitrate=bitrate,
         cover_url=raw.get("cover_url"),
         downloadable=bool(raw.get("download_url")),
