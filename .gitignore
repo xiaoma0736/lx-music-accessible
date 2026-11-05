@@ -7,3 +7,6 @@
 
 # Isolated development worktrees
 .worktrees/
+
+# Local ordinary pytest runs
+.pytest-temp/

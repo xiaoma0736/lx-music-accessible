@@ -1,0 +1,592 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Desktop.ApiClient;
+using Desktop.Models;
+using TaskStatus = Desktop.Models.TaskStatus;
+using Desktop.UI.Forms;
+using Desktop.UI.Settings;
+using Xunit;
+
+namespace Desktop.Presentation.Tests
+{
+    public sealed class MainFormTests
+    {
+        [Fact]
+        public void Main_form_uses_accessible_control_contract()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                Assert.Equal(System.Drawing.SystemFonts.MessageBoxFont, form.Font);
+                Assert.Equal(AutoScaleMode.Dpi, form.AutoScaleMode);
+
+                TextBox baseUrl = Find<TextBox>(form, "BaseUrl");
+                TextBox token = Find<TextBox>(form, "Token");
+                Button connect = Find<Button>(form, "Connect");
+                TextBox keyword = Find<TextBox>(form, "Keyword");
+                CheckedListBox sources = Find<CheckedListBox>(form, "Sources");
+                Button search = Find<Button>(form, "Search");
+                ListView results = Find<ListView>(form, "SearchResults");
+                Button add = Find<Button>(form, "Add");
+                ListView queue = Find<ListView>(form, "Queue");
+                Button cancel = Find<Button>(form, "Cancel");
+                Button retry = Find<Button>(form, "Retry");
+                Button refresh = Find<Button>(form, "Refresh");
+                Label status = Find<Label>(form, "Status");
+
+                Assert.Equal("引擎地址", baseUrl.AccessibleName);
+                Assert.Equal("访问令牌", token.AccessibleName);
+                Assert.Equal("连接测试", connect.AccessibleName);
+                Assert.Equal("关键词", keyword.AccessibleName);
+                Assert.Equal("音源", sources.AccessibleName);
+                Assert.Equal("搜索", search.AccessibleName);
+                Assert.Equal("搜索结果", results.AccessibleName);
+                Assert.Equal("添加到下载队列", add.AccessibleName);
+                Assert.Equal("下载队列", queue.AccessibleName);
+                Assert.Equal("取消任务", cancel.AccessibleName);
+                Assert.Equal("重试任务", retry.AccessibleName);
+                Assert.Equal("刷新队列", refresh.AccessibleName);
+                Assert.Equal("状态", status.AccessibleName);
+
+                Assert.Equal(0, baseUrl.TabIndex);
+                Assert.Equal(1, token.TabIndex);
+                Assert.Equal(2, connect.TabIndex);
+                Assert.Equal(3, keyword.TabIndex);
+                Assert.Equal(4, sources.TabIndex);
+                Assert.Equal(5, search.TabIndex);
+                Assert.Equal(6, results.TabIndex);
+                Assert.Equal(7, add.TabIndex);
+                Assert.Equal(8, queue.TabIndex);
+                Assert.Equal(9, cancel.TabIndex);
+                Assert.Equal(10, retry.TabIndex);
+                Assert.Equal(11, refresh.TabIndex);
+                Assert.Equal(12, status.TabIndex);
+
+                Assert.True(token.TabStop);
+                Assert.True(token.UseSystemPasswordChar);
+                Assert.Equal("用于引擎身份验证，不会完整显示", token.AccessibleDescription);
+                Assert.True(results.TabStop);
+                Assert.True(queue.TabStop);
+                Assert.False(status.TabStop);
+
+                Assert.Equal(
+                    new[] { "标题", "歌手", "专辑", "音源", "音质", "时长" },
+                    ColumnNames(results));
+                Assert.Equal(
+                    new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" },
+                    ColumnNames(queue));
+                Assert.Equal(View.Details, results.View);
+                Assert.True(results.FullRowSelect);
+                Assert.True(results.MultiSelect);
+                Assert.False(results.HideSelection);
+                Assert.Equal(View.Details, queue.View);
+                Assert.True(queue.FullRowSelect);
+                Assert.True(queue.MultiSelect);
+                Assert.False(queue.HideSelection);
+
+                MenuStrip menu = form.MainMenuForTests;
+                Assert.Equal("主菜单", menu.Name);
+                Assert.Equal(
+                    new[] { "文件(&F)", "操作(&O)", "视图(&V)", "工具(&T)", "帮助(&H)" },
+                    menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
+                ToolStripMenuItem toolsMenu = menu.Items.OfType<ToolStripMenuItem>()
+                    .First(item => item.Text == "工具(&T)");
+                ToolStripMenuItem upstreamCheck = Assert.Single(toolsMenu.DropDownItems.OfType<ToolStripMenuItem>());
+                Assert.Equal("CheckUpstream", upstreamCheck.Name);
+                Assert.Equal("检查上游更新", upstreamCheck.Text);
+                Assert.Equal(Keys.None, upstreamCheck.ShortcutKeys);
+                Assert.True(upstreamCheck.Enabled);
+                Assert.Equal(
+                    new[] { "搜索", "下载队列" },
+                    menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text.StartsWith("视图"))
+                        .DropDownItems.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Main_form_renders_data_and_selection_does_not_call_engine()
+        {
+            var client = new FakeEngineClient();
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.SetSources(new[]
+                {
+                    new SourceInfo { Id = "netease", DisplayName = "网易云音乐", Enabled = true },
+                    new SourceInfo { Id = "qq", DisplayName = "QQ 音乐", Enabled = true }
+                });
+                Find<CheckedListBox>(form, "Sources").SetItemChecked(1, true);
+                Assert.Equal(new[] { "qq" }, form.GetSelectedSourceIds().ToArray());
+
+                var song = new Song
+                {
+                    SongId = "song-1",
+                    Title = "测试歌曲",
+                    Artists = new[] { "歌手" },
+                    Album = "专辑",
+                    Source = "qq",
+                    Ext = "mp3",
+                    DurationSeconds = 185
+                };
+                form.SetSearchResults(new[] { song });
+                ListView results = Find<ListView>(form, "SearchResults");
+                IntPtr _ = results.Handle;
+                results.SelectedIndices.Add(0);
+                form.SyncSearchSelectionForTests();
+                Assert.Equal("song-1", ((Song)results.Items[0].Tag).SongId);
+                Assert.Equal(new[] { "song-1" }, form.GetSelectedSongIds().ToArray());
+
+                var task = new DownloadTask
+                {
+                    TaskId = "task-1",
+                    Title = "测试歌曲",
+                    Source = "qq",
+                    Status = TaskStatus.Downloading
+                };
+                form.SetTasks(new[] { task });
+                ListView queue = Find<ListView>(form, "Queue");
+                Assert.Equal("task-1", queue.Items[0].Name);
+                Assert.Same(task, queue.Items[0].Tag);
+
+                Assert.Equal(0, client.HealthCalls);
+                Assert.Equal(0, client.SourcesCalls);
+                Assert.Empty(client.SearchRequests);
+                Assert.Equal(0, client.ListTasksCalls);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Main_form_shows_add_button_in_search_view()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                Button add = Find<Button>(form, "Add");
+
+                Assert.True(add.Visible);
+                Assert.True(add.TabStop);
+                Assert.Equal(7, add.TabIndex);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Main_form_preserves_search_and_queue_selection_across_set_tasks()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                var songs = new[]
+                {
+                    new Song { SongId = "song-1", Title = "歌曲一" },
+                    new Song { SongId = "song-2", Title = "歌曲二" }
+                };
+                form.SetSearchResults(songs);
+                ListView results = Find<ListView>(form, "SearchResults");
+                IntPtr _ = results.Handle;
+                results.SelectedIndices.Add(0);
+                results.SelectedIndices.Add(1);
+                form.SyncSearchSelectionForTests();
+
+                var originalTasks = new[]
+                {
+                    new DownloadTask { TaskId = "task-1", Title = "任务一" },
+                    new DownloadTask { TaskId = "task-2", Title = "任务二" },
+                    new DownloadTask { TaskId = "task-3", Title = "任务三" }
+                };
+                form.SetTasks(originalTasks);
+                ListView queue = Find<ListView>(form, "Queue");
+                IntPtr __ = queue.Handle;
+                queue.SelectedIndices.Add(0);
+                queue.SelectedIndices.Add(2);
+
+                var refreshedTasks = new[]
+                {
+                    new DownloadTask { TaskId = "task-2", Title = "任务二" },
+                    new DownloadTask { TaskId = "task-3", Title = "任务三" },
+                    new DownloadTask { TaskId = "task-4", Title = "任务四" }
+                };
+                form.SetTasks(refreshedTasks);
+
+                Assert.Equal(new[] { "song-1", "song-2" }, form.GetSelectedSongIds().ToArray());
+                Assert.Equal(new[] { 0, 1 }, results.SelectedIndices.Cast<int>().ToArray());
+                Assert.Equal("task-3", form.GetSelectedTaskId());
+                Assert.Equal(new[] { 1 }, queue.SelectedIndices.Cast<int>().ToArray());
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Main_form_ctrl_d_adds_only_in_search_view(bool queueView)
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                int addCalls = 0;
+                form.AddSelectedRequested += (sender, arguments) => addCalls++;
+                if (queueView)
+                {
+                    SwitchToQueueView(form);
+                }
+                else
+                {
+                    SwitchToQueueView(form);
+                    SwitchToSearchView(form);
+                }
+
+                ClickMenuItem(form, "Add");
+
+                Assert.Equal(queueView ? 0 : 1, addCalls);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_timer_starts_once_after_successful_initial_source_load()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+
+                Assert.Equal(1, client.HealthCalls);
+                Assert.Equal(1, client.SourcesCalls);
+                Assert.True(form.QueueTimerForTests.Enabled);
+                Assert.Equal(1000, form.QueueTimerForTests.Interval);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_timer_does_not_start_after_initial_source_load_failure()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthException = new EngineApiException("denied", "unauthorized", 401)
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+
+                Assert.False(form.QueueTimerForTests.Enabled);
+                Assert.Equal(0, client.SourcesCalls);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_timer_stops_during_form_close()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                Assert.True(form.QueueTimerForTests.Enabled);
+                bool timerEnabledDuringClosing = true;
+                form.FormClosing += (sender, arguments) =>
+                    timerEnabledDuringClosing = form.QueueTimerForTests.Enabled;
+                form.Close();
+
+                Assert.False(timerEnabledDuringClosing);
+                Assert.False(form.QueueTimerForTests.Enabled);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_renders_progress_text_and_unknown_progress()
+        {
+            MainForm form = CreateForm();
+            try
+            {
+                var downloading = new DownloadTask
+                {
+                    TaskId = "downloading",
+                    Progress = 45,
+                    DownloadedBytes = 12897485,
+                    TotalBytes = 28416205,
+                    SpeedBytesPerSecond = 2202010
+                };
+                var unknown = new DownloadTask { TaskId = "unknown" };
+                form.SetTasks(new[] { downloading, unknown });
+                ListView queue = Find<ListView>(form, "Queue");
+
+                Assert.Equal(
+                    "45% | 12.3 MB / 27.1 MB | 2.1 MB/s",
+                    queue.Items[0].SubItems[3].Text);
+                Assert.Equal("进度未知", queue.Items[1].SubItems[3].Text);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Queue_refresh_does_not_move_keyboard_focus()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                SwitchToQueueView(form);
+                ListView queue = Find<ListView>(form, "Queue");
+                IntPtr _ = queue.Handle;
+                queue.Focus();
+
+                form.SetTasks(new[] { new DownloadTask { TaskId = "task1" } });
+
+                Assert.Same(queue, form.ActiveControl);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Repeated_identical_poll_failures_are_announced_once()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                await form.PollQueueForTestsAsync();
+
+                client.TasksResult = null;
+                client.ListTasksException = new EngineApiException("stopped", "engine_unavailable", 503);
+                int announcementsBefore = form.StatusNotificationAttemptsForTests;
+
+                await form.PollQueueForTestsAsync();
+                await form.PollQueueForTestsAsync();
+                await form.PollQueueForTestsAsync();
+
+                Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Changed_poll_failure_message_is_announced_again()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                await form.PollQueueForTestsAsync();
+
+                client.TasksResult = null;
+                client.ListTasksException = new EngineApiException("stopped", "engine_unavailable", 503);
+                int announcementsBefore = form.StatusNotificationAttemptsForTests;
+
+                await form.PollQueueForTestsAsync();
+                await form.PollQueueForTestsAsync();
+                Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+
+                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
+                await form.PollQueueForTestsAsync();
+
+                Assert.Equal(announcementsBefore + 2, form.StatusNotificationAttemptsForTests);
+                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Overlapping_poll_preserves_owner_failure_classification_and_deduplication()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                TasksResult = new[] { new DownloadTask { TaskId = "task1" } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                await form.PollQueueForTestsAsync();
+                form.QueueTimerForTests.Stop();
+
+                client.TasksResult = null;
+                var failure = new EngineApiException("stopped", "engine_unavailable", 503);
+                client.ListTasksException = failure;
+                client.ListTasksGate = new TaskCompletionSource<IReadOnlyList<DownloadTask>>();
+
+                Task blockedPoll = form.PollQueueForTestsAsync();
+                int notificationsBefore = form.StatusNotificationAttemptsForTests;
+                int pollNotificationsBefore = form.PollStatusNotificationAttemptsForTests;
+
+                await form.PollQueueForTestsAsync();
+
+                Assert.Equal(2, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore, form.PollStatusNotificationAttemptsForTests);
+
+                client.ListTasksGate.SetException(failure);
+                client.ListTasksGate = null;
+                await blockedPoll;
+
+                Assert.Equal(2, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
+
+                await form.PollQueueForTestsAsync();
+                Assert.Equal(3, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+
+                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
+                await form.PollQueueForTestsAsync();
+                Assert.Equal(4, client.ListTasksCalls);
+                Assert.Equal(notificationsBefore + 2, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollNotificationsBefore + 2, form.PollStatusNotificationAttemptsForTests);
+                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Settings_store_round_trips_without_null_properties()
+        {
+            string path = Path.Combine(
+                Path.GetTempPath(),
+                "MusicDLAccessibleTests",
+                Guid.NewGuid().ToString("N"),
+                "settings.json");
+            try
+            {
+                var store = new AppSettingsStore(path);
+                var settings = new AppSettings
+                {
+                    BaseUrl = "http://127.0.0.1:8765",
+                    Token = "local-token",
+                    SelectedSourceIds = new List<string> { "qq" },
+                    WindowWidth = 1150,
+                    WindowHeight = 760
+                };
+
+                store.Save(settings);
+                AppSettings loaded = store.Load();
+
+                Assert.Equal(settings.BaseUrl, loaded.BaseUrl);
+                Assert.Equal(settings.Token, loaded.Token);
+                Assert.Equal(settings.SelectedSourceIds, loaded.SelectedSourceIds);
+                Assert.Equal(settings.WindowWidth, loaded.WindowWidth);
+                Assert.Equal(settings.WindowHeight, loaded.WindowHeight);
+                Assert.True(File.ReadAllText(path).IndexOf("\"Token\": null", StringComparison.Ordinal) < 0);
+            }
+            finally
+            {
+                string root = Path.GetDirectoryName(path);
+                if (root != null && Directory.Exists(root))
+                {
+                    Directory.Delete(root, true);
+                }
+            }
+        }
+
+        private static void SwitchToQueueView(MainForm form)
+        {
+            ClickMenuItem(form, "QueueView");
+        }
+
+        private static void SwitchToSearchView(MainForm form)
+        {
+            ClickMenuItem(form, "SearchView");
+        }
+
+        private static void ClickMenuItem(MainForm form, string name)
+        {
+            form.MainMenuForTests.Items.OfType<ToolStripMenuItem>()
+                .SelectMany(item => item.DropDownItems.OfType<ToolStripMenuItem>())
+                .Single(item => item.Name == name)
+                .PerformClick();
+        }
+
+        private static MainForm CreateForm(FakeEngineClient client = null)
+        {
+            return new MainForm(
+                client ?? new FakeEngineClient(),
+                new AppSettings(),
+                new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")));
+        }
+
+        private static T Find<T>(Control owner, string name) where T : Control
+        {
+            return owner.Controls.Find(name, true).OfType<T>().Single();
+        }
+
+        private static string[] ColumnNames(ListView listView)
+        {
+            return listView.Columns.Cast<ColumnHeader>().Select(column => column.Text).ToArray();
+        }
+    }
+}
