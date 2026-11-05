@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Desktop.ApiClient;
@@ -90,7 +91,9 @@ namespace Desktop.UI.Presentation
                     .ConfigureAwait(true);
                 IReadOnlyList<Song> results = SelectResults(response, sourceIds);
                 _view.SetSearchResults(results);
-                _view.StatusText = "Search complete";
+                _view.StatusText = BuildSearchStatus(
+                    response,
+                    results.Count);
             }
             catch (Exception exception)
             {
@@ -363,16 +366,64 @@ namespace Desktop.UI.Presentation
             Volatile.Write(ref _operationInProgress, 0);
         }
 
-        private void ShowError(Exception exception)
+        private static string BuildSearchStatus(
+            SearchResponse response,
+            int resultCount)
+        {
+            string failureNames = BuildFailureNames(response);
+            if (string.IsNullOrEmpty(failureNames))
+            {
+                return "搜索完成，找到 " + resultCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " 个结果。";
+            }
+
+            int failureCount = response == null || response.Failures == null
+                ? 0
+                : response.Failures.Length;
+            return "搜索完成，找到 " + resultCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " 个结果；" + failureCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " 个音源失败：" + failureNames + "。";
+        }
+
+        private static string BuildFailureNames(SearchResponse response)
+        {
+            if (response == null || response.Failures == null || response.Failures.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            var names = new List<string>();
+            for (int index = 0; index < response.Failures.Length; index++)
+            {
+                SourceFailure failure = response.Failures[index];
+                if (failure != null && !string.IsNullOrWhiteSpace(failure.Source))
+                {
+                    names.Add(failure.Source);
+                }
+            }
+
+            return string.Join("、", names.ToArray());
+        }
+
+        internal static string DescribeError(Exception exception)
         {
             EngineApiException apiException = exception as EngineApiException;
             if (apiException != null)
             {
-                _view.ErrorText = apiException.Code + ": " + apiException.Message;
-                return;
+                return apiException.Code + ": " + apiException.Message;
             }
 
-            _view.ErrorText = "Unexpected error: " + exception.GetType().Name;
+            if (exception is HttpRequestException || exception is TaskCanceledException)
+            {
+                return "连接失败：引擎未响应。";
+            }
+
+            return "Unexpected error: " + exception.GetType().Name;
+        }
+
+        private void ShowError(Exception exception)
+        {
+            _view.ErrorText = DescribeError(exception);
         }
     }
 }

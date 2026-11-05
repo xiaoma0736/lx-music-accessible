@@ -73,6 +73,39 @@ def test_real_adapter_isolates_source_failures(tmp_path: Path):
     assert adapter.get_record(song_id).song.source == "NeteaseMusicClient"
 
 
+class RecordingLimitClient:
+    source = "NeteaseMusicClient"
+
+    def __init__(self):
+        self.searches = []
+
+    def search(self, keyword, **kwargs):
+        self.searches.append((keyword, kwargs))
+        return {self.source: []}
+
+
+def test_real_adapter_honors_custom_limit_for_cached_client(tmp_path: Path):
+    clients = []
+
+    def factory(source, work_dir, search_size):
+        client = RecordingLimitClient()
+        clients.append((search_size, client))
+        return client
+
+    adapter = MusicDLAdapter(
+        enabled_sources=["NeteaseMusicClient"],
+        work_dir=tmp_path,
+        client_factory=factory,
+    )
+
+    adapter.search("first", 7)
+    adapter.search("second", 11)
+
+    assert [search_size for search_size, client in clients] == [7, 11]
+    assert clients[0][1].searches == [("first", {})]
+    assert clients[1][1].searches == [("second", {})]
+
+
 def test_real_adapter_lists_default_sources(tmp_path: Path):
     adapter = MusicDLAdapter(work_dir=tmp_path)
     assert [source.id for source in adapter.sources()] == [

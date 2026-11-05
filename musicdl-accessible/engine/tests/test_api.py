@@ -1,4 +1,6 @@
-﻿AUTH = {"X-Engine-Token": "test-token"}
+﻿import engine.app as app_module
+
+AUTH = {"X-Engine-Token": "test-token"}
 
 
 def first_song(client):
@@ -9,6 +11,24 @@ def first_song(client):
 def test_health_requires_token(client):
     assert client.get("/health").status_code == 401
     assert client.get("/health", headers=AUTH).json()["musicdl_version"] == "2.14.0"
+
+
+def test_search_limit_is_constrained_to_20(client):
+    response = client.post(
+        "/search",
+        headers=AUTH,
+        json={"keyword": "hello", "limit_per_source": 21},
+    )
+
+    assert response.status_code == 422
+
+
+def test_health_reports_installed_musicdl_version(monkeypatch, client):
+    monkeypatch.setattr(app_module, "installed_musicdl_version", lambda: "9.9.9")
+    response = client.get("/health", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json()["musicdl_version"] == "9.9.9"
 
 
 def test_search_partial_failure(client):

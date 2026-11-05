@@ -6,6 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Net.Http" />
     <ProjectReference Include="..\Desktop.ApiClient\Desktop.ApiClient.csproj" />
     <ProjectReference Include="..\Desktop.Models\Desktop.Models.csproj" />
     <InternalsVisibleTo Include="Desktop.Presentation.Tests" />

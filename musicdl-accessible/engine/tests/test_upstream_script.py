@@ -14,7 +14,7 @@ LOCK_UPDATER = Path(__file__).resolve().parents[2] / "scripts" / "Update-Upstrea
 
 
 def test_upstream_lock_fields_are_valid(monkeypatch):
-    lock = upstream.read_lock(Path("UPSTREAM.md"))
+    lock = upstream.read_lock(upstream.LOCK_PATH)
     assert lock["project"] == "CharlesPikachu/musicdl"
     assert lock["stable_version"] == "2.14.0"
     assert lock["stable_source_tag"] == "not tagged"
@@ -23,15 +23,30 @@ def test_upstream_lock_fields_are_valid(monkeypatch):
         "https://github.com/CharlesPikachu/musicdl/tree/" + REVIEW_COMMIT
     )
     assert lock["channel"] == "stable"
-    monkeypatch.setattr(upstream, "latest_release", lambda project: "2.14.0")
+    monkeypatch.setattr(upstream, "latest_release", lambda project: {"tag_name": "v2.14.0", "version": "2.14.0"})
     assert upstream.check_lock(lock) == []
 
 
 def test_upstream_release_difference_is_reported(monkeypatch):
-    lock = upstream.read_lock(Path("UPSTREAM.md"))
-    monkeypatch.setattr(upstream, "latest_release", lambda project: "2.15.0")
+    lock = upstream.read_lock(upstream.LOCK_PATH)
+    monkeypatch.setattr(upstream, "latest_release", lambda project: {"tag_name": "v2.15.0", "version": "2.15.0"})
     assert upstream.check_lock(lock) == [
         "upstream release 2.15.0 differs from stable lock 2.14.0"
+    ]
+
+
+def test_non_semver_latest_release_is_not_compared_as_a_version(monkeypatch):
+    monkeypatch.setattr(
+        upstream,
+        "latest_release",
+        lambda project: {"tag_name": "clitools", "version": ""},
+    )
+    lock = upstream.read_lock(upstream.LOCK_PATH)
+
+    problems = upstream.check_lock(lock)
+
+    assert problems == [
+        "latest upstream release has no comparable semantic version: clitools"
     ]
 
 
@@ -109,3 +124,32 @@ def test_sync_script_isolates_pytest_base_and_checks_engine_artifacts():
     assert ".pre-sync" in source
     assert ".tmp-sync" in source
     assert ".sync-upstream-home" in source
+
+
+def test_pytest_temp_root_is_directed_outside_the_engine_tree():
+    import os
+
+    import os
+    import runpy
+
+    module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "conftest.py"))
+    os.environ.pop("PYTEST_DEBUG_TEMPROOT", None)
+    module["configure_pytest_temp_root"]()
+    temp_root = Path(os.environ["PYTEST_DEBUG_TEMPROOT"]).resolve()
+    root = Path(__file__).resolve().parents[3]
+    assert "--basetemp=.pytest-temp" in (root / "pytest.ini").read_text(encoding="utf-8-sig")
+    engine_root = Path(__file__).resolve().parents[1]
+    assert temp_root.parent == engine_root
+    assert temp_root.name == ".pytest-temp"
+    assert "pytest-of" not in temp_root.name
+
+
+def test_sync_script_rollback_reinstalls_previous_pinned_version():
+    source = SYNC_SCRIPT.read_text(encoding="utf-8-sig")
+    restore_function_index = source.index("function Restore-PreviousEngineDependency")
+    top_level_try = source.index("try {", source.index("function Restore-SourceFile"))
+    catch_index = source.index("catch {", top_level_try)
+    assert "function Restore-PreviousEngineDependency" in source
+    assert "& $venvPython -m pip install" in source
+    assert source.index("Restore-PreviousEngineDependency", catch_index) > catch_index
+    assert restore_function_index < catch_index

@@ -42,7 +42,7 @@ class SourceSearchResult(BaseModel):
 
 class SearchRequest(BaseModel):
     keyword: str
-    limit_per_source: int = Field(default=5, ge=1, le=50)
+    limit_per_source: int = Field(default=5, ge=1, le=20)
     sources: list[str] | None = None
 
 

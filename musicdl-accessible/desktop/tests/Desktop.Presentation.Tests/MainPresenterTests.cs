@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Linq;
 using System.Threading.Tasks;
 using Desktop.ApiClient;
@@ -81,7 +82,7 @@ public sealed class MainPresenterTests
         Assert.Equal(
             new[] { "selected-song" },
             view.SearchResults.Select(song => song.SongId).ToArray());
-        Assert.Equal("Search complete", view.StatusText);
+        Assert.Equal("搜索完成，找到 1 个结果。", view.StatusText);
         Assert.False(view.IsBusy);
     }
 
@@ -166,7 +167,7 @@ public sealed class MainPresenterTests
         Assert.Equal(
             new[] { "good-song" },
             view.SearchResults.Select(song => song.SongId).ToArray());
-        Assert.Equal("Search complete", view.StatusText);
+        Assert.Equal("搜索完成，找到 1 个结果；1 个音源失败：bad-source。", view.StatusText);
     }
 
     [Fact]
@@ -481,6 +482,123 @@ public sealed class MainPresenterTests
         Assert.Equal(0, client.UpstreamCheckCalls);
         client.SearchGate.SetResult(new SearchResponse());
         await search;
+    }
+
+    [Fact]
+    public async Task Search_shows_concise_summary_for_multiple_source_failures()
+    {
+        Song[] songs = new[]
+        {
+            new Song { SongId = "one" },
+            new Song { SongId = "two" }
+        };
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchResponse = new SearchResponse
+            {
+                Results = new Dictionary<string, Song[]> { ["source"] = songs },
+                Failures = new[]
+                {
+                    new SourceFailure { Source = "SourceA" },
+                    new SourceFailure { Source = "SourceB" }
+                }
+            }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.SearchAsync();
+
+        Assert.Equal(2, view.SearchResults.Count);
+        Assert.Equal(
+            "搜索完成，找到 2 个结果；2 个音源失败：SourceA、SourceB。",
+            view.StatusText);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task Search_shows_one_source_failure_summary()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchResponse = new SearchResponse
+            {
+                Results = new Dictionary<string, Song[]>
+                {
+                    ["source"] = new[] { new Song { SongId = "song" } }
+                },
+                Failures = new[] { new SourceFailure { Source = "SourceA" } }
+            }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.SearchAsync();
+
+        Assert.Single(view.SearchResults);
+        Assert.Equal(
+            "搜索完成，找到 1 个结果；1 个音源失败：SourceA。",
+            view.StatusText);
+    }
+
+    [Fact]
+    public async Task Health_transport_failure_is_readable()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            HealthException = new HttpRequestException("socket refused"),
+            SourcesResult = new SourceInfo[0]
+        };
+        FakeMainView view = new FakeMainView();
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.InitializeAsync();
+
+        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.DoesNotContain("socket refused", view.ErrorText);
+    }
+
+    [Fact]
+    public async Task Search_transport_failure_is_readable()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchException = new HttpRequestException("connection reset")
+        };
+        FakeMainView view = new FakeMainView { Keyword = "hello" };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.SearchAsync();
+
+        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.DoesNotContain("connection reset", view.ErrorText);
+    }
+
+    [Fact]
+    public async Task Download_transport_failure_is_readable()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            CreateDownloadException = new TaskCanceledException("timeout")
+        };
+        FakeMainView view = new FakeMainView
+        {
+            SelectedSongIds = new List<string> { "song" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.AddSelectedAsync();
+
+        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.DoesNotContain("timeout", view.ErrorText);
     }
 
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)

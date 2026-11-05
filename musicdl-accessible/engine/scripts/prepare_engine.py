@@ -7,6 +7,19 @@ def build_venv_command(base_python: str, engine_root: str) -> list[str]:
     return [base_python, "-m", "venv", str(Path(engine_root) / ".venv")]
 
 
+PINNED_MUSICDL_VERSION = "2.14.0"
+
+
+def build_installed_version_probe_command(venv_python: str, expected_version: str) -> list[str]:
+    probe = (
+        "from importlib.metadata import version; "
+        f"actual = version('musicdl'); "
+        f"assert actual == '{expected_version}', actual; "
+        "import uvicorn"
+    )
+    return [venv_python, "-c", probe]
+
+
 def build_install_command(venv_python: str, engine_root: str) -> list[str]:
     return [
         venv_python,
@@ -47,7 +60,10 @@ def main() -> int:
         if venv_python.exists():
             report("venv", "Checking the existing local engine environment...")
             probe = subprocess.run(
-                [str(venv_python), "-c", "import uvicorn, musicdl"],
+                build_installed_version_probe_command(
+                    str(venv_python),
+                    PINNED_MUSICDL_VERSION,
+                ),
                 capture_output=True,
                 text=True,
             )

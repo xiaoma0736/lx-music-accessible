@@ -50,6 +50,33 @@ def test_upstream_check_reads_real_upstream_lock(monkeypatch):
     assert body["update_available"] is False
 
 
+def test_upstream_check_ignores_non_semver_latest_release(monkeypatch):
+    monkeypatch.setattr(
+        app_module,
+        "read_lock",
+        lambda path: {
+            "project": "CharlesPikachu/musicdl",
+            "stable_version": "2.14.0",
+            "stable_source_tag": "not tagged",
+        },
+    )
+    monkeypatch.setattr(
+        app_module,
+        "latest_release",
+        lambda project: {"tag_name": "clitools", "version": "", "html_url": "url"},
+    )
+    app = create_app(adapter=FakeMusicDLAdapter(), token="test-token")
+    client = TestClient(app)
+    response = client.get("/upstream/check", headers=AUTH)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["current_version"] == "2.14.0"
+    assert body["latest_version"] == ""
+    assert body["update_available"] is False
+    assert body["error"] == "latest upstream release has no comparable semantic version: clitools"
+
+
 def test_upstream_check_returns_error_on_github_failure(monkeypatch):
     def raise_connection_error(project):
         raise ConnectionError("Network is unreachable")

@@ -1,5 +1,8 @@
 ﻿using System;
 using System.Drawing;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.Automation;
 using Desktop.UI.EngineRuntime;
@@ -12,7 +15,14 @@ namespace Desktop.UI.Forms
         private readonly Label _stageLabel;
         private readonly TextBox _outputTextBox;
         private readonly Button _retryButton;
+        private readonly int _uiThreadId = Thread.CurrentThread.ManagedThreadId;
+        private readonly object _stateLock = new object();
+        private readonly StringBuilder _output = new StringBuilder();
+        private int _startupInProgress;
         private bool _startupSucceeded;
+        private int _closeRequested;
+        private bool _retryEnabled;
+        private string _stage = "正在准备引擎...";
 
         public StartupForm(EngineProcessHost host)
         {
@@ -82,73 +92,188 @@ namespace Desktop.UI.Forms
             FormClosing += OnFormClosing;
         }
 
+        internal bool IsStartingForTests
+        {
+            get { return Volatile.Read(ref _startupInProgress) != 0; }
+        }
+
+        internal bool RetryEnabledForTests
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _retryEnabled;
+                }
+            }
+        }
+
+        internal string StageTextForTests
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _stage;
+                }
+            }
+        }
+
+        internal string OutputTextForTests
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _output.ToString();
+                }
+            }
+        }
+
+        internal bool SuccessForTests
+        {
+            get { return Volatile.Read(ref _startupSucceeded); }
+        }
+
+        internal Task StartEngineForTestsAsync()
+        {
+            return StartEngineAsync();
+        }
+
+        internal void MarkClosedForTests()
+        {
+            Volatile.Write(ref _closeRequested, 1);
+        }
+
+        internal bool CloseRequestedForTests
+        {
+            get { return Volatile.Read(ref _closeRequested) != 0; }
+        }
+
         private void OnLoad(object sender, EventArgs eventArgs)
         {
-            StartEngine();
+            StartEngineAsync();
         }
 
         private void OnRetryClicked(object sender, EventArgs eventArgs)
         {
-            StartEngine();
+            StartEngineAsync();
         }
 
-        private void StartEngine()
+        private Task StartEngineAsync()
         {
-            _retryButton.Enabled = false;
-            SetStage("正在准备引擎...");
+            if (Interlocked.CompareExchange(ref _startupInProgress, 1, 0) != 0)
+            {
+                return Task.CompletedTask;
+            }
 
+            SetRetryEnabled(false);
+            SetStage("正在准备引擎...");
+            RunOnUiThread(delegate { ActiveControl = _outputTextBox; });
+
+            return RunStartupAsync();
+        }
+
+        private async Task RunStartupAsync()
+        {
             try
             {
-                _host.Prepare(AppendOutput);
-                SetStage("正在启动本地引擎...");
-                _host.StartOwned(AppendOutput);
+                await Task.Run(delegate
+                {
+                    _host.Prepare(AppendOutput);
+                    if (Volatile.Read(ref _closeRequested) != 0)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    SetStage("正在启动本地引擎...");
+                    _host.StartOwned(AppendOutput);
+                    if (Volatile.Read(ref _closeRequested) != 0)
+                    {
+                        throw new OperationCanceledException();
+                    }
+                }).ConfigureAwait(true);
+
+                Volatile.Write(ref _startupSucceeded, true);
                 SetStage("引擎已就绪。");
-                _startupSucceeded = true;
-                DialogResult = DialogResult.OK;
-                Close();
+                if (IsOnUiThread())
+                {
+                    DialogResult = DialogResult.OK;
+                    Close();
+                }
             }
             catch (Exception exception)
             {
-                SetStage("启动失败：" + exception.Message);
-                AppendOutput(exception.ToString());
-                _retryButton.Enabled = true;
-                _retryButton.Focus();
+                if (Volatile.Read(ref _closeRequested) == 0)
+                {
+                    SetStage("启动失败：" + exception.Message);
+                    AppendOutput(exception.ToString());
+                    SetRetryEnabled(true);
+                    RunOnUiThread(delegate { _retryButton.Focus(); });
+                }
+                else
+                {
+                    _host.StopOwnedProcess();
+                }
             }
+            finally
+            {
+                Volatile.Write(ref _startupInProgress, 0);
+            }
+        }
+
+        private bool IsOnUiThread()
+        {
+            return Thread.CurrentThread.ManagedThreadId == _uiThreadId
+                || (IsHandleCreated && !InvokeRequired);
+        }
+
+        private void SetRetryEnabled(bool enabled)
+        {
+            lock (_stateLock)
+            {
+                _retryEnabled = enabled;
+            }
+
+            RunOnUiThread(delegate { _retryButton.Enabled = enabled; });
         }
 
         private void SetStage(string text)
         {
-            _stageLabel.Text = text;
-            try
+            lock (_stateLock)
             {
-                _stageLabel.AccessibilityObject.RaiseAutomationNotification(
-                    AutomationNotificationKind.Other,
-                    AutomationNotificationProcessing.ImportantMostRecent,
-                    text);
+                _stage = text;
             }
-            catch (Exception)
+
+            RunOnUiThread(delegate
             {
-                _stageLabel.Refresh();
-            }
+                _stageLabel.Text = text;
+                try
+                {
+                    _stageLabel.AccessibilityObject.RaiseAutomationNotification(
+                        AutomationNotificationKind.Other,
+                        AutomationNotificationProcessing.ImportantMostRecent,
+                        text);
+                }
+                catch (Exception)
+                {
+                    _stageLabel.Refresh();
+                }
+            });
         }
 
-        private void AppendOutput(string line)
+        private void RunOnUiThread(Action action)
         {
-            if (string.IsNullOrEmpty(line))
-            {
-                return;
-            }
-
             if (IsDisposed || Disposing)
             {
                 return;
             }
 
-            if (InvokeRequired)
+            if (IsHandleCreated && InvokeRequired)
             {
                 try
                 {
-                    BeginInvoke(new Action<string>(AppendOutput), line);
+                    BeginInvoke(action);
                 }
                 catch (ObjectDisposedException)
                 {
@@ -160,16 +285,42 @@ namespace Desktop.UI.Forms
                 return;
             }
 
-            _outputTextBox.AppendText(line + Environment.NewLine);
+            if (Thread.CurrentThread.ManagedThreadId != _uiThreadId)
+            {
+                return;
+            }
+
+            action();
+        }
+
+        private void AppendOutput(string line)
+        {
+            if (string.IsNullOrEmpty(line))
+            {
+                return;
+            }
+
+            lock (_stateLock)
+            {
+                _output.AppendLine(line);
+            }
+
+            RunOnUiThread(delegate
+            {
+                _outputTextBox.AppendText(line + Environment.NewLine);
+            });
         }
 
         private void OnFormClosing(object sender, FormClosingEventArgs eventArgs)
         {
-            if (!_startupSucceeded)
+            if (_startupSucceeded)
             {
-                _host.StopOwnedProcess();
-                Application.Exit();
+                return;
             }
+
+            Volatile.Write(ref _closeRequested, 1);
+            _host.StopOwnedProcess();
+            Application.Exit();
         }
     }
 }

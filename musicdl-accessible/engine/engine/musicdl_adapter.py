@@ -107,7 +107,7 @@ class MusicDLAdapter:
         self.search_size = search_size
         self.client_factory = client_factory or build_musicdl_client
         self.records: dict[str, SongRecord] = {}
-        self._clients: dict[str, Any] = {}
+        self._clients: dict[str, tuple[int, Any]] = {}
 
     def sources(self) -> list[SourceInfo]:
         return [
@@ -120,14 +120,18 @@ class MusicDLAdapter:
             for source in DEFAULT_SOURCE_IDS
         ]
 
-    def _client_for(self, source: str) -> Any:
-        if source not in self._clients:
-            self._clients[source] = self.client_factory(
-                source,
-                self.work_dir,
-                self.search_size,
-            )
-        return self._clients[source]
+    def _client_for(self, source: str, limit_per_source: int) -> Any:
+        cached = self._clients.get(source)
+        if cached is not None and cached[0] == limit_per_source:
+            return cached[1]
+
+        client = self.client_factory(
+            source,
+            self.work_dir,
+            limit_per_source,
+        )
+        self._clients[source] = (limit_per_source, client)
+        return client
 
     def search(
         self,
@@ -135,7 +139,9 @@ class MusicDLAdapter:
         limit_per_source: int = 5,
         sources: list[str] | None = None,
     ) -> SearchPage:
-        del limit_per_source
+        if limit_per_source < 1:
+            limit_per_source = 1
+
         if sources is None:
             requested_sources = self.enabled_sources
         else:
@@ -151,7 +157,7 @@ class MusicDLAdapter:
         records: dict[str, SongRecord] = {}
         for source in requested_sources:
             try:
-                client = self._client_for(source)
+                client = self._client_for(source, limit_per_source)
                 raw_results = client.search(keyword=keyword)
                 songs = list(raw_results.get(source, []))
                 converted = [song_record_from_songinfo(song) for song in songs]

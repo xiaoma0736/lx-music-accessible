@@ -371,6 +371,19 @@ $lockBackupBytes = [System.IO.File]::ReadAllBytes($lockPath)
 Copy-Item -LiteralPath $requirementsPath -Destination $requirementsBackup
 Copy-Item -LiteralPath $lockPath -Destination $lockBackup
 
+function Restore-PreviousEngineDependency {
+    param(
+        [Parameter(Mandatory = $true)][string] $RequirementsPath
+    )
+
+    # Tests may have installed a candidate in the venv. The source files above
+    # describe the previous stable lock, so make the installed package match it.
+    & $venvPython -m pip install --disable-pip-version-check -r $RequirementsPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not restore the previous pinned musicdl version."
+    }
+}
+
 function Restore-SourceFile {
     param(
         [Parameter(Mandatory = $true)][string] $Path,
@@ -419,6 +432,7 @@ catch {
     try {
         Restore-SourceFile -Path $requirementsPath -BackupPath $requirementsBackup -BackupBytes $requirementsBackupBytes
         Restore-SourceFile -Path $lockPath -BackupPath $lockBackup -BackupBytes $lockBackupBytes
+        Restore-PreviousEngineDependency -RequirementsPath $requirementsPath
     }
     catch {
         $restoreError = $_

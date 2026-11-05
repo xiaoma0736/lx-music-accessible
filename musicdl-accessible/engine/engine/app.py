@@ -1,4 +1,5 @@
-﻿from pathlib import Path
+﻿from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 import os
 from typing import Annotated, Optional
 
@@ -18,7 +19,14 @@ from .models import (
 )
 from .tasks import TaskManager
 from . import upstream as upstream_module
-from .upstream import latest_release, read_lock
+from .upstream import latest_release, parse_semantic_version, read_lock
+
+
+def installed_musicdl_version() -> str:
+    try:
+        return version("musicdl")
+    except PackageNotFoundError:
+        return "not installed"
 
 
 def create_app(
@@ -79,11 +87,19 @@ def create_app(
         try:
             release = latest_release(project)
             latest_version = str(release.get("version", ""))
+            if latest_version and parse_semantic_version(latest_version) is None:
+                raise ValueError("GitHub returned a non-semantic release version")
             error = None
         except Exception as exception:
             release = {}
             latest_version = ""
             error = f"Unable to reach GitHub: {exception}"
+
+        if not latest_version and error is None:
+            error = (
+                "latest upstream release has no comparable semantic version: "
+                f"{release.get('tag_name', '')}"
+            )
 
         return {
             "project": project,
@@ -99,7 +115,7 @@ def create_app(
         return EngineInfo(
             engine_version="0.1.0",
             api_version="v1",
-            musicdl_version="2.14.0",
+            musicdl_version=installed_musicdl_version(),
         )
 
     @app.get("/sources", response_model=list[SourceInfo])
