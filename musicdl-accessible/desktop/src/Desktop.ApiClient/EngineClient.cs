@@ -17,15 +17,21 @@ namespace Desktop.ApiClient
         private readonly string _token;
 
         public EngineClient(string baseUrl, string token)
-            : this(baseUrl, token, new HttpClientHandler())
+            : this(baseUrl, token, new HttpClientHandler(), TimeSpan.FromMinutes(5))
         {
         }
 
         internal EngineClient(string baseUrl, string token, HttpMessageHandler handler)
+            : this(baseUrl, token, handler, TimeSpan.FromMinutes(5))
+        {
+        }
+
+        internal EngineClient(string baseUrl, string token, HttpMessageHandler handler, TimeSpan requestTimeout)
         {
             _baseUrl = NormalizeBaseUrl(new Uri(baseUrl));
             _token = token;
             _httpClient = new HttpClient(handler);
+            _httpClient.Timeout = requestTimeout;
             _httpClient.DefaultRequestHeaders.Add("X-Engine-Token", token);
         }
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Linq;
@@ -604,5 +604,42 @@ public sealed class MainPresenterTests
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)
     {
         return new FakeEngineClient { SearchResponse = new SearchResponse { Results = results } };
+    }
+}
+
+public sealed class SearchProgressTests
+{
+    [Fact]
+    public async Task Search_shows_long_running_status_while_pending()
+    {
+        TaskCompletionSource<SearchResponse> gate = new TaskCompletionSource<SearchResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeEngineClient client = new FakeEngineClient { SearchGate = gate };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        Task searchTask = presenter.SearchAsync();
+        try
+        {
+            await Task.Delay(20);
+            Assert.Equal("正在搜索，最多可能需要约 5 分钟。", view.StatusText);
+        }
+        finally
+        {
+            gate.SetResult(new SearchResponse
+            {
+                Results = new Dictionary<string, Song[]>
+                {
+                    ["source"] = new[] { new Song { SongId = "song" } }
+                }
+            });
+            await searchTask;
+        }
+
+        Assert.Single(view.SearchResults);
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -78,6 +78,7 @@ namespace Desktop.UI.Presentation
                     return;
                 }
 
+                _view.StatusText = "正在搜索，最多可能需要约 5 分钟。";
                 IReadOnlyList<string> sourceIds = GetSearchSourceIds();
                 SearchResponse response = await _engineClient
                     .SearchAsync(

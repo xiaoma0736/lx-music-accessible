@@ -1,4 +1,6 @@
-﻿from dataclasses import dataclass
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -108,6 +110,7 @@ class MusicDLAdapter:
         self.client_factory = client_factory or build_musicdl_client
         self.records: dict[str, SongRecord] = {}
         self._clients: dict[str, tuple[int, Any]] = {}
+        self._clients_lock = threading.Lock()
 
     def sources(self) -> list[SourceInfo]:
         return [
@@ -121,17 +124,18 @@ class MusicDLAdapter:
         ]
 
     def _client_for(self, source: str, limit_per_source: int) -> Any:
-        cached = self._clients.get(source)
-        if cached is not None and cached[0] == limit_per_source:
-            return cached[1]
+        with self._clients_lock:
+            cached = self._clients.get(source)
+            if cached is not None and cached[0] == limit_per_source:
+                return cached[1]
 
-        client = self.client_factory(
-            source,
-            self.work_dir,
-            limit_per_source,
-        )
-        self._clients[source] = (limit_per_source, client)
-        return client
+            client = self.client_factory(
+                source,
+                self.work_dir,
+                limit_per_source,
+            )
+            self._clients[source] = (limit_per_source, client)
+            return client
 
     def search(
         self,
@@ -154,21 +158,34 @@ class MusicDLAdapter:
                     seen.add(source)
 
         response = SearchResponse(keyword=keyword, results={}, failures=[])
-        records: dict[str, SongRecord] = {}
         for source in requested_sources:
-            try:
-                client = self._client_for(source, limit_per_source)
-                raw_results = client.search(keyword=keyword)
-                songs = list(raw_results.get(source, []))
-                converted = [song_record_from_songinfo(song) for song in songs]
-                response.results[source] = [record.song for record in converted]
-                records.update({record.song.song_id: record for record in converted})
-            except Exception as error:
-                response.failures.append({
-                    "source": source,
-                    "code": "source_search_failed",
-                    "message": f"{type(error).__name__}: {error}",
-                })
+            response.results[source] = []
+
+        records: dict[str, SongRecord] = {}
+
+        def search_source(source: str) -> list[SongRecord]:
+            client = self._client_for(source, limit_per_source)
+            raw_results = client.search(keyword=keyword)
+            songs = list(raw_results.get(source, []))
+            return [song_record_from_songinfo(song) for song in songs]
+
+        if requested_sources:
+            with ThreadPoolExecutor(max_workers=len(requested_sources)) as executor:
+                futures = {
+                    source: executor.submit(search_source, source)
+                    for source in requested_sources
+                }
+                for source, future in futures.items():
+                    try:
+                        converted = future.result()
+                        response.results[source] = [record.song for record in converted]
+                        records.update({record.song.song_id: record for record in converted})
+                    except Exception as error:
+                        response.failures.append({
+                            "source": source,
+                            "code": "source_search_failed",
+                            "message": f"{type(error).__name__}: {error}",
+                        })
         self.records.update(records)
         return SearchPage(response=response, records=self.records)
 
