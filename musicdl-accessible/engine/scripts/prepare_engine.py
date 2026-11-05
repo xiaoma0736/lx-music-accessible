@@ -1,4 +1,5 @@
 import argparse
+import os
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,11 @@ def build_venv_command(base_python: str, engine_root: str) -> list[str]:
 
 
 PINNED_MUSICDL_VERSION = "2.14.0"
+
+DEFAULT_PIP_INDEX_URL = "https://pypi.tuna.tsinghua.edu.cn/simple"
+
+def get_pip_index_url() -> str:
+    return os.environ.get("PIP_INDEX_URL", DEFAULT_PIP_INDEX_URL)
 
 
 def build_installed_version_probe_command(venv_python: str, expected_version: str) -> list[str]:
@@ -27,6 +33,9 @@ def build_install_command(venv_python: str, engine_root: str) -> list[str]:
         "pip",
         "install",
         "--disable-pip-version-check",
+        "--no-cache-dir",
+        "--index-url",
+        get_pip_index_url(),
         "-r",
         str(Path(engine_root) / "requirements-local.txt"),
         "-e",
@@ -75,9 +84,12 @@ def main() -> int:
         subprocess.run(build_venv_command(arguments.base_python, str(engine_root)), check=True)
 
         report("install", "Installing the locked musicdl engine dependencies...")
+        install_environment = os.environ.copy()
+        install_environment["PIP_INDEX_URL"] = get_pip_index_url()
         subprocess.run(
             build_install_command(str(venv_python), str(engine_root)),
             check=True,
+            env=install_environment,
         )
     except Exception as exception:
         report("error", str(exception))
