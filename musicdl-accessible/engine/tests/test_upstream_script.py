@@ -136,9 +136,12 @@ def test_pytest_temp_root_is_directed_outside_the_engine_tree():
     os.environ.pop("PYTEST_DEBUG_TEMPROOT", None)
     module["configure_pytest_temp_root"]()
     temp_root = Path(os.environ["PYTEST_DEBUG_TEMPROOT"]).resolve()
-    root = Path(__file__).resolve().parents[3]
-    assert "--basetemp=.pytest-temp" in (root / "pytest.ini").read_text(encoding="utf-8-sig")
     engine_root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[3]
+    assert "--basetemp=.pytest-temp" in (
+        engine_root / "pyproject.toml"
+    ).read_text(encoding="utf-8")
+    assert "--basetemp=.pytest-temp" in (root / "pytest.ini").read_text(encoding="utf-8-sig")
     assert temp_root.parent == engine_root
     assert temp_root.name == ".pytest-temp"
     assert "pytest-of" not in temp_root.name

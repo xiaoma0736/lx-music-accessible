@@ -159,4 +159,3 @@ finally {
     Stop-LaunchProcess -Process $engineProcess
     Write-Host 'Cleanup complete.'
 }
-
