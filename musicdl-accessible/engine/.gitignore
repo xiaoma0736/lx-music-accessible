@@ -5,3 +5,4 @@ __pycache__/
 downloads/
 .pytest-localappdata/
 .pytest-temp/
+.musicdl-runtime/
