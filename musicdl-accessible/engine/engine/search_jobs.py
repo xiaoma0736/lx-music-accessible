@@ -1,0 +1,210 @@
+﻿from concurrent.futures import ThreadPoolExecutor
+import threading
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import uuid4
+
+from .adapter import MusicDLAdapterLike
+from .models import (
+    SearchJobCreated,
+    SearchJobSourceState,
+    SearchJobSourceStatus,
+    SearchJobState,
+    SearchJobStatus,
+    Song,
+)
+
+
+@dataclass
+class _SourceState:
+    source: str
+    status: SearchJobSourceState = SearchJobSourceState.queued
+    result_count: int = 0
+    error_message: str | None = None
+
+
+@dataclass
+class _JobState:
+    search_job_id: str
+    keyword: str
+    state: SearchJobState = SearchJobState.running
+    sources: dict[str, _SourceState] = field(default_factory=dict)
+    results: dict[str, list[Song]] = field(default_factory=dict)
+    failures: list[dict[str, Any]] = field(default_factory=list)
+    completed_source_count: int = 0
+
+
+class SearchJobManager:
+    """Create and poll in-memory, per-source search jobs."""
+
+    def __init__(self, adapter: MusicDLAdapterLike) -> None:
+        self._adapter = adapter
+        self._lock = threading.Lock()
+        self._jobs: dict[str, _JobState] = {}
+
+    def start(
+        self,
+        keyword: str,
+        limit_per_source: int,
+        sources: list[str] | None = None,
+        unknown_sources: list[str] | None = None,
+    ) -> SearchJobCreated:
+        enabled_source_ids = {
+            source.id
+            for source in self._adapter.sources()
+            if source.enabled
+        }
+        valid_sources: list[str] = []
+        unknown: list[str] = []
+
+        if sources is None:
+            valid_sources = [
+                source.id
+                for source in self._adapter.sources()
+                if source.enabled
+            ]
+        else:
+            for source in sources:
+                if source in valid_sources or source in unknown:
+                    continue
+                if source in enabled_source_ids:
+                    valid_sources.append(source)
+                else:
+                    unknown.append(source)
+
+        if unknown_sources is not None:
+            for source in unknown_sources:
+                if source not in unknown and source not in valid_sources:
+                    unknown.append(source)
+
+        search_job_id = uuid4().hex
+        job = _JobState(search_job_id=search_job_id, keyword=keyword)
+        for source in valid_sources:
+            job.sources[source] = _SourceState(source=source)
+        for source in unknown:
+            job.sources[source] = _SourceState(
+                source=source,
+                status=SearchJobSourceState.failed,
+                error_message="Requested source is not enabled.",
+            )
+            job.failures.append({
+                "source": source,
+                "code": "unknown_source_requested",
+                "message": "Requested source is not enabled.",
+            })
+            job.completed_source_count += 1
+
+        with self._lock:
+            self._jobs[search_job_id] = job
+            if job.completed_source_count == len(job.sources):
+                job.state = SearchJobState.completed
+            state = job.state
+
+        if valid_sources:
+            executor = ThreadPoolExecutor(
+                max_workers=len(valid_sources),
+                thread_name_prefix="search-job",
+            )
+            futures = [
+                executor.submit(
+                    self._search_source,
+                    search_job_id,
+                    keyword,
+                    limit_per_source,
+                    source,
+                )
+                for source in valid_sources
+            ]
+            for future in futures:
+                future.add_done_callback(
+                    lambda _: executor.shutdown(wait=False, cancel_futures=True)
+                )
+
+        return SearchJobCreated(
+            search_job_id=search_job_id,
+            state=state,
+        )
+
+    def get(self, search_job_id: str) -> SearchJobStatus:
+        with self._lock:
+            job = self._jobs[search_job_id]
+            return SearchJobStatus(
+                search_job_id=job.search_job_id,
+                keyword=job.keyword,
+                state=job.state,
+                sources=[
+                    SearchJobSourceStatus(
+                        source=source_state.source,
+                        status=source_state.status,
+                        result_count=source_state.result_count,
+                        error_message=source_state.error_message,
+                    )
+                    for source_state in job.sources.values()
+                ],
+                results={
+                    source: [song.model_copy(deep=True) for song in songs]
+                    for source, songs in job.results.items()
+                },
+                failures=[dict(failure) for failure in job.failures],
+                completed_source_count=job.completed_source_count,
+                total_source_count=len(job.sources),
+                result_count=sum(len(songs) for songs in job.results.values()),
+            )
+
+    def _search_source(
+        self,
+        search_job_id: str,
+        keyword: str,
+        limit_per_source: int,
+        source: str,
+    ) -> None:
+        with self._lock:
+            job = self._jobs[search_job_id]
+            source_state = job.sources[source]
+            source_state.status = SearchJobSourceState.searching
+
+        try:
+            page = self._adapter.search(keyword, limit_per_source, [source])
+            songs = page.response.results.get(source)
+            if songs is None:
+                raise RuntimeError(f"Source {source!r} did not return results.")
+            copied_songs = [song.model_copy(deep=True) for song in songs]
+        except Exception as error:
+            self._fail_source(
+                search_job_id,
+                source,
+                f"{type(error).__name__}: {error}",
+            )
+            return
+
+        with self._lock:
+            job = self._jobs[search_job_id]
+            source_state = job.sources[source]
+            source_state.status = SearchJobSourceState.completed
+            source_state.result_count = len(copied_songs)
+            job.results[source] = copied_songs
+            self._finish_source(job)
+
+    def _fail_source(
+        self,
+        search_job_id: str,
+        source: str,
+        message: str,
+    ) -> None:
+        with self._lock:
+            job = self._jobs[search_job_id]
+            source_state = job.sources[source]
+            source_state.status = SearchJobSourceState.failed
+            source_state.result_count = 0
+            source_state.error_message = message
+            job.failures.append({
+                "source": source,
+                "code": "source_search_failed",
+                "message": message,
+            })
+            self._finish_source(job)
+
+    def _finish_source(self, job: _JobState) -> None:
+        job.completed_source_count += 1
+        if job.completed_source_count == len(job.sources):
+            job.state = SearchJobState.completed

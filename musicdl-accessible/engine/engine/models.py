@@ -1,6 +1,6 @@
 ﻿from enum import Enum
 from typing import Any, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class TaskStatus(str, Enum):
@@ -88,3 +88,45 @@ class EngineInfo(BaseModel):
     api_version: str
     musicdl_version: str
     status: str = "ok"
+
+
+class SearchJobSourceState(str, Enum):
+    queued = "queued"
+    searching = "searching"
+    completed = "completed"
+    failed = "failed"
+
+
+class SearchJobState(str, Enum):
+    running = "running"
+    completed = "completed"
+
+
+class SearchJobSourceStatus(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    status: SearchJobSourceState
+    result_count: int = Field(default=0, ge=0)
+    error_message: Optional[str] = None
+
+
+class SearchJobStatus(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    search_job_id: str
+    keyword: str
+    state: SearchJobState
+    sources: list[SearchJobSourceStatus] = Field(default_factory=list)
+    results: dict[str, list[Song]] = Field(default_factory=dict)
+    failures: list[dict[str, Any]] = Field(default_factory=list)
+    completed_source_count: int = Field(default=0, ge=0)
+    total_source_count: int = Field(default=0, ge=0)
+    result_count: int = Field(default=0, ge=0)
+
+
+class SearchJobCreated(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    search_job_id: str
+    state: SearchJobState
