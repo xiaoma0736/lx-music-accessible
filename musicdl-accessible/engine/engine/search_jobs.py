@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from .adapter import MusicDLAdapterLike
+from .adapter import MusicDLAdapterLike, SearchPage
 from .models import (
     SearchJobCreated,
     SearchJobSourceState,
@@ -49,9 +49,10 @@ class SearchJobManager:
         sources: list[str] | None = None,
         unknown_sources: list[str] | None = None,
     ) -> SearchJobCreated:
+        source_infos = self._adapter.sources()
         enabled_source_ids = {
             source.id
-            for source in self._adapter.sources()
+            for source in source_infos
             if source.enabled
         }
         valid_sources: list[str] = []
@@ -60,7 +61,7 @@ class SearchJobManager:
         if sources is None:
             valid_sources = [
                 source.id
-                for source in self._adapter.sources()
+                for source in source_infos
                 if source.enabled
             ]
         else:
@@ -115,10 +116,18 @@ class SearchJobManager:
                 )
                 for source in valid_sources
             ]
+            shutdown_remaining = len(futures)
+            shutdown_lock = threading.Lock()
+
+            def finish_executor(_future) -> None:
+                nonlocal shutdown_remaining
+                with shutdown_lock:
+                    shutdown_remaining -= 1
+                    if shutdown_remaining == 0:
+                        executor.shutdown(wait=False, cancel_futures=True)
+
             for future in futures:
-                future.add_done_callback(
-                    lambda _: executor.shutdown(wait=False, cancel_futures=True)
-                )
+                future.add_done_callback(finish_executor)
 
         return SearchJobCreated(
             search_job_id=search_job_id,
@@ -165,10 +174,6 @@ class SearchJobManager:
 
         try:
             page = self._adapter.search(keyword, limit_per_source, [source])
-            songs = page.response.results.get(source)
-            if songs is None:
-                raise RuntimeError(f"Source {source!r} did not return results.")
-            copied_songs = [song.model_copy(deep=True) for song in songs]
         except Exception as error:
             self._fail_source(
                 search_job_id,
@@ -176,6 +181,21 @@ class SearchJobManager:
                 f"{type(error).__name__}: {error}",
             )
             return
+
+        response_failure = self._response_failure_for_source(page, source)
+        if response_failure is not None:
+            self._fail_source(search_job_id, source, response_failure)
+            return
+
+        songs = page.response.results.get(source)
+        if songs is None:
+            self._fail_source(
+                search_job_id,
+                source,
+                f"Source {source!r} did not return results.",
+            )
+            return
+        copied_songs = [song.model_copy(deep=True) for song in songs]
 
         with self._lock:
             job = self._jobs[search_job_id]
@@ -185,23 +205,46 @@ class SearchJobManager:
             job.results[source] = copied_songs
             self._finish_source(job)
 
+    @staticmethod
+    def _response_failure_for_source(
+        page: SearchPage,
+        source: str,
+    ) -> dict[str, Any] | None:
+        for failure in page.response.failures:
+            if failure.get("source") == source:
+                return dict(failure)
+        return None
+
     def _fail_source(
         self,
         search_job_id: str,
         source: str,
-        message: str,
+        failure: dict[str, Any] | str,
     ) -> None:
+        if isinstance(failure, str):
+            failure_record = {
+                "source": source,
+                "code": "source_search_failed",
+                "message": failure,
+            }
+        else:
+            failure_record = dict(failure)
+            failure_record["source"] = source
+            failure_record.setdefault("code", "source_search_failed")
+            failure_record.setdefault(
+                "message",
+                f"Source {source!r} search failed.",
+            )
+
+        message = str(failure_record["message"])
+        failure_record["message"] = message
         with self._lock:
             job = self._jobs[search_job_id]
             source_state = job.sources[source]
             source_state.status = SearchJobSourceState.failed
             source_state.result_count = 0
             source_state.error_message = message
-            job.failures.append({
-                "source": source,
-                "code": "source_search_failed",
-                "message": message,
-            })
+            job.failures.append(failure_record)
             self._finish_source(job)
 
     def _finish_source(self, job: _JobState) -> None:

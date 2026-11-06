@@ -3,6 +3,7 @@ import time
 
 from engine.adapter import FakeMusicDLAdapter, SearchPage, SongRecord
 from engine.models import SearchResponse, Song
+from engine import search_jobs
 from engine.search_jobs import SearchJobManager
 
 
@@ -11,9 +12,11 @@ class ScriptedAdapter(FakeMusicDLAdapter):
         super().__init__()
         self.handlers = handlers
         self.calls = []
+        self.sources_calls = 0
         self.calls_lock = threading.Lock()
 
     def sources(self):
+        self.sources_calls += 1
         return super().sources() + [
             type(super().sources()[0])(
                 id="DisabledSource",
@@ -42,6 +45,27 @@ def page(source, songs):
     response = SearchResponse(keyword="hello", results={source: songs}, failures=[])
     record = SongRecord(song=songs[0], raw={"title": songs[0].title})
     return SearchPage(response=response, records={songs[0].song_id: record})
+
+
+def page_with_response_level_failure(success_source, failed_source):
+    response = SearchResponse(
+        keyword="hello",
+        results={
+            success_source: [song(success_source, "One")],
+            failed_source: [],
+        },
+        failures=[{
+            "source": failed_source,
+            "code": "source_search_failed",
+            "message": "SourceError: upstream unavailable",
+        }],
+    )
+    success_song = song(success_source, "One")
+    record = SongRecord(song=success_song, raw={"title": success_song.title})
+    return SearchPage(
+        response=response,
+        records={success_song.song_id: record},
+    )
 
 
 def wait_for(predicate, timeout=2.0):
@@ -148,6 +172,71 @@ def test_failed_source_does_not_affect_other_sources():
     }]
 
 
+def test_adapter_response_level_failure_marks_own_source_failed():
+    adapter = ScriptedAdapter({
+        "MiguMusicClient": lambda keyword, limit: page_with_response_level_failure(
+            "MiguMusicClient",
+            "NeteaseMusicClient",
+        ),
+        "NeteaseMusicClient": lambda keyword, limit: page_with_response_level_failure(
+            "MiguMusicClient",
+            "NeteaseMusicClient",
+        ),
+    })
+    manager = SearchJobManager(adapter)
+
+    created = manager.start("hello", 1, ["MiguMusicClient", "NeteaseMusicClient"])
+
+    assert wait_for(lambda: manager.get(created.search_job_id).state == "completed")
+    status = manager.get(created.search_job_id)
+    by_source = {item.source: item for item in status.sources}
+    assert by_source["MiguMusicClient"].status == "completed"
+    assert by_source["MiguMusicClient"].result_count == 1
+    assert by_source["NeteaseMusicClient"].status == "failed"
+    assert by_source["NeteaseMusicClient"].result_count == 0
+    assert by_source["NeteaseMusicClient"].error_message == "SourceError: upstream unavailable"
+    assert status.results.keys() == {"MiguMusicClient"}
+    assert status.failures == [{
+        "source": "NeteaseMusicClient",
+        "code": "source_search_failed",
+        "message": "SourceError: upstream unavailable",
+    }]
+
+
+def test_queued_sources_run_even_with_single_worker_executor(monkeypatch):
+    real_executor = search_jobs.ThreadPoolExecutor
+
+    class SingleWorkerExecutor(real_executor):
+        def __init__(self, max_workers=None, *args, **kwargs):
+            super().__init__(max_workers=1, *args, **kwargs)
+
+    monkeypatch.setattr(search_jobs, "ThreadPoolExecutor", SingleWorkerExecutor)
+    first_finished = threading.Event()
+    adapter = ScriptedAdapter({
+        "MiguMusicClient": lambda keyword, limit: (
+            first_finished.set()
+            or page("MiguMusicClient", [song("MiguMusicClient", "One")])
+        ),
+        "NeteaseMusicClient": lambda keyword, limit: (
+            first_finished.wait(timeout=1)
+            and time.sleep(0.01) is None
+            and page("NeteaseMusicClient", [song("NeteaseMusicClient", "Two")])
+        ),
+    })
+    manager = SearchJobManager(adapter)
+
+    created = manager.start("hello", 1, ["MiguMusicClient", "NeteaseMusicClient"])
+
+    assert wait_for(lambda: manager.get(created.search_job_id).state == "completed")
+    status = manager.get(created.search_job_id)
+    assert [item.status for item in status.sources] == ["completed", "completed"]
+    assert status.result_count == 2
+    assert adapter.calls == [
+        ("hello", 1, ["MiguMusicClient"]),
+        ("hello", 1, ["NeteaseMusicClient"]),
+    ]
+
+
 def test_unknown_and_duplicate_sources_are_normalized():
     adapter = ScriptedAdapter({
         "MiguMusicClient": lambda keyword, limit: page(
@@ -220,6 +309,7 @@ def test_default_sources_use_only_enabled_sources():
         "NeteaseMusicClient",
     ]
     assert status.result_count == 2
+    assert adapter.sources_calls == 1
     assert adapter.calls == [
         ("hello", 1, ["MiguMusicClient"]),
         ("hello", 1, ["NeteaseMusicClient"]),
