@@ -1037,6 +1037,62 @@ public sealed class MainPresenterTests
         Assert.False(view.IsBusy);
     }
 
+    [Fact]
+    public async Task Completed_polling_completes_busy_without_restoring_focus()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "completed",
+            CompletedSourceCount = 1,
+            TotalSourceCount = 1,
+            ResultCount = 1,
+            Results = new Dictionary<string, Song[]>
+            {
+                ["source"] = new[] { new Song { SongId = "completed-song" } }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        Assert.False(view.IsBusy);
+        Assert.Equal(1, view.CompleteOperationWithoutFocusCalls);
+    }
+
+    [Fact]
+    public async Task Failed_polling_completes_busy_without_restoring_focus()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            SearchJobStatus = new SearchJobStatus { State = "running" },
+            GetSearchJobException = new EngineApiException("stopped", "engine_unavailable", 503)
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        await presenter.PollSearchAsync();
+
+        Assert.False(view.IsBusy);
+        Assert.Equal("engine_unavailable: stopped", view.ErrorText);
+        Assert.Equal(1, view.CompleteOperationWithoutFocusCalls);
+    }
+
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)
     {
         return new FakeEngineClient { SearchResponse = new SearchResponse { Results = results } };

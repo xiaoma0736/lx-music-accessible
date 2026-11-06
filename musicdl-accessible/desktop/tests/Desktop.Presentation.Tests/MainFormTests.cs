@@ -490,6 +490,55 @@ namespace Desktop.Presentation.Tests
         }
 
         [Fact]
+        public async Task Completed_search_polling_keeps_focus_moved_after_search_startup()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+                SearchJobStatus = new SearchJobStatus
+                {
+                    SearchJobId = "job-1",
+                    State = "completed",
+                    TotalSourceCount = 1,
+                    CompletedSourceCount = 1,
+                    ResultCount = 1,
+                    Results = new Dictionary<string, Song[]>
+                    {
+                        ["qq"] = new[] { new Song { SongId = "first" } }
+                    }
+                }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                form.Keyword = "song";
+                TextBox baseUrl = Find<TextBox>(form, "BaseUrl");
+                Assert.Same(baseUrl, form.ActiveControl);
+                TriggerSearchRequested(form);
+                Assert.True(form.SearchTimerForTests.Enabled);
+
+                TextBox token = Find<TextBox>(form, "Token");
+                IntPtr _ = token.Handle;
+                token.Focus();
+                Assert.Same(token, form.ActiveControl);
+
+                await form.PollSearchTimerForTestsAsync();
+
+                Assert.False(form.SearchTimerForTests.Enabled);
+                Assert.Same(token, form.ActiveControl);
+                Assert.NotSame(Find<TextBox>(form, "BaseUrl"), form.ActiveControl);
+                Assert.Contains("找到 1 条结果", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
         public void AppendSearchResults_adds_unique_songs_and_preserves_focus_selection_and_count()
         {
             MainForm form = CreateForm();

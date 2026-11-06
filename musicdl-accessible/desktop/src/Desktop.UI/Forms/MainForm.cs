@@ -60,6 +60,7 @@ namespace Desktop.UI.Forms
         private int _statusNotificationAttempts;
         private int _pollStatusNotificationAttempts;
         private string _lastAnnouncedStatus;
+        private bool _suppressBusyFocusRestore;
 
         public event EventHandler FocusKeywordRequested;
         public event EventHandler SearchRequested;
@@ -263,6 +264,20 @@ namespace Desktop.UI.Forms
         public bool IsBusy
         {
             set { SetBusy(value); }
+        }
+
+        public void CompleteOperationWithoutFocus()
+        {
+            bool previousSuppression = _suppressBusyFocusRestore;
+            _suppressBusyFocusRestore = true;
+            try
+            {
+                SetBusy(false);
+            }
+            finally
+            {
+                _suppressBusyFocusRestore = previousSuppression;
+            }
         }
 
         public bool QueueVisible
@@ -1157,7 +1172,7 @@ namespace Desktop.UI.Forms
 
             Control focused = _focusedBeforeBusy;
             _focusedBeforeBusy = null;
-            if (focused != null && focused.Visible && focused.Enabled && focused.CanFocus)
+            if (!_suppressBusyFocusRestore && focused != null && focused.Visible && focused.Enabled && focused.CanFocus)
             {
                 focused.Focus();
             }

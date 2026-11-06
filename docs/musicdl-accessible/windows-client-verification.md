@@ -85,6 +85,28 @@ Cleanup: PASS - `MusicDLAccessible.exe` PID 22356 was closed gracefully. After c
 
 No NVDA, Narrator, keyboard-only, High Contrast, or DPI accessibility PASS was personally observed in this run.
 
+### 2026-11-06 re-review focus correction
+
+The completed/error polling path now uses `CompleteOperationWithoutFocus` instead of directly setting `IsBusy = false`. The form clears busy state and menus but explicitly suppresses restoration of the control saved before the search began. Ordinary operations continue to use normal busy completion and may restore focus.
+
+A rebuilt executable was launched directly as PID 25376. Its owned engine process tree included Python PIDs 12904 and 23532. Authenticated health readiness was established before search.
+
+Automated verification after the correction: engine 82 passed; desktop build 0 warnings/errors; desktop tests 138 passed (12 + 23 + 103).
+
+A real `周杰伦` search was activated in the app. While the job was running, focus was moved from the URL control (handle `46402468`) to the token control (handle `790596`). The completed poll left focus on the same token control; post-completion UIA observed process 25376, handle `790596`. Two seconds later, status/list/focus remained unchanged.
+
+Observed streaming timeline:
+
+| Elapsed | Status | ListView rows |
+|---:|---|---:|
+| 12.45s | `正在搜索：1/5 个音源完成，已找到 0 条结果。` | 0 |
+| 13.23s | `正在搜索：2/5 个音源完成，已找到 10 条结果。` | 10 |
+| 16.37s | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 20 |
+| 40.39s | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 |
+| 89.43s | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 |
+
+Incremental result display, final result count, and timer-stop behavior PASSed; the focused automated test asserts `SearchTimerForTests.Enabled` is false after completed polling. No downloads were requested. The app PID 25376 was closed gracefully, and no MusicDLAccessible or musicdl engine/Uvicorn/Python process remained.
+
 ## Manual accessibility verification
 
 - NVDA portable startup: PENDING

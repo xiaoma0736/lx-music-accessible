@@ -403,13 +403,13 @@ namespace Desktop.UI.Presentation
             _searchResultIds.Clear();
             Volatile.Write(ref _searchRunning, 0);
             _view.StatusText = BuildJobStatus(status, "搜索完成", "找到");
-            _view.IsBusy = false;
+            _view.CompleteOperationWithoutFocus();
             Volatile.Write(ref _operationInProgress, 0);
         }
 
         private void EndSearch()
         {
-            _view.IsBusy = false;
+            _view.CompleteOperationWithoutFocus();
             Volatile.Write(ref _operationInProgress, 0);
             Volatile.Write(ref _searchRunning, 0);
         }

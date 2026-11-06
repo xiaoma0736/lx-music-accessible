@@ -24,6 +24,7 @@ public sealed class FakeMainView : IMainView
     }
 
     public int IsBusyChangeCount { get; private set; }
+    public int CompleteOperationWithoutFocusCalls { get; private set; }
     public bool QueueVisible { get; set; }
 
     public IReadOnlyList<SourceInfo> Sources { get; private set; } = new SourceInfo[0];
@@ -41,6 +42,12 @@ public sealed class FakeMainView : IMainView
     {
         _isBusy = isBusy;
         IsBusyChangeCount++;
+    }
+
+    public void CompleteOperationWithoutFocus()
+    {
+        SetIsBusy(false);
+        CompleteOperationWithoutFocusCalls++;
     }
 
     public void SetSources(IReadOnlyList<SourceInfo> sources)

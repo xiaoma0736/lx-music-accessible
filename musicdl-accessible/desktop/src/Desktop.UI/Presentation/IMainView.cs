@@ -17,6 +17,8 @@ namespace Desktop.UI.Presentation
         string StatusText { set; }
         string ErrorText { set; }
         bool IsBusy { set; }
+
+        void CompleteOperationWithoutFocus();
         bool QueueVisible { get; }
 
         void SetSources(IReadOnlyList<SourceInfo> sources);
