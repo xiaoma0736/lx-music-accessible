@@ -173,37 +173,44 @@ class SearchJobManager:
             source_state.status = SearchJobSourceState.searching
 
         try:
-            page = self._adapter.search(keyword, limit_per_source, [source])
+            try:
+                page = self._adapter.search(keyword, limit_per_source, [source])
+            except Exception as error:
+                self._fail_source(
+                    search_job_id,
+                    source,
+                    f"{type(error).__name__}: {error}",
+                )
+                return
+
+            response_failure = self._response_failure_for_source(page, source)
+            if response_failure is not None:
+                self._fail_source(search_job_id, source, response_failure)
+                return
+
+            songs = page.response.results.get(source)
+            if songs is None:
+                self._fail_source(
+                    search_job_id,
+                    source,
+                    f"Source {source!r} did not return results.",
+                )
+                return
+            copied_songs = [song.model_copy(deep=True) for song in songs]
+
+            with self._lock:
+                job = self._jobs[search_job_id]
+                source_state = job.sources[source]
+                source_state.status = SearchJobSourceState.completed
+                source_state.result_count = len(copied_songs)
+                job.results[source] = copied_songs
+                self._finish_source(job)
         except Exception as error:
             self._fail_source(
                 search_job_id,
                 source,
                 f"{type(error).__name__}: {error}",
             )
-            return
-
-        response_failure = self._response_failure_for_source(page, source)
-        if response_failure is not None:
-            self._fail_source(search_job_id, source, response_failure)
-            return
-
-        songs = page.response.results.get(source)
-        if songs is None:
-            self._fail_source(
-                search_job_id,
-                source,
-                f"Source {source!r} did not return results.",
-            )
-            return
-        copied_songs = [song.model_copy(deep=True) for song in songs]
-
-        with self._lock:
-            job = self._jobs[search_job_id]
-            source_state = job.sources[source]
-            source_state.status = SearchJobSourceState.completed
-            source_state.result_count = len(copied_songs)
-            job.results[source] = copied_songs
-            self._finish_source(job)
 
     @staticmethod
     def _response_failure_for_source(

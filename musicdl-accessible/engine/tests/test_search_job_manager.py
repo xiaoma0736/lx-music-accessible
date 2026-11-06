@@ -172,6 +172,49 @@ def test_failed_source_does_not_affect_other_sources():
     }]
 
 
+def test_post_adapter_failure_marks_own_source_failed_without_blocking_others():
+    class ExplodingResults:
+        def get(self, source):
+            raise RuntimeError("post-adapter extraction failed")
+
+    class ExplodingResponse:
+        failures = []
+        results = ExplodingResults()
+
+    class ExplodingPage:
+        response = ExplodingResponse()
+
+    adapter = ScriptedAdapter({
+        "MiguMusicClient": lambda keyword, limit: page(
+            "MiguMusicClient",
+            [song("MiguMusicClient", "One")],
+        ),
+        "NeteaseMusicClient": lambda keyword, limit: ExplodingPage(),
+    })
+    manager = SearchJobManager(adapter)
+
+    created = manager.start("hello", 1, ["MiguMusicClient", "NeteaseMusicClient"])
+
+    assert wait_for(lambda: manager.get(created.search_job_id).state == "completed")
+    status = manager.get(created.search_job_id)
+    by_source = {item.source: item for item in status.sources}
+    assert by_source["MiguMusicClient"].status == "completed"
+    assert by_source["MiguMusicClient"].result_count == 1
+    assert by_source["NeteaseMusicClient"].status == "failed"
+    assert by_source["NeteaseMusicClient"].result_count == 0
+    assert by_source["NeteaseMusicClient"].error_message == (
+        "RuntimeError: post-adapter extraction failed"
+    )
+    assert status.state == "completed"
+    assert status.result_count == 1
+    assert status.results.keys() == {"MiguMusicClient"}
+    assert status.failures == [{
+        "source": "NeteaseMusicClient",
+        "code": "source_search_failed",
+        "message": "RuntimeError: post-adapter extraction failed",
+    }]
+
+
 def test_adapter_response_level_failure_marks_own_source_failed():
     adapter = ScriptedAdapter({
         "MiguMusicClient": lambda keyword, limit: page_with_response_level_failure(

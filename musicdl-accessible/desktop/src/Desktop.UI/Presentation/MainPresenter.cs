@@ -422,7 +422,15 @@ namespace Desktop.UI.Presentation
 
         private void SetRunningJobStatus(SearchJobStatus status)
         {
-            _view.StatusText = BuildJobStatus(status, "正在搜索", "已找到");
+            int resultCount = status == null ? 0 : status.ResultCount;
+            int completedCount = status == null ? 0 : status.CompletedSourceCount;
+            int totalCount = status == null ? 0 : status.TotalSourceCount;
+            _view.StatusText = "正在搜索："
+                + completedCount.ToString(CultureInfo.InvariantCulture)
+                + "/" + totalCount.ToString(CultureInfo.InvariantCulture)
+                + " 个音源完成，已找到 "
+                + resultCount.ToString(CultureInfo.InvariantCulture)
+                + " 条结果。";
         }
 
         private List<Song> SelectUnseenJobResults(SearchJobStatus status)

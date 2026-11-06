@@ -706,6 +706,43 @@ public sealed class MainPresenterTests
     }
 
     [Fact]
+    public async Task Running_poll_with_failed_source_excludes_failure_suffix()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source-a", "source-b" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "running",
+            CompletedSourceCount = 1,
+            TotalSourceCount = 2,
+            ResultCount = 1,
+            Failures = new[] { new SourceFailure { Source = "SourceA" } },
+            Results = new Dictionary<string, Song[]>
+            {
+                ["source-a"] = new[] { new Song { SongId = "song1" } }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        Assert.Equal(
+            "正在搜索：1/2 个音源完成，已找到 1 条结果。",
+            view.StatusText);
+        Assert.DoesNotContain("SourceA", view.StatusText);
+        Assert.DoesNotContain("失败", view.StatusText);
+        Assert.True(view.IsBusy);
+    }
+
+    [Fact]
     public async Task PollSearch_deduplicates_song_ids_globally_and_within_snapshot()
     {
         FakeEngineClient client = new FakeEngineClient

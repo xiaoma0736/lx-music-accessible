@@ -1122,7 +1122,9 @@ namespace Desktop.UI.Forms
             string message = text ?? string.Empty;
             _status.Text = message;
             _status.ForeColor = color;
-            bool isPollStatusUpdate = _activePollSequence != 0;
+            bool isQueuePollStatusUpdate = _activePollSequence != 0;
+            bool isSearchPollStatusUpdate = _activeSearchPollSequence != 0;
+            bool isPollStatusUpdate = isQueuePollStatusUpdate || isSearchPollStatusUpdate;
             bool shouldAnnounce = message.Length > 0
                 && (!isPollStatusUpdate
                     || !string.Equals(message, _lastAnnouncedStatus, StringComparison.Ordinal));

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -10,6 +10,7 @@ using Desktop.Models;
 using TaskStatus = Desktop.Models.TaskStatus;
 using Desktop.UI.Forms;
 using Desktop.UI.Settings;
+using Desktop.UI.Presentation;
 using Xunit;
 
 namespace Desktop.Presentation.Tests
@@ -459,6 +460,108 @@ namespace Desktop.Presentation.Tests
         }
 
         [Fact]
+        public async Task Identical_search_progress_polls_are_announced_once()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                form.QueueTimerForTests.Stop();
+                form.Keyword = "song";
+                MainPresenter presenter = GetPresenter(form);
+                Assert.True(await presenter.StartSearchAsync());
+                client.SearchJobStatus = new SearchJobStatus
+                {
+                    SearchJobId = "job-1",
+                    State = "running",
+                    TotalSourceCount = 1,
+                    CompletedSourceCount = 0,
+                    ResultCount = 1,
+                    Results = new Dictionary<string, Song[]>
+                    {
+                        ["qq"] = new[] { new Song { SongId = "first" } }
+                    }
+                };
+                int announcementsBefore = form.StatusNotificationAttemptsForTests;
+                int pollAnnouncementsBefore = form.PollStatusNotificationAttemptsForTests;
+
+                await form.PollSearchTimerForTestsAsync();
+                await form.PollSearchTimerForTestsAsync();
+                await form.PollSearchTimerForTestsAsync();
+
+                Assert.Equal(3, client.GetSearchJobCalls);
+                Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+                Assert.Equal(pollAnnouncementsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+                Assert.Equal("正在搜索：0/1 个音源完成，已找到 1 条结果。", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Changed_search_progress_poll_is_announced_again()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                form.QueueTimerForTests.Stop();
+                form.Keyword = "song";
+                MainPresenter presenter = GetPresenter(form);
+                Assert.True(await presenter.StartSearchAsync());
+                client.SearchJobStatus = new SearchJobStatus
+                {
+                    SearchJobId = "job-1",
+                    State = "running",
+                    TotalSourceCount = 1,
+                    CompletedSourceCount = 0,
+                    ResultCount = 1,
+                    Results = new Dictionary<string, Song[]>
+                    {
+                        ["qq"] = new[] { new Song { SongId = "first" } }
+                    }
+                };
+                int announcementsBefore = form.StatusNotificationAttemptsForTests;
+
+                await form.PollSearchTimerForTestsAsync();
+                await form.PollSearchTimerForTestsAsync();
+                Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+
+                client.SearchJobStatus.ResultCount = 2;
+                client.SearchJobStatus.Results = new Dictionary<string, Song[]>
+                {
+                    ["qq"] = new[]
+                    {
+                        new Song { SongId = "first" },
+                        new Song { SongId = "second" }
+                    }
+                };
+                await form.PollSearchTimerForTestsAsync();
+
+                Assert.Equal(announcementsBefore + 2, form.StatusNotificationAttemptsForTests);
+                Assert.Equal("正在搜索：0/1 个音源完成，已找到 2 条结果。", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
         public void Search_timer_stops_during_form_close()
         {
             var client = new FakeEngineClient
@@ -789,6 +892,14 @@ namespace Desktop.Presentation.Tests
                     Directory.Delete(root, true);
                 }
             }
+        }
+
+        private static MainPresenter GetPresenter(MainForm form)
+        {
+            FieldInfo field = typeof(MainForm).GetField(
+                "_presenter",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            return (MainPresenter)field.GetValue(form);
         }
 
         private static void SwitchToQueueView(MainForm form)

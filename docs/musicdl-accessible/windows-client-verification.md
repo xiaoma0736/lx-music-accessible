@@ -107,6 +107,43 @@ Observed streaming timeline:
 
 Incremental result display, final result count, and timer-stop behavior PASSed; the focused automated test asserts `SearchTimerForTests.Enabled` is false after completed polling. No downloads were requested. The app PID 25376 was closed gracefully, and no MusicDLAccessible or musicdl engine/Uvicorn/Python process remained.
 
+## 2026-11-06 final-review search streaming fixes
+
+Evidence revision: `feature/search-job-streaming` final-review fixes (HEAD before commit: `7f83624`).
+
+### Automated verification
+
+- Focused engine manager tests: PASS - 9/9 passed (`& .venv\Scripts\python.exe -m pytest -q tests\test_search_job_manager.py`, exit code 0).
+- Focused Presentation/MainForm tests: PASS - 71/71 passed (`dotnet test Desktop.Presentation.Tests.csproj -c Debug --filter "FullyQualifiedName~MainPresenterTests|FullyQualifiedName~MainFormTests"`, exit code 0).
+- Full engine suite: PASS - 83 passed, 1 pre-existing FastAPI TestClient deprecation warning (`& .venv\Scripts\python.exe -m pytest -q` from `musicdl-accessible\engine`, exit code 0).
+- Desktop build: PASS - 0 warnings, 0 errors (`dotnet build WindowsCore.sln -c Debug`, exit code 0).
+- Desktop tests: PASS - 12 + 23 + 106 = 141 passed (`dotnet test WindowsCore.sln -c Debug --no-build`, exit code 0).
+- `git diff --check`: PASS - exit code 0.
+- TDD red evidence: the new post-adapter manager test failed because the job stayed running (`1 failed`); the new running-failure and repeated-search-notification tests failed with 3 failures before the production changes. They passed after the fixes.
+
+### Search smoke evidence
+
+A clean launch of the rebuilt executable used PID 24172 and owned the local engine process tree. `GET /health` passed with `status=ok`, `musicdl_version=2.14.0`. Keyword was `周杰伦`; all five enabled sources and limit 10 were used; no download action was requested.
+
+The keyword was entered with `WM_SETTEXT` and Search was activated with `BM_CLICK` on the real app controls. Status text was read with `WM_GETTEXT`; result rows were read with `LVM_GETITEMCOUNT`; focus was sampled with UIA.
+
+| Elapsed | Status | ListView rows | Focus runtime ID |
+|---:|---|---:|---|
+| 0.29s | `正在搜索：0/5 个音源完成，已找到 0 条结果。` | 0 | `42:131438` |
+| 13.23s | `正在搜索：1/5 个音源完成，已找到 10 条结果。` | 10 | `42:131438` |
+| 15.09s | `正在搜索：2/5 个音源完成，已找到 20 条结果。` | 20 | `42:131438` |
+| 16.13s | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 20 | `42:131438` |
+| 19.04s | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 | `42:131438` |
+| 58.13s | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 | `42:131438` |
+
+Incremental result display PASS: rows increased 0 → 10 → 20 → 30 before the completed status. Poll completion focus PASS: the same focused element runtime ID remained across completion. The automated `Search_timer_polls_incrementally_and_stops_after_completion` MainForm test directly verifies the search timer is disabled after completion. App PID 24172 was closed gracefully in 0.58 seconds; afterward no `MusicDLAccessible.exe` or owned `python.exe`/Uvicorn process remained. The checked desktop settings were restored to their pre-smoke values.
+
+This smoke had no real source failures, so it did not itself exercise a running job with failure data. That exact running wording and failure-suffix exclusion are covered deterministically by `Running_poll_with_failed_source_excludes_failure_suffix`; completed failure naming remains covered by `Completed_poll_with_failures_includes_source_names`.
+
+Managed UIA subscribed to `AutomationElement.NotificationEvent` on the app subtree. It received zero notification events even though the app code attempted notifications; therefore this GUI run could not externally count runtime notification attempts. The required attempt suppression is covered by MainForm tests: three identical running polls increased status attempts from one baseline by only 1, while changed progress increased it to 2 and visible status always matched the polled value. This runtime UIA event observability remains a concern and was not manually verified with NVDA/Narrator.
+
+No downloads were triggered. NVDA, Narrator, keyboard-only, High Contrast, and DPI checks remain PENDING.
+
 ## Manual accessibility verification
 
 - NVDA portable startup: PENDING
