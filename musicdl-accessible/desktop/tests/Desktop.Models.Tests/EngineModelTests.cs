@@ -1,4 +1,6 @@
-﻿using Desktop.Models;
+﻿using System.Collections.Generic;
+using System;
+using Desktop.Models;
 using Newtonsoft.Json;
 using Xunit;
 
@@ -50,5 +52,101 @@ public sealed class EngineModelTests
 
         Assert.Equal("hello", response.Keyword);
         Assert.Equal("QQMusicClient", response.Failures[0].Source);
+    }
+
+    [Fact]
+    public void Search_job_created_serializes_and_deserializes_snake_case_payload()
+    {
+        var created = new SearchJobCreated
+        {
+            SearchJobId = "job/1?x= y",
+            State = "running"
+        };
+
+        string json = JsonConvert.SerializeObject(created);
+        SearchJobCreated deserialized = JsonConvert.DeserializeObject<SearchJobCreated>(
+            "{\"search_job_id\":\"job/1?x= y\",\"state\":\"running\"}");
+
+        Assert.Equal("{\"search_job_id\":\"job/1?x= y\",\"state\":\"running\"}", json);
+        Assert.Equal("job/1?x= y", deserialized.SearchJobId);
+        Assert.Equal("running", deserialized.State);
+    }
+
+    [Fact]
+    public void Search_job_source_status_serializes_with_null_error_message_by_default()
+    {
+        string json = JsonConvert.SerializeObject(new SearchJobSourceStatus());
+
+        Assert.Equal(
+            "{\"source\":\"\",\"status\":\"\",\"result_count\":0,\"error_message\":null}",
+            json);
+    }
+
+    [Theory]
+    [InlineData("{\"source\":\"MiguMusicClient\",\"status\":\"queued\",\"result_count\":0}", null)]
+    [InlineData("{\"source\":\"MiguMusicClient\",\"status\":\"searching\",\"result_count\":0,\"error_message\":null}", null)]
+    [InlineData("{\"source\":\"MiguMusicClient\",\"status\":\"failed\",\"result_count\":0,\"error_message\":\"source failed\"}", "source failed")]
+    public void Search_job_source_status_error_message_follows_json_null_semantics(
+        string json,
+        string expectedErrorMessage)
+    {
+        SearchJobSourceStatus status = JsonConvert.DeserializeObject<SearchJobSourceStatus>(json);
+
+        Assert.Equal("MiguMusicClient", status.Source);
+        Assert.Equal(expectedErrorMessage, status.ErrorMessage);
+    }
+
+    [Fact]
+    public void Search_job_status_serializes_with_stable_defaults()
+    {
+        string json = JsonConvert.SerializeObject(new SearchJobStatus());
+
+        Assert.Equal(
+            "{\"search_job_id\":\"\",\"keyword\":\"\",\"state\":\"\",\"sources\":[],\"results\":{},\"failures\":[],\"completed_source_count\":0,\"total_source_count\":0,\"result_count\":0}",
+            json);
+    }
+
+    [Fact]
+    public void Search_job_status_deserializes_grouped_results_failures_and_counts()
+    {
+        const string json = "{\"search_job_id\":\"job 1\",\"keyword\":\"hello\",\"state\":\"completed\",\"sources\":[{\"source\":\"MiguMusicClient\",\"status\":\"completed\",\"result_count\":2,\"error_message\":null}],\"results\":{\"MiguMusicClient\":[{\"song_id\":\"song-1\",\"source\":\"MiguMusicClient\",\"title\":\"Song One\"}]},\"failures\":[{\"source\":\"QQMusicClient\",\"code\":\"source_search_failed\",\"message\":\"blocked\"}],\"completed_source_count\":1,\"total_source_count\":2,\"result_count\":1}";
+        SearchJobStatus status = JsonConvert.DeserializeObject<SearchJobStatus>(json);
+
+        Assert.Equal("job 1", status.SearchJobId);
+        Assert.Equal("hello", status.Keyword);
+        Assert.Equal("completed", status.State);
+        Assert.Equal(StringComparer.Ordinal, status.Results.Comparer);
+        KeyValuePair<string, Song[]> groupedResults = Assert.Single(status.Results);
+        Assert.Equal("MiguMusicClient", groupedResults.Key);
+        Song result = Assert.Single(groupedResults.Value);
+        Assert.Equal("song-1", result.SongId);
+        Assert.Equal("MiguMusicClient", result.Source);
+        Assert.Equal("Song One", result.Title);
+        SearchJobSourceStatus source = Assert.Single(status.Sources);
+        Assert.Equal("MiguMusicClient", source.Source);
+        Assert.Equal("completed", source.Status);
+        Assert.Equal(2, source.ResultCount);
+        Assert.Null(source.ErrorMessage);
+        SourceFailure failure = Assert.Single(status.Failures);
+        Assert.Equal("QQMusicClient", failure.Source);
+        Assert.Equal("source_search_failed", failure.Code);
+        Assert.Equal("blocked", failure.Message);
+        Assert.Equal(1, status.CompletedSourceCount);
+        Assert.Equal(2, status.TotalSourceCount);
+        Assert.Equal(1, status.ResultCount);
+    }
+
+    [Fact]
+    public void Search_job_status_keeps_collections_non_null_for_explicit_json_nulls()
+    {
+        const string json = "{\"sources\":null,\"results\":null,\"failures\":null}";
+        SearchJobStatus status = JsonConvert.DeserializeObject<SearchJobStatus>(json);
+
+        Assert.NotNull(status.Sources);
+        Assert.Empty(status.Sources);
+        Assert.NotNull(status.Results);
+        Assert.Empty(status.Results);
+        Assert.NotNull(status.Failures);
+        Assert.Empty(status.Failures);
     }
 }

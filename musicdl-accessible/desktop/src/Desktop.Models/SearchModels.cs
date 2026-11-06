@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Runtime.Serialization;
 using Newtonsoft.Json;
 
 namespace Desktop.Models
@@ -97,5 +99,86 @@ namespace Desktop.Models
 
         [JsonProperty("failures")]
         public SourceFailure[] Failures { get; set; }
+    }
+
+    public sealed class SearchJobCreated
+    {
+        [JsonProperty("search_job_id")]
+        public string SearchJobId { get; set; } = "";
+
+        [JsonProperty("state")]
+        public string State { get; set; } = "";
+    }
+
+    public sealed class SearchJobSourceStatus
+    {
+        [JsonProperty("source")]
+        public string Source { get; set; } = "";
+
+        [JsonProperty("status")]
+        public string Status { get; set; } = "";
+
+        [JsonProperty("result_count")]
+        public int ResultCount { get; set; }
+
+        /// <summary>
+        /// Gets or sets backend failure detail; JSON null and omitted values remain null.
+        /// The engine sends null while queued, searching, and completed.
+        /// </summary>
+        [JsonProperty("error_message")]
+        public string ErrorMessage { get; set; }
+    }
+
+    public sealed class SearchJobStatus
+    {
+        [JsonProperty("search_job_id")]
+        public string SearchJobId { get; set; } = "";
+
+        [JsonProperty("keyword")]
+        public string Keyword { get; set; } = "";
+
+        [JsonProperty("state")]
+        public string State { get; set; } = "";
+
+        [JsonProperty("sources")]
+        public SearchJobSourceStatus[] Sources { get; set; } = new SearchJobSourceStatus[0];
+
+        /// <summary>
+        /// Gets or sets completed songs grouped by source ID using ordinal source keys.
+        /// </summary>
+        [JsonProperty("results")]
+        public Dictionary<string, Song[]> Results { get; set; } =
+            new Dictionary<string, Song[]>(StringComparer.Ordinal);
+
+        [JsonProperty("failures")]
+        public SourceFailure[] Failures { get; set; } = new SourceFailure[0];
+
+        [JsonProperty("completed_source_count")]
+        public int CompletedSourceCount { get; set; }
+
+        [JsonProperty("total_source_count")]
+        public int TotalSourceCount { get; set; }
+
+        [JsonProperty("result_count")]
+        public int ResultCount { get; set; }
+
+        [OnDeserialized]
+        private void NormalizeCollectionsAfterDeserialization(StreamingContext context)
+        {
+            if (Sources == null)
+            {
+                Sources = new SearchJobSourceStatus[0];
+            }
+
+            if (Results == null)
+            {
+                Results = new Dictionary<string, Song[]>(StringComparer.Ordinal);
+            }
+
+            if (Failures == null)
+            {
+                Failures = new SourceFailure[0];
+            }
+        }
     }
 }

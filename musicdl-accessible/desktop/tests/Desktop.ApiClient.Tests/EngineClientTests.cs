@@ -461,6 +461,98 @@ namespace Desktop.ApiClient.Tests
             Assert.Null(task.ErrorCode);
             Assert.Null(task.ErrorMessage);
         }
+
+        [Fact]
+        public async Task StartSearchJobAsyncPostsRequestAndParsesCreatedJob()
+        {
+            var request = new SearchRequest
+            {
+                Keyword = "hello",
+                LimitPerSource = 5,
+                Sources = new[] { "MiguMusicClient" }
+            };
+            string requestJson = null;
+            var handler = new FakeHttpHandler
+            {
+                Responder = httpRequest =>
+            {
+                requestJson = httpRequest.Content.ReadAsStringAsync().Result;
+                return CreateResponse(
+                    HttpStatusCode.Created,
+                    "{\"search_job_id\":\"job-1\",\"state\":\"running\"}");
+            }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            SearchJobCreated created = await client.StartSearchJobAsync(request, CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
+            Assert.Equal("search-jobs", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal(JsonConvert.SerializeObject(request), requestJson);
+            Assert.Equal("job-1", created.SearchJobId);
+            Assert.Equal("running", created.State);
+        }
+
+        [Fact]
+        public async Task GetSearchJobAsyncGetsEscapedUriAndParsesStatus()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                search_job_id = "job/1?x= y",
+                keyword = "hello",
+                state = "completed",
+                sources = new[]
+                {
+                    new
+                    {
+                        source = "MiguMusicClient",
+                        status = "completed",
+                        result_count = 1,
+                        error_message = (string)null
+                    }
+                },
+                results = new Dictionary<string, object[]>
+                {
+                    ["MiguMusicClient"] = new object[]
+                    {
+                        new
+                        {
+                            song_id = "song-1",
+                            source = "MiguMusicClient",
+                            title = "Song One"
+                        }
+                    }
+                },
+                failures = new object[0],
+                completed_source_count = 1,
+                total_source_count = 1,
+                result_count = 1
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            SearchJobStatus status = await client.GetSearchJobAsync("job/1?x= y", CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
+            Assert.Equal("/search-jobs/job%2F1%3Fx%3D%20y", handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal("job/1?x= y", status.SearchJobId);
+            Assert.Equal("hello", status.Keyword);
+            Assert.Equal("completed", status.State);
+            SearchJobSourceStatus source = Assert.Single(status.Sources);
+            Assert.Equal("MiguMusicClient", source.Source);
+            Assert.Equal("completed", source.Status);
+            Assert.Equal(1, source.ResultCount);
+            KeyValuePair<string, Song[]> groupedResults = Assert.Single(status.Results);
+            Assert.Equal("MiguMusicClient", groupedResults.Key);
+            Song result = Assert.Single(groupedResults.Value);
+            Assert.Equal("song-1", result.SongId);
+            Assert.Empty(status.Failures);
+            Assert.Equal(1, status.CompletedSourceCount);
+            Assert.Equal(1, status.TotalSourceCount);
+            Assert.Equal(1, status.ResultCount);
+        }
+
         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
         {
             return new FakeHttpHandler
