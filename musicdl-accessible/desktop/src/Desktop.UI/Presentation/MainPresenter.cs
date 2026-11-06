@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -16,6 +17,10 @@ namespace Desktop.UI.Presentation
         private readonly List<SourceInfo> _enabledSources = new List<SourceInfo>();
         private int _operationInProgress;
         private int _pollInProgress;
+        private int _searchPollInProgress;
+        private int _searchRunning;
+        private string _searchJobId;
+        private readonly HashSet<string> _searchResultIds = new HashSet<string>();
 
         public int SearchLimitPerSource { get; set; } = 5;
 
@@ -103,6 +108,116 @@ namespace Desktop.UI.Presentation
             finally
             {
                 EndOperation();
+            }
+        }
+
+        public bool IsSearchRunning
+        {
+            get { return Volatile.Read(ref _searchRunning) != 0; }
+        }
+
+        public async Task<bool> StartSearchAsync()
+        {
+            if (!BeginOperation())
+            {
+                return false;
+            }
+
+            try
+            {
+                string keyword = _view.Keyword;
+                if (string.IsNullOrWhiteSpace(keyword))
+                {
+                    _view.ErrorText = "请输入关键词";
+                    EndOperation();
+                    return false;
+                }
+
+                IReadOnlyList<string> sourceIds = GetSearchSourceIds();
+                if (sourceIds == null || sourceIds.Count == 0)
+                {
+                    _view.ErrorText = "请选择音源";
+                    EndOperation();
+                    return false;
+                }
+
+                _view.SetSearchResults(new Song[0]);
+                _searchResultIds.Clear();
+                int totalSources = sourceIds.Count;
+                _view.StatusText = "正在搜索：0/" + totalSources.ToString(CultureInfo.InvariantCulture)
+                    + " 个音源完成，已找到 0 条结果。";
+                SearchJobCreated created = await _engineClient
+                    .StartSearchJobAsync(
+                        new SearchRequest
+                        {
+                            Keyword = keyword.Trim(),
+                            LimitPerSource = SearchLimitPerSource,
+                            Sources = sourceIds.ToArray()
+                        },
+                        CancellationToken.None)
+                    .ConfigureAwait(true);
+                if (created == null || string.IsNullOrEmpty(created.SearchJobId))
+                {
+                    throw new InvalidOperationException("The engine did not return a search job ID.");
+                }
+
+                _searchJobId = created.SearchJobId;
+                Volatile.Write(ref _searchRunning, 1);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                ResetSearchJob();
+                EndOperation();
+                ShowError(exception);
+                return false;
+            }
+        }
+
+        public async Task PollSearchAsync()
+        {
+            if (Volatile.Read(ref _searchRunning) == 0)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _searchPollInProgress, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                SearchJobStatus status = await _engineClient
+                    .GetSearchJobAsync(_searchJobId, CancellationToken.None)
+                    .ConfigureAwait(true);
+                if (status == null)
+                {
+                    throw new InvalidOperationException("The engine returned no search status.");
+                }
+
+                List<Song> unseenSongs = SelectUnseenJobResults(status);
+                _view.AppendSearchResults(unseenSongs);
+                _searchResultIds.UnionWith(SelectSongIds(unseenSongs));
+
+                if (string.Equals(status.State, "completed", StringComparison.Ordinal))
+                {
+                    CompleteSearch(status);
+                }
+                else
+                {
+                    SetRunningJobStatus(status);
+                }
+            }
+            catch (Exception exception)
+            {
+                ResetSearchJob();
+                EndSearch();
+                ShowError(exception);
+            }
+            finally
+            {
+                Volatile.Write(ref _searchPollInProgress, 0);
             }
         }
 
@@ -280,6 +395,129 @@ namespace Desktop.UI.Presentation
             {
                 EndOperation();
             }
+        }
+
+        private void CompleteSearch(SearchJobStatus status)
+        {
+            _searchJobId = null;
+            _searchResultIds.Clear();
+            Volatile.Write(ref _searchRunning, 0);
+            _view.StatusText = BuildJobStatus(status, "搜索完成", "找到");
+            _view.IsBusy = false;
+            Volatile.Write(ref _operationInProgress, 0);
+        }
+
+        private void EndSearch()
+        {
+            _view.IsBusy = false;
+            Volatile.Write(ref _operationInProgress, 0);
+            Volatile.Write(ref _searchRunning, 0);
+        }
+
+        private void ResetSearchJob()
+        {
+            _searchJobId = null;
+            _searchResultIds.Clear();
+        }
+
+        private void SetRunningJobStatus(SearchJobStatus status)
+        {
+            _view.StatusText = BuildJobStatus(status, "正在搜索", "已找到");
+        }
+
+        private List<Song> SelectUnseenJobResults(SearchJobStatus status)
+        {
+            var unseenSongs = new List<Song>();
+            var snapshotSongIds = new HashSet<string>();
+            if (status.Results == null)
+            {
+                return unseenSongs;
+            }
+
+            foreach (KeyValuePair<string, Song[]> sourceResults in status.Results)
+            {
+                Song[] songs = sourceResults.Value;
+                if (songs == null)
+                {
+                    continue;
+                }
+
+                for (int index = 0; index < songs.Length; index++)
+                {
+                    Song song = songs[index];
+                    if (song == null || string.IsNullOrEmpty(song.SongId))
+                    {
+                        continue;
+                    }
+
+                    if (!snapshotSongIds.Add(song.SongId) || _searchResultIds.Contains(song.SongId))
+                    {
+                        continue;
+                    }
+
+                    unseenSongs.Add(song);
+                }
+            }
+
+            return unseenSongs;
+        }
+
+        private static IEnumerable<string> SelectSongIds(IReadOnlyList<Song> songs)
+        {
+            for (int index = 0; index < songs.Count; index++)
+            {
+                if (!string.IsNullOrEmpty(songs[index].SongId))
+                {
+                    yield return songs[index].SongId;
+                }
+            }
+        }
+
+        private static string BuildJobStatus(
+            SearchJobStatus status,
+            string prefix,
+            string resultVerb)
+        {
+            int resultCount = status == null ? 0 : status.ResultCount;
+            int completedCount = status == null ? 0 : status.CompletedSourceCount;
+            int totalCount = status == null ? 0 : status.TotalSourceCount;
+            string statusText = prefix
+                + "：" + completedCount.ToString(CultureInfo.InvariantCulture)
+                + "/" + totalCount.ToString(CultureInfo.InvariantCulture)
+                + " 个音源完成，" + resultVerb + " "
+                + resultCount.ToString(CultureInfo.InvariantCulture)
+                + " 条结果。";
+            string failureNames = BuildJobFailureNames(status);
+            if (string.IsNullOrEmpty(failureNames))
+            {
+                return statusText;
+            }
+
+            int failureCount = status == null || status.Failures == null
+                ? 0
+                : status.Failures.Length;
+            return statusText + "；" + failureCount.ToString(CultureInfo.InvariantCulture)
+                + " 个音源失败：" + failureNames + "。";
+        }
+
+        private static string BuildJobFailureNames(SearchJobStatus status)
+        {
+            if (status == null || status.Failures == null)
+            {
+                return string.Empty;
+            }
+
+            var names = new List<string>();
+            for (int index = 0; index < status.Failures.Length; index++)
+            {
+                SourceFailure failure = status.Failures[index];
+                if (failure != null && !string.IsNullOrWhiteSpace(failure.Source))
+                {
+                    names.Add(failure.Source);
+                }
+            }
+
+            return string.Join("、", names.ToArray());
         }
 
         private async Task RefreshTasksAsync()

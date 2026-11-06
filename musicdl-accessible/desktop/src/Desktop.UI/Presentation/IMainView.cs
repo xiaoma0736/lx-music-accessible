@@ -21,6 +21,7 @@ namespace Desktop.UI.Presentation
 
         void SetSources(IReadOnlyList<SourceInfo> sources);
         void SetSearchResults(IReadOnlyList<Song> songs);
+        void AppendSearchResults(IReadOnlyList<Song> songs);
         void SetTasks(IReadOnlyList<DownloadTask> tasks);
 
         IReadOnlyList<string> GetSelectedSourceIds();
