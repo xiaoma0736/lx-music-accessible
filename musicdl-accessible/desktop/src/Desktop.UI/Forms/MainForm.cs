@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -292,16 +292,6 @@ namespace Desktop.UI.Forms
 
         public void SetSearchResults(IReadOnlyList<Song> songs)
         {
-            var existingSongIds = new HashSet<string>(StringComparer.Ordinal);
-            for (int index = 0; index < _searchResults.Items.Count; index++)
-            {
-                Song existingSong = _searchResults.Items[index].Tag as Song;
-                if (existingSong != null && !string.IsNullOrEmpty(existingSong.SongId))
-                {
-                    existingSongIds.Add(existingSong.SongId);
-                }
-            }
-
             _searchResults.BeginUpdate();
             try
             {
@@ -311,12 +301,10 @@ namespace Desktop.UI.Forms
                 {
                     foreach (Song song in songs)
                     {
-                        if (song == null || string.IsNullOrEmpty(song.SongId) || existingSongIds.Contains(song.SongId))
+                        if (song == null)
                         {
                             continue;
                         }
-
-                        existingSongIds.Add(song.SongId);
 
                         ListViewItem item = new ListViewItem(song.Title ?? string.Empty);
                         item.SubItems.Add(JoinArtists(song.Artists));

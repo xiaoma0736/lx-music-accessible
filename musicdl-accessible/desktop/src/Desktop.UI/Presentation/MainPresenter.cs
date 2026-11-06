@@ -487,27 +487,25 @@ namespace Desktop.UI.Presentation
                 + " 个音源完成，" + resultVerb + " "
                 + resultCount.ToString(CultureInfo.InvariantCulture)
                 + " 条结果。";
-            string failureNames = BuildJobFailureNames(status);
-            if (string.IsNullOrEmpty(failureNames))
+            List<string> failureNames = BuildJobFailureNames(status);
+            if (failureNames.Count == 0)
             {
                 return statusText;
             }
 
-            int failureCount = status == null || status.Failures == null
-                ? 0
-                : status.Failures.Length;
+            int failureCount = failureNames.Count;
             return statusText + "；" + failureCount.ToString(CultureInfo.InvariantCulture)
-                + " 个音源失败：" + failureNames + "。";
+                + " 个音源失败：" + string.Join("、", failureNames.ToArray()) + "。";
         }
 
-        private static string BuildJobFailureNames(SearchJobStatus status)
+        private static List<string> BuildJobFailureNames(SearchJobStatus status)
         {
+            var names = new List<string>();
             if (status == null || status.Failures == null)
             {
-                return string.Empty;
+                return names;
             }
 
-            var names = new List<string>();
             for (int index = 0; index < status.Failures.Length; index++)
             {
                 SourceFailure failure = status.Failures[index];
@@ -517,7 +515,7 @@ namespace Desktop.UI.Presentation
                 }
             }
 
-            return string.Join("、", names.ToArray());
+            return names;
         }
 
         private async Task RefreshTasksAsync()

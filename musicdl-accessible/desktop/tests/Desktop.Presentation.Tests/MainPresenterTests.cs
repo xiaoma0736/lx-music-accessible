@@ -902,6 +902,141 @@ public sealed class MainPresenterTests
         Assert.Equal(new[] { "first", "second" }, view.AppendedSongIds.ToArray());
     }
 
+    [Fact]
+    public async Task StartSearch_sends_configured_limit_per_source()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view) { SearchLimitPerSource = 13 };
+
+        await presenter.StartSearchAsync();
+
+        Assert.Equal(1, client.StartSearchJobCalls);
+        Assert.Equal(13, client.StartSearchJobRequest.LimitPerSource);
+    }
+
+    [Fact]
+    public async Task StartSearch_without_effective_sources_validates_without_job_request()
+    {
+        FakeEngineClient client = new FakeEngineClient();
+        FakeMainView view = new FakeMainView { Keyword = "hello" };
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        bool shouldPoll = await presenter.StartSearchAsync();
+
+        Assert.False(shouldPoll);
+        Assert.Equal("请选择音源", view.ErrorText);
+        Assert.Equal(0, client.StartSearchJobCalls);
+        Assert.False(view.IsBusy);
+        Assert.False(presenter.IsSearchRunning);
+    }
+
+    [Fact]
+    public async Task PollSearch_preserves_selected_song_ids_during_append_calls()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+        view.SelectedSongIds = new List<string> { "selected-1", "selected-2" };
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "running",
+            CompletedSourceCount = 0,
+            TotalSourceCount = 1,
+            ResultCount = 1,
+            Results = new Dictionary<string, Song[]>
+            {
+                ["source"] = new[] { new Song { SongId = "new-1" } }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "running",
+            CompletedSourceCount = 1,
+            TotalSourceCount = 1,
+            ResultCount = 2,
+            Results = new Dictionary<string, Song[]>
+            {
+                ["source"] = new[] { new Song { SongId = "new-2" } }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        Assert.Equal(2, view.AppendSearchResultsCalls.Count);
+        Assert.Equal(
+            new[] { "new-1" },
+            view.AppendSearchResultsCalls[0].Select(song => song.SongId).ToArray());
+        Assert.Equal(
+            new[] { "new-2" },
+            view.AppendSearchResultsCalls[1].Select(song => song.SongId).ToArray());
+        Assert.Equal(
+            new[] { "new-1", "new-2" },
+            view.AppendedSongIds.ToArray());
+        Assert.Equal(2, view.SelectedSongIdsDuringAppendCalls.Count);
+        Assert.Equal(
+            new[] { "selected-1", "selected-2" },
+            view.SelectedSongIdsDuringAppendCalls[0].ToArray());
+        Assert.Equal(
+            new[] { "selected-1", "selected-2" },
+            view.SelectedSongIdsDuringAppendCalls[1].ToArray());
+        Assert.Equal(
+            new[] { "selected-1", "selected-2" },
+            view.SelectedSongIds.ToArray());
+    }
+
+    [Fact]
+    public async Task Completed_poll_failure_count_matches_displayed_failure_names()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "completed",
+            CompletedSourceCount = 1,
+            TotalSourceCount = 2,
+            ResultCount = 0,
+            Failures = new[]
+            {
+                new SourceFailure { Source = "SourceA" },
+                null,
+                new SourceFailure { Source = "   " }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        Assert.Equal("搜索完成：1/2 个音源完成，找到 0 条结果。；1 个音源失败：SourceA。", view.StatusText);
+        Assert.False(view.IsBusy);
+    }
+
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)
     {
         return new FakeEngineClient { SearchResponse = new SearchResponse { Results = results } };
