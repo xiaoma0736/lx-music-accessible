@@ -284,6 +284,8 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal(1, client.SourcesCalls);
                 Assert.True(form.QueueTimerForTests.Enabled);
                 Assert.Equal(1000, form.QueueTimerForTests.Interval);
+                Assert.False(form.SearchTimerForTests.Enabled);
+                Assert.Equal(1000, form.SearchTimerForTests.Interval);
             }
             finally
             {
@@ -327,6 +329,193 @@ namespace Desktop.Presentation.Tests
 
                 Assert.False(timerEnabledDuringClosing);
                 Assert.False(form.QueueTimerForTests.Enabled);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Search_timer_starts_after_search_requested_accepts_job()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                form.Keyword = "song";
+
+                TriggerSearchRequested(form);
+
+                Assert.Single(client.StartSearchJobRequests);
+                Assert.True(form.SearchTimerForTests.Enabled);
+                Assert.Equal(1000, form.SearchTimerForTests.Interval);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Search_timer_does_not_start_when_search_job_is_rejected()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+
+                TriggerSearchRequested(form);
+
+                Assert.Equal(0, client.StartSearchJobCalls);
+                Assert.False(form.SearchTimerForTests.Enabled);
+                Assert.Equal("请输入关键词", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Search_timer_polls_incrementally_and_stops_after_completion()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+                SearchJobStatus = new SearchJobStatus
+                {
+                    SearchJobId = "job-1",
+                    State = "running",
+                    TotalSourceCount = 1,
+                    CompletedSourceCount = 0,
+                    ResultCount = 1,
+                    Results = new Dictionary<string, Song[]>
+                    {
+                        ["qq"] = new[] { new Song { SongId = "first" } }
+                    }
+                },
+                GetSearchJobGate = new TaskCompletionSource<SearchJobStatus>()
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                form.Keyword = "song";
+                TriggerSearchRequested(form);
+                Assert.True(form.SearchTimerForTests.Enabled);
+
+                Task blockedPoll = form.PollSearchTimerForTestsAsync();
+                await form.PollSearchTimerForTestsAsync();
+                Assert.Equal(1, client.GetSearchJobCalls);
+
+                client.GetSearchJobGate.SetResult(client.SearchJobStatus);
+                await blockedPoll;
+                ListView results = Find<ListView>(form, "SearchResults");
+                Assert.Single(results.Items);
+                Assert.True(form.SearchTimerForTests.Enabled);
+
+                client.GetSearchJobGate = null;
+                client.SearchJobStatus = new SearchJobStatus
+                {
+                    SearchJobId = "job-1",
+                    State = "completed",
+                    TotalSourceCount = 1,
+                    CompletedSourceCount = 1,
+                    ResultCount = 2,
+                    Results = new Dictionary<string, Song[]>
+                    {
+                        ["qq"] = new[]
+                        {
+                            new Song { SongId = "first" },
+                            new Song { SongId = "second" }
+                        }
+                    }
+                };
+                await form.PollSearchTimerForTestsAsync();
+
+                Assert.Equal(2, client.GetSearchJobCalls);
+                Assert.Equal(2, results.Items.Count);
+                Assert.False(form.SearchTimerForTests.Enabled);
+                Assert.Contains("找到 2 条结果", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Search_timer_stops_during_form_close()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+            };
+            MainForm form = CreateForm(client);
+            form.Show();
+            try
+            {
+                form.Keyword = "song";
+                TriggerSearchRequested(form);
+                Assert.True(form.SearchTimerForTests.Enabled);
+
+                bool timerEnabledDuringClosing = true;
+                form.FormClosing += (sender, arguments) =>
+                    timerEnabledDuringClosing = form.SearchTimerForTests.Enabled;
+                form.Close();
+
+                Assert.False(timerEnabledDuringClosing);
+                Assert.False(form.SearchTimerForTests.Enabled);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void AppendSearchResults_adds_unique_songs_and_preserves_focus_selection_and_count()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                ListView results = Find<ListView>(form, "SearchResults");
+                IntPtr _ = results.Handle;
+                results.Focus();
+                var selected = new Song { SongId = "selected", Title = "Selected" };
+                form.AppendSearchResults(new[] { selected });
+                results.Items[0].Selected = true;
+                form.SyncSearchSelectionForTests();
+
+                form.AppendSearchResults(new[]
+                {
+                    new Song { SongId = "selected", Title = "Duplicate" },
+                    new Song { SongId = "added", Title = "Added" },
+                    null,
+                    new Song { SongId = "", Title = "No id" }
+                });
+
+                Assert.Equal(2, results.Items.Count);
+                Assert.Equal(new[] { "selected" }, form.GetSelectedSongIds());
+                Assert.Equal("Selected", results.SelectedItems[0].Text);
+                Assert.Same(results, form.ActiveControl);
             }
             finally
             {
@@ -569,6 +758,18 @@ namespace Desktop.Presentation.Tests
                 .SelectMany(item => item.DropDownItems.OfType<ToolStripMenuItem>())
                 .Single(item => item.Name == name)
                 .PerformClick();
+        }
+
+        private static void TriggerSearchRequested(MainForm form)
+        {
+            FieldInfo field = typeof(MainForm).GetField(
+                "SearchRequested",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            EventHandler handler = (EventHandler)field.GetValue(form);
+            if (handler != null)
+            {
+                handler(form, EventArgs.Empty);
+            }
         }
 
         private static MainForm CreateForm(FakeEngineClient client = null)

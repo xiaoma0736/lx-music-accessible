@@ -35,6 +35,56 @@ Per-source limit: 5
 
 No download, cancel, retry, NVDA, Narrator, or screen-reader PASS was performed or claimed.
 
+## 2026-11-06 search-job streaming verification
+
+Evidence revision: `feature/search-job-streaming`
+
+### Automated verification
+
+- Engine pytest: PASS - 82 tests passed in 6.64s with Python 3.13.12 (`.venv\Scripts\python.exe -m pytest` from `musicdl-accessible\engine`, exit code 0).
+- Desktop build: PASS - `dotnet build musicdl-accessible\desktop\WindowsCore.sln -c Debug` completed with 0 warnings and 0 errors, exit code 0.
+- Desktop tests: PASS - 12 + 23 + 100 = 135 tests passed with `dotnet test musicdl-accessible\desktop\WindowsCore.sln -c Debug --no-build`, exit code 0.
+- Focused Presentation suite before full verification: PASS - 100/100 tests passed.
+- `git diff --check`: exit code 0.
+
+### Streaming GUI smoke
+
+The executable was closed before rebuilding, then launched from the Debug build. PIDs were:
+
+- App: `MusicDLAccessible.exe` PID 22356.
+- Owned engine process tree: venv Python PID 23728 and its base Python PID 24988 running `-m uvicorn engine.app:create_app --factory --host 127.0.0.1 --port 8765`.
+- Authenticated `GET /health`: PASS; response `status=ok`, `musicdl_version=2.14.0`.
+
+Search keyword: `周杰伦`; enabled sources: 5; per-source limit: 10; no downloads were triggered.
+
+The keyword was entered into the real app through `WM_SETTEXT`, and search was activated with `BM_CLICK` on the app's real Search button. Managed UIA patterns for the WinForms edit/button were unavailable, so the smoke used native Win32 control messages plus UIA observation for status and focus. This remained a real GUI activation and did not invoke a search API directly.
+
+Observed UI status while the job was still running:
+
+| Elapsed | Status | ListView rows | Keyboard focus |
+|---:|---|---:|---|
+| 0.07s | `正在搜索：0/5 个音源完成，已找到 0 条结果。` | 0 | URL control, runtime `42:46926938` |
+| 14.03s | `正在搜索：1/5 个音源完成，已找到 10 条结果。` | native list not sampled here | URL control, runtime `42:46926938` |
+| 14.95s | `正在搜索：2/5 个音源完成，已找到 10 条结果。` | native list not sampled here | URL control, runtime `42:46926938` |
+| 16.22s | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | native list not sampled here | URL control, runtime `42:46926938` |
+| 19.01s | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 by `LVM_GETITEMCOUNT` while one source ran | URL control, runtime `42:46926938` |
+| 121.01s | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 by `LVM_GETITEMCOUNT` | URL control, runtime `42:46926938` |
+
+Incremental display: PASS. The result count increased before completed state, and `LVM_GETITEMCOUNT` reported 30 while the fifth source was still running. Focus: PASS - UIA reported the same focused URL control at every sample, including completion; polling did not move focus. Selection: PASS - no rows were selected, and selection remained empty through completion; automated WinForms tests additionally cover preservation of a selected SongId while appending. The managed UIA tree exposed only the ListView header, not row elements, so row counts were verified with the native ListView item-count message.
+
+Additional per-source evidence came from the authenticated streaming API after the GUI search, using the same keyword and source/limit configuration. Known job ID `5293566015a44f4587d2540eebd134a5` completed in about 74 seconds:
+
+- Migu: 10 results, completed, no failure.
+- NetEase: 10 results, completed, no failure.
+- QQ: 10 results, completed, no failure.
+- Kuwo: 10 results, completed, no failure.
+- Qianqian: 0 results, completed, no failure.
+- Total: 40 results. Source failures: 0.
+
+Cleanup: PASS - `MusicDLAccessible.exe` PID 22356 was closed gracefully. After cleanup, no MusicDLAccessible or musicdl engine/Uvicorn/Python process remained.
+
+No NVDA, Narrator, keyboard-only, High Contrast, or DPI accessibility PASS was personally observed in this run.
+
 ## Manual accessibility verification
 
 - NVDA portable startup: PENDING
