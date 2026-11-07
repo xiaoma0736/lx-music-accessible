@@ -14,9 +14,9 @@ namespace Desktop.UI.Settings
             BaseUrl = "http://127.0.0.1:8765";
             Token = string.Empty;
             DownloadDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Music",
-                "MusicDLAccessible");
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "MusicDLAccessible",
+                "Downloads");
             LimitPerSource = 5;
             SelectedSourceIds = new List<string>();
             WindowWidth = 1100;
@@ -157,9 +157,14 @@ namespace Desktop.UI.Settings
             if (string.IsNullOrWhiteSpace(result.DownloadDirectory))
             {
                 result.DownloadDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    "Music",
-                    "MusicDLAccessible");
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "MusicDLAccessible",
+                    "Downloads");
+            }
+
+            if (string.Equals(result.DownloadDirectory, GetLegacyDefaultDownloadDirectory(), StringComparison.OrdinalIgnoreCase))
+            {
+                result.DownloadDirectory = GetDefaultDownloadDirectory();
             }
 
             if (result.SelectedSourceIds == null)
@@ -179,6 +184,35 @@ namespace Desktop.UI.Settings
 
             return result;
         }
+
+    private static string GetDefaultDownloadDirectory()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MusicDLAccessible",
+            "Downloads");
+    }
+
+    private static string GetLegacyDefaultDownloadDirectory()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "Music",
+            "MusicDLAccessible");
+    }
+
+    private static bool IsSameDownloadDirectory(string first, string second)
+    {
+        if (string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            Path.GetFullPath(first).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(second).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
+    }
 
         private static bool IsJsonOrIoException(Exception exception)
         {

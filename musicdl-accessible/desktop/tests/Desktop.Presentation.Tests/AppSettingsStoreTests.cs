@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using Desktop.UI.Settings;
 using Xunit;
@@ -14,7 +14,7 @@ public sealed class AppSettingsStoreTests
         Assert.False(string.IsNullOrWhiteSpace(settings.Token));
         Assert.Equal(5, settings.LimitPerSource);
         Assert.EndsWith(
-            Path.Combine("Music", "MusicDLAccessible"),
+            Path.Combine("MusicDLAccessible", "Downloads"),
             settings.DownloadDirectory,
             StringComparison.OrdinalIgnoreCase);
     }

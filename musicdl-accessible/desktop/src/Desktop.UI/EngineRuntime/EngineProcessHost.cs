@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -14,6 +14,8 @@ namespace Desktop.UI.EngineRuntime
         private readonly IProcessRunner _runner;
         private readonly IHealthProber _healthProber;
         private IEngineProcessHandle _ownedProcess;
+
+        public bool DownloadDirectoryWasChanged { get; private set; }
 
         public EngineProcessHost(AppSettings settings)
             : this(settings, new ProcessRunner(), new HttpHealthProber())
@@ -73,6 +75,7 @@ namespace Desktop.UI.EngineRuntime
 
             string engineRoot = GetEngineRoot();
             string venvPython = Path.Combine(engineRoot, ".venv", "Scripts", "python.exe");
+            string downloadDirectory = ProbeDownloadDirectory(engineRoot, venvPython, report);
 
             ProcessStartInfo start = new ProcessStartInfo
             {
@@ -85,7 +88,7 @@ namespace Desktop.UI.EngineRuntime
                 CreateNoWindow = true
             };
             start.EnvironmentVariables["ENGINE_TOKEN"] = _settings.Token;
-            start.EnvironmentVariables["ENGINE_DOWNLOAD_DIR"] = _settings.DownloadDirectory;
+            start.EnvironmentVariables["ENGINE_DOWNLOAD_DIR"] = downloadDirectory;
 
             _ownedProcess = _runner.Start(start, report);
 
@@ -100,6 +103,39 @@ namespace Desktop.UI.EngineRuntime
             }
         }
 
+        private string ProbeDownloadDirectory(
+            string engineRoot,
+            string venvPython,
+            Action<string> report)
+        {
+            string configuredDirectory = _settings.DownloadDirectory;
+            ProcessStartInfo probe = new ProcessStartInfo
+            {
+                FileName = venvPython,
+                Arguments = "-c \"import os, pathlib; path = pathlib.Path(os.environ['MUSICDL_DOWNLOAD_PROBE']); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'ok'); path.unlink()\"",
+                WorkingDirectory = engineRoot,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            probe.EnvironmentVariables["MUSICDL_DOWNLOAD_PROBE"] = configuredDirectory;
+
+            try
+            {
+                _runner.Run(probe, report);
+                return configuredDirectory;
+            }
+            catch (InvalidOperationException)
+            {
+                string fallbackDirectory = Path.Combine(engineRoot, "downloads");
+                Directory.CreateDirectory(fallbackDirectory);
+                _settings.DownloadDirectory = fallbackDirectory;
+                DownloadDirectoryWasChanged = true;
+                report("下载目录不可写，已切换到：" + fallbackDirectory);
+                return fallbackDirectory;
+            }
+        }
         public void StopOwnedProcess()
         {
             IEngineProcessHandle process = _ownedProcess;

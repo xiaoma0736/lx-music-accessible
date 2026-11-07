@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System;
 using Desktop.Models;
 using Newtonsoft.Json;
@@ -149,4 +149,11 @@ public sealed class EngineModelTests
         Assert.NotNull(status.Failures);
         Assert.Empty(status.Failures);
     }
+}
+
+
+public static class DownloadDirectoryTestPaths
+{
+    public const string LegacyDefaultRelativeToUserProfile = "Music\\MusicDLAccessible";
+    public const string LocalDefaultRelativeToLocalAppData = "MusicDLAccessible\\Downloads";
 }
