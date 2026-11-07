@@ -19,6 +19,18 @@ public sealed class FakeEngineClient : IEngineClient
     public TaskCompletionSource<SearchResponse> SearchGate { get; set; }
     public IList<SearchRequest> SearchRequests { get; } = new List<SearchRequest>();
 
+    public SearchJobCreated SearchJobCreated { get; set; }
+    public Exception StartSearchJobException { get; set; }
+    public TaskCompletionSource<SearchJobCreated> StartSearchJobGate { get; set; }
+    public SearchRequest StartSearchJobRequest { get; private set; }
+    public IList<SearchRequest> StartSearchJobRequests { get; } = new List<SearchRequest>();
+
+    public SearchJobStatus SearchJobStatus { get; set; } = new SearchJobStatus();
+    public Exception GetSearchJobException { get; set; }
+    public TaskCompletionSource<SearchJobStatus> GetSearchJobGate { get; set; }
+    public string GetSearchJobId { get; private set; }
+    public IList<string> GetSearchJobIds { get; } = new List<string>();
+
     public IList<string> CreatedSongIds { get; } = new List<string>();
     public Exception CreateDownloadException { get; set; }
     public TaskCompletionSource<DownloadTask> CreateDownloadGate { get; set; }
@@ -35,6 +47,9 @@ public sealed class FakeEngineClient : IEngineClient
 
     public UpstreamCheck UpstreamCheck { get; set; }
     public Exception UpstreamCheckException { get; set; }
+
+    public int StartSearchJobCalls { get; private set; }
+    public int GetSearchJobCalls { get; private set; }
 
     public int HealthCalls { get; private set; }
     public int SourcesCalls { get; private set; }
@@ -67,6 +82,32 @@ public sealed class FakeEngineClient : IEngineClient
         }
 
         return Result(SearchResponse, SearchException);
+    }
+
+    public Task<SearchJobCreated> StartSearchJobAsync(SearchRequest request, CancellationToken cancellationToken)
+    {
+        StartSearchJobCalls++;
+        StartSearchJobRequest = request;
+        StartSearchJobRequests.Add(request);
+        if (StartSearchJobGate != null)
+        {
+            return StartSearchJobGate.Task;
+        }
+
+        return Result(SearchJobCreated, StartSearchJobException);
+    }
+
+    public Task<SearchJobStatus> GetSearchJobAsync(string searchJobId, CancellationToken cancellationToken)
+    {
+        GetSearchJobCalls++;
+        GetSearchJobId = searchJobId;
+        GetSearchJobIds.Add(searchJobId);
+        if (GetSearchJobGate != null)
+        {
+            return GetSearchJobGate.Task;
+        }
+
+        return Result(SearchJobStatus, GetSearchJobException);
     }
 
     public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)

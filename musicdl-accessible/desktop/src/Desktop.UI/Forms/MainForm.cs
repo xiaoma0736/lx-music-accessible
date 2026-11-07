@@ -34,6 +34,7 @@ namespace Desktop.UI.Forms
         private readonly Button _refresh;
         private readonly Label _status;
         private readonly Timer _queueTimer;
+        private readonly Timer _searchTimer;
         private readonly MenuStrip _mainMenu;
         private readonly ToolStripMenuItem _searchViewMenu;
         private readonly ToolStripMenuItem _queueViewMenu;
@@ -53,10 +54,13 @@ namespace Desktop.UI.Forms
         private Control _focusedBeforeBusy;
         private bool _isBusy;
         private int _pollSequence;
+        private int _searchPollSequence;
+        private int _activeSearchPollSequence;
         private int _activePollSequence;
         private int _statusNotificationAttempts;
         private int _pollStatusNotificationAttempts;
         private string _lastAnnouncedStatus;
+        private bool _suppressBusyFocusRestore;
 
         public event EventHandler FocusKeywordRequested;
         public event EventHandler SearchRequested;
@@ -164,6 +168,13 @@ namespace Desktop.UI.Forms
             };
             _queueTimer.Tick += QueueTimerTick;
 
+            _searchTimer = new Timer
+            {
+                Interval = 1000,
+                Enabled = false
+            };
+            _searchTimer.Tick += SearchTimerTick;
+
             EngineClientFactoryForTests = (baseUrl, token) => new EngineClient(baseUrl, token);
             _presenter = new MainPresenter(engineClient, this);
             _presenter.SearchLimitPerSource = settings.LimitPerSource;
@@ -202,6 +213,16 @@ namespace Desktop.UI.Forms
         internal Timer QueueTimerForTests
         {
             get { return _queueTimer; }
+        }
+
+        internal Timer SearchTimerForTests
+        {
+            get { return _searchTimer; }
+        }
+
+        internal Task PollSearchTimerForTestsAsync()
+        {
+            return PollSearchTimerAsync();
         }
 
         internal int StatusNotificationAttemptsForTests
@@ -243,6 +264,20 @@ namespace Desktop.UI.Forms
         public bool IsBusy
         {
             set { SetBusy(value); }
+        }
+
+        public void CompleteOperationWithoutFocus()
+        {
+            bool previousSuppression = _suppressBusyFocusRestore;
+            _suppressBusyFocusRestore = true;
+            try
+            {
+                SetBusy(false);
+            }
+            finally
+            {
+                _suppressBusyFocusRestore = previousSuppression;
+            }
         }
 
         public bool QueueVisible
@@ -325,6 +360,50 @@ namespace Desktop.UI.Forms
             _selectedSongIds = new List<string>();
         }
 
+
+        public void AppendSearchResults(IReadOnlyList<Song> songs)
+        {
+            var existingSongIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int index = 0; index < _searchResults.Items.Count; index++)
+            {
+                Song existingSong = _searchResults.Items[index].Tag as Song;
+                if (existingSong != null && !string.IsNullOrEmpty(existingSong.SongId))
+                {
+                    existingSongIds.Add(existingSong.SongId);
+                }
+            }
+
+            _searchResults.BeginUpdate();
+            try
+            {
+                if (songs != null)
+                {
+                    for (int index = 0; index < songs.Count; index++)
+                    {
+                        Song song = songs[index];
+                        if (song == null || string.IsNullOrEmpty(song.SongId) || existingSongIds.Contains(song.SongId))
+                        {
+                            continue;
+                        }
+
+                        existingSongIds.Add(song.SongId);
+
+                        ListViewItem item = new ListViewItem(song.Title ?? string.Empty);
+                        item.SubItems.Add(JoinArtists(song.Artists));
+                        item.SubItems.Add(song.Album ?? string.Empty);
+                        item.SubItems.Add(song.Source ?? string.Empty);
+                        item.SubItems.Add(song.Ext ?? string.Empty);
+                        item.SubItems.Add(FormatDuration(song.DurationSeconds));
+                        item.Tag = song;
+                        _searchResults.Items.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                _searchResults.EndUpdate();
+            }
+        }
 
         internal void SyncSearchSelectionForTests()
         {
@@ -434,12 +513,15 @@ namespace Desktop.UI.Forms
         protected override void OnFormClosing(FormClosingEventArgs arguments)
         {
             _queueTimer.Stop();
+            _searchTimer.Stop();
             base.OnFormClosing(arguments);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs arguments)
         {
             _queueTimer.Dispose();
+            _searchTimer.Stop();
+            _searchTimer.Dispose();
             SearchRequested -= PresenterSearch;
             AddSelectedRequested -= PresenterAdd;
             RefreshQueueRequested -= PresenterRefresh;
@@ -767,7 +849,12 @@ namespace Desktop.UI.Forms
 
         private async void PresenterSearch(object sender, EventArgs arguments)
         {
-            await RunPresenterOperation(() => _presenter.SearchAsync()).ConfigureAwait(true);
+            bool started = await RunPresenterOperationForResult(() => _presenter.StartSearchAsync())
+                .ConfigureAwait(true);
+            if (started && !IsDisposed && !Disposing)
+            {
+                _searchTimer.Start();
+            }
         }
 
         private async void ConnectClicked(object sender, EventArgs arguments)
@@ -798,6 +885,53 @@ namespace Desktop.UI.Forms
         private async void QueueTimerTick(object sender, EventArgs arguments)
         {
             await PollQueueAsync().ConfigureAwait(true);
+        }
+
+        private async void SearchTimerTick(object sender, EventArgs arguments)
+        {
+            await PollSearchTimerAsync().ConfigureAwait(true);
+        }
+
+        private async Task PollSearchTimerAsync()
+        {
+            if (_presenter == null || IsDisposed || Disposing)
+            {
+                StopSearchTimer();
+                return;
+            }
+
+            int sequence = Interlocked.Increment(ref _searchPollSequence);
+            if (Interlocked.CompareExchange(ref _activeSearchPollSequence, sequence, 0) != 0)
+            {
+                // Search ticks must not overlap while the previous async poll is outstanding.
+                return;
+            }
+
+            try
+            {
+                await _presenter.PollSearchAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref _activeSearchPollSequence, 0, sequence);
+            }
+
+            if (IsDisposed || Disposing || _presenter == null || !_presenter.IsSearchRunning)
+            {
+                StopSearchTimer();
+            }
+            else
+            {
+                _searchTimer.Start();
+            }
+        }
+
+        private void StopSearchTimer()
+        {
+            if (_searchTimer != null && !IsDisposed && !Disposing)
+            {
+                _searchTimer.Stop();
+            }
         }
 
         private async Task PollQueueAsync()
@@ -952,6 +1086,24 @@ namespace Desktop.UI.Forms
             }
         }
 
+        private async Task<bool> RunPresenterOperationForResult(Func<Task<bool>> operation)
+        {
+            if (operation == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                return await operation().ConfigureAwait(true);
+            }
+            catch (Exception exception)
+            {
+                ErrorText = "Unexpected error: " + exception.GetType().Name;
+                return false;
+            }
+        }
+
         private void UpdateActionMenuState()
         {
             bool searchActionsEnabled = !_isBusy && _search.Visible;
@@ -970,7 +1122,9 @@ namespace Desktop.UI.Forms
             string message = text ?? string.Empty;
             _status.Text = message;
             _status.ForeColor = color;
-            bool isPollStatusUpdate = _activePollSequence != 0;
+            bool isQueuePollStatusUpdate = _activePollSequence != 0;
+            bool isSearchPollStatusUpdate = _activeSearchPollSequence != 0;
+            bool isPollStatusUpdate = isQueuePollStatusUpdate || isSearchPollStatusUpdate;
             bool shouldAnnounce = message.Length > 0
                 && (!isPollStatusUpdate
                     || !string.Equals(message, _lastAnnouncedStatus, StringComparison.Ordinal));
@@ -1020,7 +1174,7 @@ namespace Desktop.UI.Forms
 
             Control focused = _focusedBeforeBusy;
             _focusedBeforeBusy = null;
-            if (focused != null && focused.Visible && focused.Enabled && focused.CanFocus)
+            if (!_suppressBusyFocusRestore && focused != null && focused.Visible && focused.Enabled && focused.CanFocus)
             {
                 focused.Focus();
             }

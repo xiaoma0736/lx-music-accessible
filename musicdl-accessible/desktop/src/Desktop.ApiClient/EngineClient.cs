@@ -92,6 +92,18 @@ namespace Desktop.ApiClient
             return PostAsync<SearchResponse>("search", request, cancellationToken);
         }
 
+        public Task<SearchJobCreated> StartSearchJobAsync(SearchRequest request, CancellationToken cancellation)
+        {
+            return PostAsync<SearchJobCreated>("search-jobs", request, cancellation);
+        }
+
+        public Task<SearchJobStatus> GetSearchJobAsync(string searchJobId, CancellationToken cancellation)
+        {
+            return GetAsync<SearchJobStatus>(
+                "search-jobs/" + Uri.EscapeDataString(searchJobId),
+                cancellation);
+        }
+
         private async Task<T> PostAsync<T>(string relativePath, object request, CancellationToken cancellationToken)
         {
             string requestJson = JsonConvert.SerializeObject(request);

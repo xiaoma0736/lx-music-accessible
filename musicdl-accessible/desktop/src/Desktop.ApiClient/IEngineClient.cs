@@ -13,6 +13,10 @@ namespace Desktop.ApiClient
 
         Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken);
 
+        Task<SearchJobCreated> StartSearchJobAsync(SearchRequest request, CancellationToken cancellation);
+
+        Task<SearchJobStatus> GetSearchJobAsync(string searchJobId, CancellationToken cancellation);
+
         Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken);
 
         Task<IReadOnlyList<DownloadTask>> ListTasksAsync(CancellationToken cancellationToken);

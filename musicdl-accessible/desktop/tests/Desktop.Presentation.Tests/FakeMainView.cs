@@ -24,10 +24,14 @@ public sealed class FakeMainView : IMainView
     }
 
     public int IsBusyChangeCount { get; private set; }
+    public int CompleteOperationWithoutFocusCalls { get; private set; }
     public bool QueueVisible { get; set; }
 
     public IReadOnlyList<SourceInfo> Sources { get; private set; } = new SourceInfo[0];
     public IReadOnlyList<Song> SearchResults { get; private set; } = new Song[0];
+    public IList<IReadOnlyList<Song>> AppendSearchResultsCalls { get; } = new List<IReadOnlyList<Song>>();
+    public IList<string> AppendedSongIds { get; } = new List<string>();
+    public IList<IReadOnlyList<string>> SelectedSongIdsDuringAppendCalls { get; } = new List<IReadOnlyList<string>>();
     public IReadOnlyList<DownloadTask> Tasks { get; private set; } = new DownloadTask[0];
 
     public IList<string> SelectedSourceIds { get; set; } = new List<string>();
@@ -40,6 +44,12 @@ public sealed class FakeMainView : IMainView
         IsBusyChangeCount++;
     }
 
+    public void CompleteOperationWithoutFocus()
+    {
+        SetIsBusy(false);
+        CompleteOperationWithoutFocusCalls++;
+    }
+
     public void SetSources(IReadOnlyList<SourceInfo> sources)
     {
         Sources = Copy<SourceInfo>(sources);
@@ -49,6 +59,24 @@ public sealed class FakeMainView : IMainView
     {
         SearchResults = Copy<Song>(songs);
         SelectedSongIds = new List<string>();
+    }
+
+    public void AppendSearchResults(IReadOnlyList<Song> songs)
+    {
+        SelectedSongIdsDuringAppendCalls.Add(new List<string>(SelectedSongIds));
+        if (songs != null)
+        {
+            for (int index = 0; index < songs.Count; index++)
+            {
+                Song song = songs[index];
+                if (song != null)
+                {
+                    AppendedSongIds.Add(song.SongId);
+                }
+            }
+        }
+
+        AppendSearchResultsCalls.Add(songs == null ? new List<Song>() : new List<Song>(songs));
     }
 
     public void SetTasks(IReadOnlyList<DownloadTask> tasks)

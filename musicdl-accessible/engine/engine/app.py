@@ -14,10 +14,13 @@ from .models import (
     DownloadTask,
     EngineInfo,
     EngineSettings,
+    SearchJobCreated,
+    SearchJobStatus,
     SearchRequest,
     SourceInfo,
 )
 from .runtime import configure_musicdl_runtime
+from .search_jobs import SearchJobManager
 from .tasks import TaskManager
 from . import upstream as upstream_module
 from .upstream import latest_release, parse_semantic_version, read_lock
@@ -34,6 +37,7 @@ def create_app(
     adapter: Optional[MusicDLAdapterLike] = None,
     token: str | None = None,
     download_dir: Optional[Path] = None,
+    search_job_manager: SearchJobManager | None = None,
 ) -> FastAPI:
     download_dir = download_dir or os.getenv("ENGINE_DOWNLOAD_DIR") or Path("downloads")
     root_download_dir = Path(download_dir)
@@ -47,6 +51,8 @@ def create_app(
     else:
         selected_adapter = adapter
     task_manager = TaskManager(selected_adapter, download_dir=root_download_dir)
+    if search_job_manager is None:
+        search_job_manager = SearchJobManager(selected_adapter)
     settings = EngineSettings(
         enabled_sources=[source.id for source in selected_adapter.sources()],
         download_dir=str(root_download_dir),
@@ -165,6 +171,29 @@ def create_app(
             "message": "Requested source is not enabled.",
         } for source_id in unknown_sources)
         return response.model_dump()
+
+    @app.post("/search-jobs", response_model=SearchJobCreated, status_code=202)
+    def create_search_job(
+        request: SearchRequest,
+        _: None = Depends(authorized),
+    ) -> SearchJobCreated:
+        requested_sources, unknown_sources = resolve_search_sources(request.sources)
+        return search_job_manager.start(
+            request.keyword,
+            request.limit_per_source,
+            requested_sources,
+            unknown_sources,
+        )
+
+    @app.get("/search-jobs/{search_job_id}", response_model=SearchJobStatus)
+    def search_job(search_job_id: str, _: None = Depends(authorized)) -> SearchJobStatus:
+        try:
+            return search_job_manager.get(search_job_id)
+        except KeyError as error:
+            raise EngineError(
+                EngineErrorCode.not_found,
+                "Search job not found.",
+            ) from error
 
     @app.post("/downloads", response_model=DownloadTask)
     def create_download(
