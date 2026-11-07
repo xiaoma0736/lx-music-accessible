@@ -7,6 +7,7 @@ namespace Desktop.UI.Presentation
     public interface IMainView
     {
         event EventHandler SearchRequested;
+        event EventHandler CancelSearchRequested;
         event EventHandler AddSelectedRequested;
         event EventHandler RefreshQueueRequested;
         event EventHandler CancelRequested;
@@ -23,11 +24,25 @@ namespace Desktop.UI.Presentation
 
         void SetSources(IReadOnlyList<SourceInfo> sources);
         void SetSearchResults(IReadOnlyList<Song> songs);
+        void SetSourceProgress(IReadOnlyList<SourceProgressItem> progress);
         void AppendSearchResults(IReadOnlyList<Song> songs);
         void SetTasks(IReadOnlyList<DownloadTask> tasks);
 
         IReadOnlyList<string> GetSelectedSourceIds();
         IReadOnlyList<string> GetSelectedSongIds();
         string GetSelectedTaskId();
+    }
+
+    public sealed class SourceProgressItem
+    {
+        public string SourceId { get; set; } = "";
+
+        public string DisplayName { get; set; } = "";
+
+        public string Status { get; set; } = "";
+
+        public int ResultCount { get; set; }
+
+        public string Description { get; set; } = "";
     }
 }

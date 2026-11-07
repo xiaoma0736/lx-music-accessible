@@ -15,7 +15,6 @@ public sealed class MainPresenterTests
     {
         var client = new FakeEngineClient
         {
-            HealthResult = new EngineInfo { EngineVersion = "1.0" },
             SourcesResult = new[]
             {
                 new SourceInfo { Id = "enabled1", Enabled = true },
@@ -1129,6 +1128,366 @@ public sealed class MainPresenterTests
         Assert.Equal("engine_unavailable: stopped", view.ErrorText);
         Assert.Equal(1, view.CompleteOperationWithoutFocusCalls);
     }
+
+    [Fact]
+    public async Task StartSearch_displays_queued_source_progress_with_localized_names()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            HealthResult = new EngineInfo { EngineVersion = "1.0" },
+            SourcesResult = new[]
+            {
+                new SourceInfo { Id = "stable", DisplayName = "咪咕音乐", Enabled = true },
+                new SourceInfo { Id = "other", DisplayName = "网易云音乐", Enabled = true }
+            },
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "stable", "other" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.InitializeAsync();
+
+        await presenter.StartSearchAsync();
+
+        Assert.Equal(2, view.SourceProgress.Count);
+        Assert.Equal("stable", view.SourceProgress[0].SourceId);
+        Assert.Equal("咪咕音乐", view.SourceProgress[0].DisplayName);
+        Assert.Equal("排队中", view.SourceProgress[0].Status);
+        Assert.Equal(0, view.SourceProgress[0].ResultCount);
+        Assert.Equal(string.Empty, view.SourceProgress[0].Description);
+        Assert.Equal("other", view.SourceProgress[1].SourceId);
+        Assert.Equal("网易云音乐", view.SourceProgress[1].DisplayName);
+        Assert.Equal("排队中", view.SourceProgress[1].Status);
+    }
+
+    [Fact]
+    public async Task PollSearch_displays_localized_per_source_progress()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "running",
+            CancelRequested = true,
+            Sources = new[]
+            {
+                new SearchJobSourceStatus
+                {
+                    Source = "searching-source",
+                    Status = "searching",
+                    CancelRequested = true,
+                    DisplayName = "咪咕音乐"
+                },
+                new SearchJobSourceStatus
+                {
+                    Source = "completed-source",
+                    Status = "completed",
+                    ResultCount = 2,
+                    DisplayName = "网易云音乐"
+                },
+                new SearchJobSourceStatus
+                {
+                    Source = "failed-source",
+                    Status = "failed",
+                    ErrorMessage = "source unavailable"
+                },
+                new SearchJobSourceStatus { Source = "cancelled-source", Status = "cancelled" },
+                new SearchJobSourceStatus { Source = "queued-source", Status = "queued" }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        Assert.Equal(5, view.SourceProgress.Count);
+        AssertProgress(view.SourceProgress[0], "searching-source", "咪咕音乐", "取消中", 0, "等待当前音源搜索请求结束。");
+        AssertProgress(view.SourceProgress[1], "completed-source", "网易云音乐", "已完成", 2, string.Empty);
+        AssertProgress(view.SourceProgress[2], "failed-source", "failed-source", "失败", 0, "source unavailable");
+        AssertProgress(view.SourceProgress[3], "cancelled-source", "cancelled-source", "已取消", 0, string.Empty);
+        AssertProgress(view.SourceProgress[4], "queued-source", "queued-source", "排队中", 0, string.Empty);
+        Assert.True(presenter.IsSearchRunning);
+    }
+
+    [Fact]
+    public async Task CancelSearch_requires_explicit_action_and_prevents_duplicate_requests()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            CancelSearchJobResult = new SearchJobStatus
+            {
+                State = "running",
+                CancelRequested = true,
+                Sources = new[]
+                {
+                    new SearchJobSourceStatus
+                    {
+                        Source = "source",
+                        Status = "searching",
+                        CancelRequested = true,
+                        DisplayName = "咪咕音乐"
+                    }
+                }
+            }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        bool requested = await presenter.CancelSearchAsync();
+        await presenter.CancelSearchAsync();
+
+        Assert.True(requested);
+        Assert.Equal(1, client.CancelSearchJobCalls);
+        Assert.Equal("job-1", client.CancelSearchJobId);
+        Assert.Equal(0, client.GetSearchJobCalls);
+        Assert.Equal("已请求取消搜索。", view.StatusText);
+        Assert.True(presenter.IsSearchRunning);
+        Assert.False(presenter.CanCancelSearch);
+        AssertProgress(view.SourceProgress[0], "source", "咪咕音乐", "取消中", 0, "等待当前音源搜索请求结束。");
+    }
+
+    [Fact]
+    public async Task Stale_poll_after_terminal_cancel_cannot_overwrite_final_state()
+    {
+        var pollGate = new TaskCompletionSource<SearchJobStatus>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            GetSearchJobGate = pollGate,
+            CancelSearchJobResult = new SearchJobStatus
+            {
+                State = "cancelled",
+                CancelRequested = true,
+                CompletedSourceCount = 1,
+                TotalSourceCount = 2,
+                ResultCount = 3,
+                Sources = new[]
+                {
+                    new SearchJobSourceStatus
+                    {
+                        Source = "source",
+                        Status = "cancelled",
+                        CancelRequested = true,
+                        DisplayName = "咪咕音乐"
+                    }
+                }
+            }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        Task stalePoll = presenter.PollSearchAsync();
+        bool cancelled = await presenter.CancelSearchAsync();
+
+        pollGate.SetResult(
+            new SearchJobStatus
+            {
+                State = "running",
+                CompletedSourceCount = 0,
+                TotalSourceCount = 2,
+                ResultCount = 1,
+                Results = new Dictionary<string, Song[]>
+                {
+                    ["source"] = new[] { new Song { SongId = "stale-song" } }
+                },
+                Sources = new[]
+                {
+                    new SearchJobSourceStatus
+                    {
+                        Source = "source",
+                        Status = "searching",
+                        DisplayName = "咪咕音乐"
+                    }
+                }
+            });
+        await stalePoll;
+
+        Assert.True(cancelled);
+        Assert.False(presenter.IsSearchRunning);
+        Assert.Equal("搜索已取消：1/2 个音源完成，已找到 3 条结果。", view.StatusText);
+        Assert.Empty(view.AppendedSongIds);
+        AssertProgress(view.SourceProgress[0], "source", "咪咕音乐", "已取消", 0, string.Empty);
+    }
+
+    [Fact]
+    public async Task Late_cancel_failure_after_terminal_cancel_does_not_replace_final_state()
+    {
+        var pollGate = new TaskCompletionSource<SearchJobStatus>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelGate = new TaskCompletionSource<SearchJobStatus>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            GetSearchJobGate = pollGate,
+            CancelSearchJobGate = cancelGate
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        Task terminalPoll = presenter.PollSearchAsync();
+        Task<bool> lateCancelRequest = presenter.CancelSearchAsync();
+
+        pollGate.SetResult(
+            new SearchJobStatus
+            {
+                State = "cancelled",
+                CancelRequested = true,
+                CompletedSourceCount = 1,
+                TotalSourceCount = 2,
+                ResultCount = 3,
+                Sources = new[]
+                {
+                    new SearchJobSourceStatus
+                    {
+                        Source = "source",
+                        Status = "cancelled",
+                        CancelRequested = true,
+                        DisplayName = "咪咕音乐"
+                    }
+                }
+            });
+        await terminalPoll;
+
+        cancelGate.SetException(new HttpRequestException());
+        bool requested = await lateCancelRequest;
+
+        Assert.False(requested);
+        Assert.False(presenter.IsSearchRunning);
+        Assert.Equal("搜索已取消：1/2 个音源完成，已找到 3 条结果。", view.StatusText);
+        Assert.Equal(string.Empty, view.ErrorText);
+        Assert.DoesNotContain("连接失败", view.ErrorText);
+        Assert.Empty(view.AppendedSongIds);
+        AssertProgress(view.SourceProgress[0], "source", "咪咕音乐", "已取消", 0, string.Empty);
+    }
+
+
+    [Fact]
+    public async Task CancelSearch_failure_keeps_job_active_for_explicit_retry()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            CancelSearchJobException = new EngineApiException("cancel rejected", "cancel_failed", 503)
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        bool requested = await presenter.CancelSearchAsync();
+
+        Assert.False(requested);
+        Assert.True(presenter.IsSearchRunning);
+        Assert.True(presenter.CanCancelSearch);
+        Assert.Equal("cancel_failed: cancel rejected", view.ErrorText);
+    }
+
+    [Fact]
+    public async Task Cancelled_poll_uses_design_wording_and_stops_search()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+        client.SearchJobStatus = new SearchJobStatus
+        {
+            State = "cancelled",
+            CancelRequested = true,
+            CompletedSourceCount = 1,
+            TotalSourceCount = 3,
+            ResultCount = 4,
+            Sources = new[]
+            {
+                new SearchJobSourceStatus { Source = "source", Status = "cancelled", CancelRequested = true }
+            }
+        };
+
+        await presenter.PollSearchAsync();
+
+        Assert.Equal("搜索已取消：1/3 个音源完成，已找到 4 条结果。", view.StatusText);
+        Assert.False(presenter.IsSearchRunning);
+        Assert.False(view.IsBusy);
+        Assert.Equal(1, view.CompleteOperationWithoutFocusCalls);
+        AssertProgress(view.SourceProgress[0], "source", "source", "已取消", 0, string.Empty);
+    }
+
+    [Fact]
+    public async Task Polling_does_not_request_search_cancellation_automatically()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            SearchJobStatus = new SearchJobStatus { State = "running" }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        await presenter.PollSearchAsync();
+        await presenter.PollSearchAsync();
+
+        Assert.Equal(0, client.CancelSearchJobCalls);
+        Assert.True(presenter.IsSearchRunning);
+        Assert.True(presenter.CanCancelSearch);
+    }
+
+    private static void AssertProgress(
+        SourceProgressItem item,
+        string sourceId,
+        string displayName,
+        string status,
+        int resultCount,
+        string description)
+    {
+        Assert.Equal(sourceId, item.SourceId);
+        Assert.Equal(displayName, item.DisplayName);
+        Assert.Equal(status, item.Status);
+        Assert.Equal(resultCount, item.ResultCount);
+        Assert.Equal(description, item.Description);
+    }
+
 
     private static FakeEngineClient CreateSearchClient(Dictionary<string, Song[]> results)
     {

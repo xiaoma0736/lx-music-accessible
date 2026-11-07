@@ -121,6 +121,12 @@ namespace Desktop.Models
         [JsonProperty("result_count")]
         public int ResultCount { get; set; }
 
+        [JsonProperty("cancel_requested")]
+        public bool CancelRequested { get; set; }
+
+        [JsonProperty("display_name")]
+        public string DisplayName { get; set; } = "";
+
         /// <summary>
         /// Gets or sets backend failure detail; JSON null and omitted values remain null.
         /// The engine sends null while queued, searching, and completed.
@@ -139,6 +145,9 @@ namespace Desktop.Models
 
         [JsonProperty("state")]
         public string State { get; set; } = "";
+
+        [JsonProperty("cancel_requested")]
+        public bool CancelRequested { get; set; }
 
         [JsonProperty("sources")]
         public SearchJobSourceStatus[] Sources { get; set; } = new SearchJobSourceStatus[0];

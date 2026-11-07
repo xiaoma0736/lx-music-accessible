@@ -20,6 +20,9 @@ namespace Desktop.UI.Presentation
         private int _searchPollInProgress;
         private int _searchRunning;
         private string _searchJobId;
+        private int _searchJobGeneration;
+        private int _searchCancelRequested;
+        private int _searchCancelRequestInProgress;
         private readonly HashSet<string> _searchResultIds = new HashSet<string>();
 
         public int SearchLimitPerSource { get; set; } = 5;
@@ -143,6 +146,9 @@ namespace Desktop.UI.Presentation
 
                 _view.SetSearchResults(new Song[0]);
                 _searchResultIds.Clear();
+                Volatile.Write(ref _searchCancelRequested, 0);
+                Volatile.Write(ref _searchCancelRequestInProgress, 0);
+                _view.SetSourceProgress(BuildQueuedSourceProgress(sourceIds));
                 int totalSources = sourceIds.Count;
                 _view.StatusText = "正在搜索：0/" + totalSources.ToString(CultureInfo.InvariantCulture)
                     + " 个音源完成，已找到 0 条结果。";
@@ -162,15 +168,95 @@ namespace Desktop.UI.Presentation
                 }
 
                 _searchJobId = created.SearchJobId;
+                Interlocked.Increment(ref _searchJobGeneration);
                 Volatile.Write(ref _searchRunning, 1);
                 return true;
             }
             catch (Exception exception)
             {
                 ResetSearchJob();
+                _view.SetSourceProgress(new SourceProgressItem[0]);
                 EndOperation();
                 ShowError(exception);
                 return false;
+            }
+        }
+
+
+        public bool CanCancelSearch
+        {
+            get
+            {
+                return IsSearchRunning
+                       && !string.IsNullOrEmpty(_searchJobId)
+                       && Volatile.Read(ref _searchCancelRequested) == 0
+                       && Volatile.Read(ref _searchCancelRequestInProgress) == 0;
+            }
+        }
+
+        public async Task<bool> CancelSearchAsync()
+        {
+            string searchJobId = _searchJobId;
+            int searchJobGeneration = Volatile.Read(ref _searchJobGeneration);
+            if (!IsSearchRunning || string.IsNullOrEmpty(searchJobId))
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _searchCancelRequestInProgress, 1, 0) != 0)
+            {
+                return false;
+            }
+
+            if (Volatile.Read(ref _searchCancelRequested) != 0)
+            {
+                Volatile.Write(ref _searchCancelRequestInProgress, 0);
+                return false;
+            }
+
+            _view.StatusText = "已请求取消搜索。";
+            try
+            {
+                SearchJobStatus status = await _engineClient
+                    .CancelSearchJobAsync(searchJobId, CancellationToken.None)
+                    .ConfigureAwait(true);
+                if (status == null)
+                {
+                    throw new InvalidOperationException("The engine returned no cancellation status.");
+                }
+
+                if (!CanApplySearchStatus(searchJobGeneration))
+                {
+                    return false;
+                }
+
+                Volatile.Write(ref _searchCancelRequested, 1);
+                _view.SetSourceProgress(BuildSourceProgress(status));
+                if (string.Equals(status.State, "completed", StringComparison.Ordinal)
+                    || string.Equals(status.State, "cancelled", StringComparison.Ordinal))
+                {
+                    CompleteSearch(status);
+                }
+                else
+                {
+                    _view.StatusText = "已请求取消搜索。";
+                }
+
+                return true;
+            }
+            catch (Exception exception)
+            {
+                if (!CanApplySearchStatus(searchJobGeneration))
+                {
+                    return false;
+                }
+
+                ShowError(exception);
+                return false;
+            }
+            finally
+            {
+                Volatile.Write(ref _searchCancelRequestInProgress, 0);
             }
         }
 
@@ -186,21 +272,36 @@ namespace Desktop.UI.Presentation
                 return;
             }
 
+            string searchJobId = _searchJobId;
+            int searchJobGeneration = Volatile.Read(ref _searchJobGeneration);
             try
             {
+                if (string.IsNullOrEmpty(searchJobId)
+                    || !CanApplySearchStatus(searchJobGeneration))
+                {
+                    return;
+                }
+
                 SearchJobStatus status = await _engineClient
-                    .GetSearchJobAsync(_searchJobId, CancellationToken.None)
+                    .GetSearchJobAsync(searchJobId, CancellationToken.None)
                     .ConfigureAwait(true);
                 if (status == null)
                 {
                     throw new InvalidOperationException("The engine returned no search status.");
                 }
 
+                if (!CanApplySearchStatus(searchJobGeneration))
+                {
+                    return;
+                }
+
                 List<Song> unseenSongs = SelectUnseenJobResults(status);
                 _view.AppendSearchResults(unseenSongs);
                 _searchResultIds.UnionWith(SelectSongIds(unseenSongs));
+                _view.SetSourceProgress(BuildSourceProgress(status));
 
-                if (string.Equals(status.State, "completed", StringComparison.Ordinal))
+                if (string.Equals(status.State, "completed", StringComparison.Ordinal)
+                    || string.Equals(status.State, "cancelled", StringComparison.Ordinal))
                 {
                     CompleteSearch(status);
                 }
@@ -211,6 +312,11 @@ namespace Desktop.UI.Presentation
             }
             catch (Exception exception)
             {
+                if (!CanApplySearchStatus(searchJobGeneration))
+                {
+                    return;
+                }
+
                 ResetSearchJob();
                 EndSearch();
                 ShowError(exception);
@@ -399,10 +505,17 @@ namespace Desktop.UI.Presentation
 
         private void CompleteSearch(SearchJobStatus status)
         {
+            Interlocked.Increment(ref _searchJobGeneration);
+            bool cancelled = status != null
+                && string.Equals(status.State, "cancelled", StringComparison.Ordinal);
             _searchJobId = null;
             _searchResultIds.Clear();
             Volatile.Write(ref _searchRunning, 0);
-            _view.StatusText = BuildJobStatus(status, "搜索完成", "找到");
+            Volatile.Write(ref _searchCancelRequested, 0);
+            Volatile.Write(ref _searchCancelRequestInProgress, 0);
+            _view.StatusText = cancelled
+                ? BuildCancelledJobStatus(status)
+                : BuildJobStatus(status, "搜索完成", "找到");
             _view.CompleteOperationWithoutFocus();
             Volatile.Write(ref _operationInProgress, 0);
         }
@@ -416,8 +529,17 @@ namespace Desktop.UI.Presentation
 
         private void ResetSearchJob()
         {
+            Interlocked.Increment(ref _searchJobGeneration);
             _searchJobId = null;
             _searchResultIds.Clear();
+            Volatile.Write(ref _searchCancelRequested, 0);
+            Volatile.Write(ref _searchCancelRequestInProgress, 0);
+        }
+
+        private bool CanApplySearchStatus(int searchJobGeneration)
+        {
+            return Volatile.Read(ref _searchRunning) != 0
+                   && searchJobGeneration == Volatile.Read(ref _searchJobGeneration);
         }
 
         private void SetRunningJobStatus(SearchJobStatus status)
@@ -425,7 +547,168 @@ namespace Desktop.UI.Presentation
             int resultCount = status == null ? 0 : status.ResultCount;
             int completedCount = status == null ? 0 : status.CompletedSourceCount;
             int totalCount = status == null ? 0 : status.TotalSourceCount;
-            _view.StatusText = "正在搜索："
+            bool cancellationRequested = status != null
+                && (status.CancelRequested || Volatile.Read(ref _searchCancelRequested) != 0);
+            string prefix = cancellationRequested ? "取消中" : "正在搜索";
+            _view.StatusText = prefix + "："
+                + completedCount.ToString(CultureInfo.InvariantCulture)
+                + "/" + totalCount.ToString(CultureInfo.InvariantCulture)
+                + " 个音源完成，已找到 "
+                + resultCount.ToString(CultureInfo.InvariantCulture)
+                + " 条结果。";
+        }
+
+        private IReadOnlyList<SourceProgressItem> BuildQueuedSourceProgress(
+            IReadOnlyList<string> sourceIds)
+        {
+            var progress = new List<SourceProgressItem>();
+            if (sourceIds == null)
+            {
+                return progress;
+            }
+
+            for (int index = 0; index < sourceIds.Count; index++)
+            {
+                string sourceId = sourceIds[index];
+                if (string.IsNullOrEmpty(sourceId))
+                {
+                    continue;
+                }
+
+                SourceInfo source = FindEnabledSource(sourceId);
+                progress.Add(
+                    new SourceProgressItem
+                    {
+                        SourceId = sourceId,
+                        DisplayName = GetSourceDisplayName(null, sourceId, source),
+                        Status = "排队中",
+                        ResultCount = 0,
+                        Description = string.Empty
+                    });
+            }
+
+            return progress;
+        }
+
+        private IReadOnlyList<SourceProgressItem> BuildSourceProgress(SearchJobStatus status)
+        {
+            var progress = new List<SourceProgressItem>();
+            if (status == null || status.Sources == null)
+            {
+                return progress;
+            }
+
+            bool jobCancellationRequested = status.CancelRequested
+                || Volatile.Read(ref _searchCancelRequested) != 0;
+            for (int index = 0; index < status.Sources.Length; index++)
+            {
+                SearchJobSourceStatus source = status.Sources[index];
+                if (source == null)
+                {
+                    continue;
+                }
+
+                bool cancellationRequested = jobCancellationRequested || source.CancelRequested;
+                progress.Add(
+                    new SourceProgressItem
+                    {
+                        SourceId = source.Source ?? string.Empty,
+                        DisplayName = GetSourceDisplayName(source.DisplayName, source.Source, FindEnabledSource(source.Source)),
+                        Status = GetSourceProgressStatus(source.Status, cancellationRequested),
+                        ResultCount = source.ResultCount,
+                        Description = GetSourceProgressDescription(source, cancellationRequested)
+                    });
+            }
+
+            return progress;
+        }
+
+        private SourceInfo FindEnabledSource(string sourceId)
+        {
+            if (string.IsNullOrEmpty(sourceId))
+            {
+                return null;
+            }
+
+            for (int index = 0; index < _enabledSources.Count; index++)
+            {
+                if (string.Equals(_enabledSources[index].Id, sourceId, StringComparison.Ordinal))
+                {
+                    return _enabledSources[index];
+                }
+            }
+
+            return null;
+        }
+
+        private static string GetSourceDisplayName(
+            string engineDisplayName,
+            string sourceId,
+            SourceInfo source)
+        {
+            if (!string.IsNullOrWhiteSpace(engineDisplayName))
+            {
+                return engineDisplayName;
+            }
+
+            if (source != null && !string.IsNullOrWhiteSpace(source.DisplayName))
+            {
+                return source.DisplayName;
+            }
+
+            return string.IsNullOrEmpty(sourceId) ? string.Empty : sourceId;
+        }
+
+        private static string GetSourceProgressStatus(string status, bool cancellationRequested)
+        {
+            if (cancellationRequested
+                && string.Equals(status, "searching", StringComparison.Ordinal))
+            {
+                return "取消中";
+            }
+
+            if (string.Equals(status, "queued", StringComparison.Ordinal))
+            {
+                return "排队中";
+            }
+
+            if (string.Equals(status, "completed", StringComparison.Ordinal))
+            {
+                return "已完成";
+            }
+
+            if (string.Equals(status, "failed", StringComparison.Ordinal))
+            {
+                return "失败";
+            }
+
+            if (string.Equals(status, "cancelled", StringComparison.Ordinal))
+            {
+                return "已取消";
+            }
+
+            return string.IsNullOrEmpty(status) ? string.Empty : status;
+        }
+
+        private static string GetSourceProgressDescription(
+            SearchJobSourceStatus source,
+            bool cancellationRequested)
+        {
+            if (cancellationRequested
+                && string.Equals(source.Status, "searching", StringComparison.Ordinal))
+            {
+                return "等待当前音源搜索请求结束。";
+            }
+
+            return source.ErrorMessage ?? string.Empty;
+        }
+
+        private static string BuildCancelledJobStatus(SearchJobStatus status)
+        {
+            int completedCount = status == null ? 0 : status.CompletedSourceCount;
+            int totalCount = status == null ? 0 : status.TotalSourceCount;
+            int resultCount = status == null ? 0 : status.ResultCount;
+            return "搜索已取消："
                 + completedCount.ToString(CultureInfo.InvariantCulture)
                 + "/" + totalCount.ToString(CultureInfo.InvariantCulture)
                 + " 个音源完成，已找到 "

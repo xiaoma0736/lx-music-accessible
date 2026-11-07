@@ -25,6 +25,7 @@ namespace Desktop.Presentation.Tests
 
                 AssertShortcut(menu, "FocusKeyword", "聚焦关键词", Keys.Control | Keys.L);
                 AssertShortcut(menu, "Search", "搜索", Keys.Control | Keys.Enter);
+                AssertShortcut(menu, "CancelSearch", "取消搜索", Keys.Control | Keys.Shift | Keys.C);
                 AssertShortcut(menu, "Add", "添加到下载队列", Keys.Control | Keys.D);
                 AssertShortcut(menu, "Refresh", "刷新队列", Keys.F5);
                 AssertShortcut(menu, "Cancel", "取消任务", Keys.Control | Keys.Delete);
@@ -197,7 +198,7 @@ namespace Desktop.Presentation.Tests
             MainForm form = CreateForm();
             try
             {
-                string[] names = { "BaseUrl", "Token", "Connect", "Keyword", "Sources", "Search", "SearchResults", "Add", "Queue", "Cancel", "Retry", "Refresh", "Status" };
+                string[] names = { "BaseUrl", "Token", "Connect", "Keyword", "Sources", "Search", "CancelSearch", "SourceProgress", "SearchResults", "Add", "Queue", "Cancel", "Retry", "Refresh", "Status" };
                 for (int index = 0; index < names.Length; index++)
                 {
                     Control control = form.Controls.Find(names[index], true).Single();

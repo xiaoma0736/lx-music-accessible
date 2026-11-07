@@ -78,8 +78,32 @@ public sealed class EngineModelTests
         string json = JsonConvert.SerializeObject(new SearchJobSourceStatus());
 
         Assert.Equal(
-            "{\"source\":\"\",\"status\":\"\",\"result_count\":0,\"error_message\":null}",
+            "{\"source\":\"\",\"status\":\"\",\"result_count\":0,\"cancel_requested\":false,\"display_name\":\"\",\"error_message\":null}",
             json);
+    }
+
+    [Fact]
+    public void Search_job_source_status_serializes_and_deserializes_cancellation_and_display_name()
+    {
+        var status = new SearchJobSourceStatus
+        {
+            Source = "MiguMusicClient",
+            Status = "searching",
+            ResultCount = 2,
+            CancelRequested = true,
+            DisplayName = "咪咕音乐",
+            ErrorMessage = null
+        };
+
+        string json = JsonConvert.SerializeObject(status);
+        SearchJobSourceStatus deserialized = JsonConvert.DeserializeObject<SearchJobSourceStatus>(
+            "{\"source\":\"MiguMusicClient\",\"status\":\"searching\",\"result_count\":2,\"cancel_requested\":true,\"display_name\":\"咪咕音乐\",\"error_message\":null}");
+
+        Assert.Equal(
+            "{\"source\":\"MiguMusicClient\",\"status\":\"searching\",\"result_count\":2,\"cancel_requested\":true,\"display_name\":\"咪咕音乐\",\"error_message\":null}",
+            json);
+        Assert.True(deserialized.CancelRequested);
+        Assert.Equal("咪咕音乐", deserialized.DisplayName);
     }
 
     [Theory]
@@ -102,19 +126,20 @@ public sealed class EngineModelTests
         string json = JsonConvert.SerializeObject(new SearchJobStatus());
 
         Assert.Equal(
-            "{\"search_job_id\":\"\",\"keyword\":\"\",\"state\":\"\",\"sources\":[],\"results\":{},\"failures\":[],\"completed_source_count\":0,\"total_source_count\":0,\"result_count\":0}",
+            "{\"search_job_id\":\"\",\"keyword\":\"\",\"state\":\"\",\"cancel_requested\":false,\"sources\":[],\"results\":{},\"failures\":[],\"completed_source_count\":0,\"total_source_count\":0,\"result_count\":0}",
             json);
     }
 
     [Fact]
     public void Search_job_status_deserializes_grouped_results_failures_and_counts()
     {
-        const string json = "{\"search_job_id\":\"job 1\",\"keyword\":\"hello\",\"state\":\"completed\",\"sources\":[{\"source\":\"MiguMusicClient\",\"status\":\"completed\",\"result_count\":2,\"error_message\":null}],\"results\":{\"MiguMusicClient\":[{\"song_id\":\"song-1\",\"source\":\"MiguMusicClient\",\"title\":\"Song One\"}]},\"failures\":[{\"source\":\"QQMusicClient\",\"code\":\"source_search_failed\",\"message\":\"blocked\"}],\"completed_source_count\":1,\"total_source_count\":2,\"result_count\":1}";
+        const string json = "{\"search_job_id\":\"job 1\",\"keyword\":\"hello\",\"state\":\"completed\",\"cancel_requested\":true,\"sources\":[{\"source\":\"MiguMusicClient\",\"status\":\"completed\",\"result_count\":2,\"cancel_requested\":true,\"display_name\":\"咪咕音乐\",\"error_message\":null}],\"results\":{\"MiguMusicClient\":[{\"song_id\":\"song-1\",\"source\":\"MiguMusicClient\",\"title\":\"Song One\"}]},\"failures\":[{\"source\":\"QQMusicClient\",\"code\":\"source_search_failed\",\"message\":\"blocked\"}],\"completed_source_count\":1,\"total_source_count\":2,\"result_count\":1}";
         SearchJobStatus status = JsonConvert.DeserializeObject<SearchJobStatus>(json);
 
         Assert.Equal("job 1", status.SearchJobId);
         Assert.Equal("hello", status.Keyword);
         Assert.Equal("completed", status.State);
+        Assert.True(status.CancelRequested);
         Assert.Equal(StringComparer.Ordinal, status.Results.Comparer);
         KeyValuePair<string, Song[]> groupedResults = Assert.Single(status.Results);
         Assert.Equal("MiguMusicClient", groupedResults.Key);
@@ -126,6 +151,8 @@ public sealed class EngineModelTests
         Assert.Equal("MiguMusicClient", source.Source);
         Assert.Equal("completed", source.Status);
         Assert.Equal(2, source.ResultCount);
+        Assert.True(source.CancelRequested);
+        Assert.Equal("咪咕音乐", source.DisplayName);
         Assert.Null(source.ErrorMessage);
         SourceFailure failure = Assert.Single(status.Failures);
         Assert.Equal("QQMusicClient", failure.Source);

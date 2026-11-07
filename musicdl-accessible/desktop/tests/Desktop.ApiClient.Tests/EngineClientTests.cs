@@ -553,6 +553,51 @@ namespace Desktop.ApiClient.Tests
             Assert.Equal(1, status.ResultCount);
         }
 
+
+        [Fact]
+        public async Task CancelSearchJobAsyncPostsAuthenticatedEscapedUriAndAcceptsExpectedStatus()
+        {
+            var handler = CreateHandler(HttpStatusCode.Accepted, new
+            {
+                search_job_id = "job/1?x= y",
+                keyword = "hello",
+                state = "running",
+                cancel_requested = true,
+                sources = new[]
+                {
+                    new
+                    {
+                        source = "MiguMusicClient",
+                        status = "searching",
+                        result_count = 1,
+                        cancel_requested = true,
+                        display_name = "咪咕音乐",
+                        error_message = (string)null
+                    }
+                },
+                results = new Dictionary<string, object[]>(),
+                failures = new object[0],
+                completed_source_count = 0,
+                total_source_count = 1,
+                result_count = 1
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            SearchJobStatus status = await client.CancelSearchJobAsync(
+                "job/1?x= y",
+                CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
+            Assert.Equal(
+                "/search-jobs/job%2F1%3Fx%3D%20y/cancel",
+                handler.LastRequest.RequestUri.AbsolutePath);
+            Assert.Equal(string.Empty, handler.LastRequest.RequestUri.Query);
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.True(status.CancelRequested);
+            SearchJobSourceStatus source = Assert.Single(status.Sources);
+            Assert.True(source.CancelRequested);
+            Assert.Equal("咪咕音乐", source.DisplayName);
+        }
         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
         {
             return new FakeHttpHandler

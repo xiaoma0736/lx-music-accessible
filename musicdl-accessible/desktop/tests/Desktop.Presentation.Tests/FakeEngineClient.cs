@@ -31,6 +31,12 @@ public sealed class FakeEngineClient : IEngineClient
     public string GetSearchJobId { get; private set; }
     public IList<string> GetSearchJobIds { get; } = new List<string>();
 
+    public SearchJobStatus CancelSearchJobResult { get; set; }
+    public Exception CancelSearchJobException { get; set; }
+    public TaskCompletionSource<SearchJobStatus> CancelSearchJobGate { get; set; }
+    public string CancelSearchJobId { get; private set; }
+    public IList<string> CancelledSearchJobIds { get; } = new List<string>();
+
     public IList<string> CreatedSongIds { get; } = new List<string>();
     public Exception CreateDownloadException { get; set; }
     public TaskCompletionSource<DownloadTask> CreateDownloadGate { get; set; }
@@ -50,6 +56,8 @@ public sealed class FakeEngineClient : IEngineClient
 
     public int StartSearchJobCalls { get; private set; }
     public int GetSearchJobCalls { get; private set; }
+    public int CancelSearchJobCalls { get; private set; }
+
 
     public int HealthCalls { get; private set; }
     public int SourcesCalls { get; private set; }
@@ -109,6 +117,19 @@ public sealed class FakeEngineClient : IEngineClient
 
         return Result(SearchJobStatus, GetSearchJobException);
     }
+
+        public Task<SearchJobStatus> CancelSearchJobAsync(string searchJobId, CancellationToken cancellationToken)
+        {
+            CancelSearchJobCalls++;
+            CancelSearchJobId = searchJobId;
+            CancelledSearchJobIds.Add(searchJobId);
+            if (CancelSearchJobGate != null)
+            {
+                return CancelSearchJobGate.Task;
+            }
+
+            return Result(CancelSearchJobResult, CancelSearchJobException);
+        }
 
     public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
     {

@@ -32,6 +32,8 @@ namespace Desktop.Presentation.Tests
                 TextBox keyword = Find<TextBox>(form, "Keyword");
                 CheckedListBox sources = Find<CheckedListBox>(form, "Sources");
                 Button search = Find<Button>(form, "Search");
+                Button cancelSearch = Find<Button>(form, "CancelSearch");
+                ListView sourceProgress = Find<ListView>(form, "SourceProgress");
                 ListView results = Find<ListView>(form, "SearchResults");
                 Button add = Find<Button>(form, "Add");
                 ListView queue = Find<ListView>(form, "Queue");
@@ -46,6 +48,8 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal("关键词", keyword.AccessibleName);
                 Assert.Equal("音源", sources.AccessibleName);
                 Assert.Equal("搜索", search.AccessibleName);
+                Assert.Equal("取消搜索", cancelSearch.AccessibleName);
+                Assert.Equal("音源进度", sourceProgress.AccessibleName);
                 Assert.Equal("搜索结果", results.AccessibleName);
                 Assert.Equal("添加到下载队列", add.AccessibleName);
                 Assert.Equal("下载队列", queue.AccessibleName);
@@ -60,27 +64,37 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal(3, keyword.TabIndex);
                 Assert.Equal(4, sources.TabIndex);
                 Assert.Equal(5, search.TabIndex);
-                Assert.Equal(6, results.TabIndex);
-                Assert.Equal(7, add.TabIndex);
-                Assert.Equal(8, queue.TabIndex);
-                Assert.Equal(9, cancel.TabIndex);
-                Assert.Equal(10, retry.TabIndex);
-                Assert.Equal(11, refresh.TabIndex);
-                Assert.Equal(12, status.TabIndex);
+                Assert.Equal(6, cancelSearch.TabIndex);
+                Assert.Equal(7, sourceProgress.TabIndex);
+                Assert.Equal(8, results.TabIndex);
+                Assert.Equal(9, add.TabIndex);
+                Assert.Equal(10, queue.TabIndex);
+                Assert.Equal(11, cancel.TabIndex);
+                Assert.Equal(12, retry.TabIndex);
+                Assert.Equal(13, refresh.TabIndex);
+                Assert.Equal(14, status.TabIndex);
 
                 Assert.True(token.TabStop);
                 Assert.True(token.UseSystemPasswordChar);
                 Assert.Equal("用于引擎身份验证，不会完整显示", token.AccessibleDescription);
+                Assert.True(sourceProgress.TabStop);
                 Assert.True(results.TabStop);
                 Assert.True(queue.TabStop);
                 Assert.False(status.TabStop);
 
+                Assert.Equal(
+                    new[] { "音源", "状态", "结果数", "说明" },
+                    ColumnNames(sourceProgress));
                 Assert.Equal(
                     new[] { "标题", "歌手", "专辑", "音源", "音质", "时长" },
                     ColumnNames(results));
                 Assert.Equal(
                     new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" },
                     ColumnNames(queue));
+                Assert.Equal(View.Details, sourceProgress.View);
+                Assert.True(sourceProgress.FullRowSelect);
+                Assert.True(sourceProgress.MultiSelect);
+                Assert.False(sourceProgress.HideSelection);
                 Assert.Equal(View.Details, results.View);
                 Assert.True(results.FullRowSelect);
                 Assert.True(results.MultiSelect);
@@ -180,7 +194,7 @@ namespace Desktop.Presentation.Tests
 
                 Assert.True(add.Visible);
                 Assert.True(add.TabStop);
-                Assert.Equal(7, add.TabIndex);
+                Assert.Equal(9, add.TabIndex);
             }
             finally
             {
@@ -422,6 +436,7 @@ namespace Desktop.Presentation.Tests
                 Task blockedPoll = form.PollSearchTimerForTestsAsync();
                 await form.PollSearchTimerForTestsAsync();
                 Assert.Equal(1, client.GetSearchJobCalls);
+
 
                 client.GetSearchJobGate.SetResult(client.SearchJobStatus);
                 await blockedPoll;
@@ -893,6 +908,169 @@ namespace Desktop.Presentation.Tests
                 }
             }
         }
+
+        [Fact]
+        public void SourceProgress_updates_do_not_steal_focus_or_clear_unrelated_selection()
+        {
+            MainForm form = CreateForm();
+            form.Show();
+            try
+            {
+                ListView sourceProgress = Find<ListView>(form, "SourceProgress");
+                ListView results = Find<ListView>(form, "SearchResults");
+                ListView queue = Find<ListView>(form, "Queue");
+                IntPtr _ = sourceProgress.Handle;
+                IntPtr __ = results.Handle;
+                IntPtr ___ = queue.Handle;
+
+                form.SetSearchResults(new[]
+                {
+                    new Song { SongId = "song-1", Title = "Selected" },
+                    new Song { SongId = "song-2", Title = "Other" }
+                });
+                form.SetTasks(new[]
+                {
+                    new DownloadTask { TaskId = "task-1" },
+                    new DownloadTask { TaskId = "task-2" }
+                });
+                results.Items[0].Selected = true;
+                form.SyncSearchSelectionForTests();
+                queue.Items[1].Selected = true;
+
+                int focusEvents = 0;
+                sourceProgress.Enter += (sender, arguments) => focusEvents++;
+                sourceProgress.GotFocus += (sender, arguments) => focusEvents++;
+                sourceProgress.LostFocus += (sender, arguments) => focusEvents++;
+                results.GotFocus += (sender, arguments) => focusEvents++;
+                results.LostFocus += (sender, arguments) => focusEvents++;
+                queue.GotFocus += (sender, arguments) => focusEvents++;
+                queue.LostFocus += (sender, arguments) => focusEvents++;
+
+                form.SetSourceProgress(new[]
+                {
+                    new SourceProgressItem
+                    {
+                        SourceId = "source",
+                        DisplayName = "咪咕音乐",
+                        Status = "搜索中",
+                        ResultCount = 2,
+                        Description = string.Empty
+                    }
+                });
+                sourceProgress.Focus();
+                sourceProgress.Items[0].Selected = true;
+                focusEvents = 0;
+
+                form.SetSourceProgress(new[]
+                {
+                    new SourceProgressItem
+                    {
+                        SourceId = "source",
+                        DisplayName = "咪咕音乐",
+                        Status = "取消中",
+                        ResultCount = 3,
+                        Description = "等待当前音源搜索请求结束。"
+                    }
+                });
+
+                Assert.Equal(0, focusEvents);
+                Assert.Same(sourceProgress, form.ActiveControl);
+                Assert.Equal(new[] { 0 }, sourceProgress.SelectedIndices.Cast<int>().ToArray());
+                Assert.Equal(new[] { 0 }, results.SelectedIndices.Cast<int>().ToArray());
+                Assert.Equal(new[] { "song-1" }, form.GetSelectedSongIds().ToArray());
+                Assert.Equal(new[] { 1 }, queue.SelectedIndices.Cast<int>().ToArray());
+                Assert.Equal("咪咕音乐", sourceProgress.Items[0].Text);
+                Assert.Equal("取消中", sourceProgress.Items[0].SubItems[1].Text);
+                Assert.Equal("3", sourceProgress.Items[0].SubItems[2].Text);
+                Assert.Equal("等待当前音源搜索请求结束。", sourceProgress.Items[0].SubItems[3].Text);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void CancelSearch_controls_have_shortcut_enabled_state_and_explicit_request()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "qq", Enabled = true } },
+                SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+                CancelSearchJobResult = new SearchJobStatus
+                {
+                    State = "cancelled",
+                    CancelRequested = true,
+                    CompletedSourceCount = 0,
+                    TotalSourceCount = 1,
+                    ResultCount = 0,
+                    Sources = new[]
+                    {
+                        new SearchJobSourceStatus
+                        {
+                            Source = "qq",
+                            Status = "cancelled",
+                            CancelRequested = true,
+                            DisplayName = "QQ音乐"
+                        }
+                    }
+                },
+                SearchJobStatus = new SearchJobStatus
+                {
+                    State = "cancelled",
+                    CancelRequested = true,
+                    CompletedSourceCount = 0,
+                    TotalSourceCount = 1,
+                    ResultCount = 0,
+                    Sources = new[]
+                    {
+                        new SearchJobSourceStatus { Source = "qq", Status = "cancelled", CancelRequested = true }
+                    }
+                }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                Button cancelSearch = Find<Button>(form, "CancelSearch");
+                ToolStripMenuItem cancelSearchMenu = form.MainMenuForTests.Items
+                    .OfType<ToolStripMenuItem>()
+                    .SelectMany(item => item.DropDownItems.OfType<ToolStripMenuItem>())
+                    .Single(item => item.Name == "CancelSearch");
+
+                Assert.False(cancelSearch.Enabled);
+                Assert.True(cancelSearch.Visible);
+                Assert.Equal("取消搜索", cancelSearch.Text);
+                Assert.Equal("取消搜索", cancelSearch.AccessibleName);
+                Assert.False(cancelSearchMenu.Enabled);
+                Assert.Equal("取消搜索", cancelSearchMenu.Text);
+                Assert.Equal(Keys.Control | Keys.Shift | Keys.C, cancelSearchMenu.ShortcutKeys);
+
+                form.Keyword = "song";
+                TriggerSearchRequested(form);
+                Assert.True(cancelSearch.Enabled);
+                Assert.True(cancelSearchMenu.Enabled);
+
+                cancelSearch.PerformClick();
+
+                Assert.Single(client.CancelledSearchJobIds, "job-1");
+                Assert.False(cancelSearch.Enabled);
+                Assert.False(cancelSearchMenu.Enabled);
+                Assert.Equal("取消搜索", cancelSearch.Text);
+                Assert.Equal("取消搜索", cancelSearch.AccessibleName);
+
+                Assert.False(form.SearchTimerForTests.Enabled);
+                Assert.False(cancelSearch.Enabled);
+                Assert.False(cancelSearchMenu.Enabled);
+                Assert.Equal("搜索已取消：0/1 个音源完成，已找到 0 条结果。", form.StatusTextForTests);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
 
         private static MainPresenter GetPresenter(MainForm form)
         {

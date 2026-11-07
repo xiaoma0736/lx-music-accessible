@@ -26,6 +26,8 @@ namespace Desktop.UI.Forms
         private readonly TextBox _keyword;
         private readonly CheckedListBox _sources;
         private readonly Button _search;
+        private readonly Button _cancelSearch;
+        private readonly ListView _sourceProgress;
         private readonly ListView _searchResults;
         private readonly Button _add;
         private readonly ListView _queue;
@@ -43,6 +45,7 @@ namespace Desktop.UI.Forms
         private readonly ToolStripMenuItem _addMenu;
         private readonly ToolStripMenuItem _refreshMenu;
         private readonly ToolStripMenuItem _cancelMenu;
+        private readonly ToolStripMenuItem _cancelSearchMenu;
         private readonly ToolStripMenuItem _retryMenu;
         private readonly ToolStripMenuItem _upstreamCheckMenu;
 
@@ -64,6 +67,7 @@ namespace Desktop.UI.Forms
 
         public event EventHandler FocusKeywordRequested;
         public event EventHandler SearchRequested;
+        public event EventHandler CancelSearchRequested;
         public event EventHandler AddSelectedRequested;
         public event EventHandler RefreshQueueRequested;
         public event EventHandler CancelRequested;
@@ -108,6 +112,7 @@ namespace Desktop.UI.Forms
                 out _queueViewMenu,
                 out _focusKeywordMenu,
                 out _searchMenu,
+                out _cancelSearchMenu,
                 out _addMenu,
                 out _refreshMenu,
                 out _cancelMenu,
@@ -127,14 +132,19 @@ namespace Desktop.UI.Forms
             _keyword = CreateTextBox("Keyword", "关键词", 3);
             _sources = CreateSourcesList();
             _search = CreateButton("Search", "搜索", 5, SearchClicked);
-            _searchResults = CreateListView("SearchResults", "搜索结果", 6, SearchColumns());
+            _cancelSearch = CreateButton("CancelSearch", "取消搜索", 6, CancelSearchClicked);
+            _sourceProgress = CreateListView("SourceProgress", "音源进度", 7, SourceProgressColumns());
+            _sourceProgress.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            _sourceProgress.AllowColumnReorder = false;
+            _searchResults = CreateListView("SearchResults", "搜索结果", 8, SearchColumns());
             _searchResults.ItemSelectionChanged += (sender, arguments) => UpdateSelectedSongIds();
-            _add = CreateButton("Add", "添加到下载队列", 7, AddClicked);
-            _queue = CreateListView("Queue", "下载队列", 8, QueueColumns());
-            _cancel = CreateButton("Cancel", "取消任务", 9, CancelClicked);
-            _retry = CreateButton("Retry", "重试任务", 10, RetryClicked);
-            _refresh = CreateButton("Refresh", "刷新队列", 11, RefreshClicked);
+            _add = CreateButton("Add", "添加到下载队列", 9, AddClicked);
+            _queue = CreateListView("Queue", "下载队列", 10, QueueColumns());
+            _cancel = CreateButton("Cancel", "取消任务", 11, CancelClicked);
+            _retry = CreateButton("Retry", "重试任务", 12, RetryClicked);
+            _refresh = CreateButton("Refresh", "刷新队列", 13, RefreshClicked);
             _status = CreateStatus();
+            _status.TabIndex = 14;
 
             Label baseUrlLabel = CreateLabel("引擎地址");
             Label tokenLabel = CreateLabel("访问令牌");
@@ -150,14 +160,16 @@ namespace Desktop.UI.Forms
             AddRow(_layout, _keyword, 6, 3);
             AddRow(_layout, sourcesLabel, 7, 3);
             AddRow(_layout, _sources, 8, 3, 140);
-            AddRow(_layout, _search, 9, 3);
-            AddRow(_layout, _searchResults, 10, 3, 220);
-            AddRow(_layout, _add, 11, 3);
-            AddRow(_layout, _queue, 12, 3, 220);
-            _layout.Controls.Add(_cancel, 0, 13);
-            _layout.Controls.Add(_retry, 1, 13);
-            _layout.Controls.Add(_refresh, 2, 13);
-            AddRow(_layout, _status, 14, 3);
+            _layout.Controls.Add(_search, 0, 9);
+            _layout.Controls.Add(_cancelSearch, 1, 9);
+            AddRow(_layout, _sourceProgress, 10, 3, 110);
+            AddRow(_layout, _searchResults, 11, 3, 220);
+            AddRow(_layout, _add, 12, 3);
+            AddRow(_layout, _queue, 13, 3, 220);
+            _layout.Controls.Add(_cancel, 0, 14);
+            _layout.Controls.Add(_retry, 1, 14);
+            _layout.Controls.Add(_refresh, 2, 14);
+            AddRow(_layout, _status, 15, 3);
 
             ShowSearchView();
 
@@ -179,6 +191,7 @@ namespace Desktop.UI.Forms
             _presenter = new MainPresenter(engineClient, this);
             _presenter.SearchLimitPerSource = settings.LimitPerSource;
             SearchRequested += PresenterSearch;
+            CancelSearchRequested += PresenterCancelSearch;
             AddSelectedRequested += PresenterAdd;
             RefreshQueueRequested += PresenterRefresh;
             CancelRequested += PresenterCancel;
@@ -322,6 +335,48 @@ namespace Desktop.UI.Forms
             finally
             {
                 _sources.EndUpdate();
+            }
+        }
+
+        public void SetSourceProgress(IReadOnlyList<SourceProgressItem> progress)
+        {
+            HashSet<string> selectedSourceIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ListViewItem item in _sourceProgress.SelectedItems)
+            {
+                if (item != null && !string.IsNullOrEmpty(item.Name))
+                {
+                    selectedSourceIds.Add(item.Name);
+                }
+            }
+
+            _sourceProgress.BeginUpdate();
+            try
+            {
+                _sourceProgress.Items.Clear();
+                if (progress != null)
+                {
+                    for (int index = 0; index < progress.Count; index++)
+                    {
+                        SourceProgressItem source = progress[index];
+                        if (source == null)
+                        {
+                            continue;
+                        }
+
+                        var item = new ListViewItem(source.DisplayName ?? string.Empty);
+                        item.SubItems.Add(source.Status ?? string.Empty);
+                        item.SubItems.Add(source.ResultCount.ToString(CultureInfo.InvariantCulture));
+                        item.SubItems.Add(source.Description ?? string.Empty);
+                        item.Name = source.SourceId ?? string.Empty;
+                        item.Tag = source;
+                        item.Selected = selectedSourceIds.Contains(item.Name);
+                        _sourceProgress.Items.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                _sourceProgress.EndUpdate();
             }
         }
 
@@ -523,6 +578,7 @@ namespace Desktop.UI.Forms
             _searchTimer.Stop();
             _searchTimer.Dispose();
             SearchRequested -= PresenterSearch;
+            CancelSearchRequested -= PresenterCancelSearch;
             AddSelectedRequested -= PresenterAdd;
             RefreshQueueRequested -= PresenterRefresh;
             CancelRequested -= PresenterCancel;
@@ -537,7 +593,7 @@ namespace Desktop.UI.Forms
             layout.Name = "Layout";
             layout.Dock = DockStyle.Fill;
             layout.ColumnCount = 3;
-            layout.RowCount = 15;
+            layout.RowCount = 16;
             layout.Padding = new Padding(12);
             layout.TabStop = false;
             layout.TabIndex = 100;
@@ -548,7 +604,7 @@ namespace Desktop.UI.Forms
             for (int index = 1; index < layout.RowCount; index++)
             {
                 layout.RowStyles.Add(index == 8 || index == 10 || index == 12
-                    ? new RowStyle(SizeType.Absolute, index == 8 ? 150F : 230F)
+                    ? new RowStyle(SizeType.Absolute, index == 8 ? 150F : index == 10 ? 110F : 230F)
                     : new RowStyle(SizeType.AutoSize));
             }
 
@@ -644,6 +700,11 @@ namespace Desktop.UI.Forms
             return status;
         }
 
+        private static string[] SourceProgressColumns()
+        {
+            return new[] { "音源", "状态", "结果数", "说明" };
+        }
+
         private static string[] SearchColumns()
         {
             return new[] { "标题", "歌手", "专辑", "音源", "音质", "时长" };
@@ -673,6 +734,7 @@ namespace Desktop.UI.Forms
             out ToolStripMenuItem queueView,
             out ToolStripMenuItem focusKeyword,
             out ToolStripMenuItem search,
+            out ToolStripMenuItem cancelSearch,
             out ToolStripMenuItem add,
             out ToolStripMenuItem refresh,
             out ToolStripMenuItem cancel,
@@ -706,6 +768,11 @@ namespace Desktop.UI.Forms
                 Keys.Control | Keys.L,
                 (sender, arguments) => FocusKeyword());
             search = CreateMenuItem("Search", "搜索", Keys.Control | Keys.Enter, SearchClicked);
+            cancelSearch = CreateMenuItem(
+                "CancelSearch",
+                "取消搜索",
+                Keys.Control | Keys.Shift | Keys.C,
+                CancelSearchClicked);
             add = CreateMenuItem("Add", "添加到下载队列", Keys.Control | Keys.D, AddClicked);
             refresh = CreateMenuItem("Refresh", "刷新队列", Keys.F5, RefreshClicked);
             cancel = CreateMenuItem("Cancel", "取消任务", Keys.Control | Keys.Delete, CancelClicked);
@@ -713,6 +780,7 @@ namespace Desktop.UI.Forms
             ToolStripMenuItem actionMenu = new ToolStripMenuItem("操作(&O)");
             actionMenu.DropDownItems.Add(focusKeyword);
             actionMenu.DropDownItems.Add(search);
+            actionMenu.DropDownItems.Add(cancelSearch);
             actionMenu.DropDownItems.Add(add);
             actionMenu.DropDownItems.Add(new ToolStripSeparator());
             actionMenu.DropDownItems.Add(refresh);
@@ -738,7 +806,7 @@ namespace Desktop.UI.Forms
             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
                 "键盘说明",
                 null,
-                (sender, arguments) => StatusText = "Ctrl+L 聚焦关键词，Ctrl+Enter 搜索，Ctrl+D 添加，F5 刷新队列，Ctrl+Delete 取消，Ctrl+R 重试。"));
+                (sender, arguments) => StatusText = "Ctrl+L 聚焦关键词，Ctrl+Enter 搜索，Ctrl+Shift+C 取消搜索，Ctrl+D 添加，F5 刷新队列，Ctrl+Delete 取消任务，Ctrl+R 重试任务。"));
 
             menu.Items.Add(fileMenu);
             menu.Items.Add(actionMenu);
@@ -807,6 +875,8 @@ namespace Desktop.UI.Forms
             _keyword.Visible = true;
             _sources.Visible = true;
             _search.Visible = true;
+            _cancelSearch.Visible = true;
+            _sourceProgress.Visible = true;
             _searchResults.Visible = true;
             _queue.Visible = false;
             _add.Visible = true;
@@ -826,6 +896,8 @@ namespace Desktop.UI.Forms
             _keyword.Visible = false;
             _sources.Visible = false;
             _search.Visible = false;
+            _cancelSearch.Visible = false;
+            _sourceProgress.Visible = false;
             _searchResults.Visible = false;
             _queue.Visible = true;
             _add.Visible = false;
@@ -847,13 +919,45 @@ namespace Desktop.UI.Forms
             SearchRequested?.Invoke(sender, arguments);
         }
 
+        private void CancelSearchClicked(object sender, EventArgs arguments)
+        {
+            CancelSearchRequested?.Invoke(sender, arguments);
+        }
+
         private async void PresenterSearch(object sender, EventArgs arguments)
         {
             bool started = await RunPresenterOperationForResult(() => _presenter.StartSearchAsync())
                 .ConfigureAwait(true);
+            UpdateActionMenuState();
             if (started && !IsDisposed && !Disposing)
             {
                 _searchTimer.Start();
+            }
+        }
+
+        private async void PresenterCancelSearch(object sender, EventArgs arguments)
+        {
+            if (_presenter == null || IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            _cancelSearch.Enabled = false;
+            _cancelSearchMenu.Enabled = false;
+            try
+            {
+                await _presenter.CancelSearchAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    UpdateActionMenuState();
+                    if (!_presenter.IsSearchRunning)
+                    {
+                        StopSearchTimer();
+                    }
+                }
             }
         }
 
@@ -910,6 +1014,7 @@ namespace Desktop.UI.Forms
             try
             {
                 await _presenter.PollSearchAsync().ConfigureAwait(true);
+                UpdateActionMenuState();
             }
             finally
             {
@@ -1109,6 +1214,11 @@ namespace Desktop.UI.Forms
             bool searchActionsEnabled = !_isBusy && _search.Visible;
             bool queueActionsEnabled = !_isBusy && _refresh.Visible;
             _upstreamCheckMenu.Enabled = !_isBusy;
+            bool searchCancellationEnabled = _presenter != null
+                && _presenter.CanCancelSearch
+                && _search.Visible;
+            _cancelSearchMenu.Enabled = searchCancellationEnabled;
+            _cancelSearch.Enabled = searchCancellationEnabled;
             _focusKeywordMenu.Enabled = searchActionsEnabled;
             _searchMenu.Enabled = searchActionsEnabled;
             _addMenu.Enabled = searchActionsEnabled;

@@ -6,6 +6,7 @@ using Desktop.UI.Presentation;
 public sealed class FakeMainView : IMainView
 {
     public event EventHandler SearchRequested;
+    public event EventHandler CancelSearchRequested;
     public event EventHandler AddSelectedRequested;
     public event EventHandler RefreshQueueRequested;
     public event EventHandler CancelRequested;
@@ -29,6 +30,7 @@ public sealed class FakeMainView : IMainView
 
     public IReadOnlyList<SourceInfo> Sources { get; private set; } = new SourceInfo[0];
     public IReadOnlyList<Song> SearchResults { get; private set; } = new Song[0];
+    public IReadOnlyList<SourceProgressItem> SourceProgress { get; private set; } = new SourceProgressItem[0];
     public IList<IReadOnlyList<Song>> AppendSearchResultsCalls { get; } = new List<IReadOnlyList<Song>>();
     public IList<string> AppendedSongIds { get; } = new List<string>();
     public IList<IReadOnlyList<string>> SelectedSongIdsDuringAppendCalls { get; } = new List<IReadOnlyList<string>>();
@@ -60,6 +62,11 @@ public sealed class FakeMainView : IMainView
         SearchResults = Copy<Song>(songs);
         SelectedSongIds = new List<string>();
     }
+
+        public void SetSourceProgress(IReadOnlyList<SourceProgressItem> progress)
+        {
+            SourceProgress = Copy(progress);
+        }
 
     public void AppendSearchResults(IReadOnlyList<Song> songs)
     {
@@ -103,6 +110,11 @@ public sealed class FakeMainView : IMainView
     {
         SearchRequested?.Invoke(this, EventArgs.Empty);
     }
+
+        public void RaiseCancelSearchRequested()
+        {
+            CancelSearchRequested?.Invoke(this, EventArgs.Empty);
+        }
 
     public void RaiseAddSelectedRequested()
     {
