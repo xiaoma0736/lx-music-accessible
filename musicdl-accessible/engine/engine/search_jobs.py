@@ -19,6 +19,7 @@ from .models import (
 class _SourceState:
     source: str
     status: SearchJobSourceState = SearchJobSourceState.queued
+    cancel_requested: bool = False
     result_count: int = 0
     error_message: str | None = None
 
@@ -28,6 +29,7 @@ class _JobState:
     search_job_id: str
     keyword: str
     state: SearchJobState = SearchJobState.running
+    cancel_requested: bool = False
     sources: dict[str, _SourceState] = field(default_factory=dict)
     results: dict[str, list[Song]] = field(default_factory=dict)
     failures: list[dict[str, Any]] = field(default_factory=list)
@@ -137,28 +139,47 @@ class SearchJobManager:
     def get(self, search_job_id: str) -> SearchJobStatus:
         with self._lock:
             job = self._jobs[search_job_id]
-            return SearchJobStatus(
-                search_job_id=job.search_job_id,
-                keyword=job.keyword,
-                state=job.state,
-                sources=[
-                    SearchJobSourceStatus(
-                        source=source_state.source,
-                        status=source_state.status,
-                        result_count=source_state.result_count,
-                        error_message=source_state.error_message,
-                    )
-                    for source_state in job.sources.values()
-                ],
-                results={
-                    source: [song.model_copy(deep=True) for song in songs]
-                    for source, songs in job.results.items()
-                },
-                failures=[dict(failure) for failure in job.failures],
-                completed_source_count=job.completed_source_count,
-                total_source_count=len(job.sources),
-                result_count=sum(len(songs) for songs in job.results.values()),
-            )
+            return self._snapshot(job)
+
+    def cancel(self, search_job_id: str) -> SearchJobStatus:
+        with self._lock:
+            job = self._jobs[search_job_id]
+            job.cancel_requested = True
+            for source_state in job.sources.values():
+                source_state.cancel_requested = True
+                if source_state.status == SearchJobSourceState.queued:
+                    self._mark_source_cancelled(job, source_state)
+
+            if job.completed_source_count == len(job.sources):
+                job.state = SearchJobState.cancelled
+            return self._snapshot(job)
+
+    @staticmethod
+    def _snapshot(job: _JobState) -> SearchJobStatus:
+        return SearchJobStatus(
+            search_job_id=job.search_job_id,
+            keyword=job.keyword,
+            state=job.state,
+            cancel_requested=job.cancel_requested,
+            sources=[
+                SearchJobSourceStatus(
+                    source=source_state.source,
+                    status=source_state.status,
+                    cancel_requested=source_state.cancel_requested,
+                    result_count=source_state.result_count,
+                    error_message=source_state.error_message,
+                )
+                for source_state in job.sources.values()
+            ],
+            results={
+                source: [song.model_copy(deep=True) for song in songs]
+                for source, songs in job.results.items()
+            },
+            failures=[dict(failure) for failure in job.failures],
+            completed_source_count=job.completed_source_count,
+            total_source_count=len(job.sources),
+            result_count=sum(len(songs) for songs in job.results.values()),
+        )
 
     def _search_source(
         self,
@@ -168,8 +189,14 @@ class SearchJobManager:
         source: str,
     ) -> None:
         with self._lock:
-            job = self._jobs[search_job_id]
-            source_state = job.sources[source]
+            job = self._jobs.get(search_job_id)
+            if job is None:
+                return
+            source_state = job.sources.get(source)
+            if source_state is None:
+                return
+            if job.cancel_requested or source_state.status != SearchJobSourceState.queued:
+                return
             source_state.status = SearchJobSourceState.searching
 
         try:
@@ -199,8 +226,18 @@ class SearchJobManager:
             copied_songs = [song.model_copy(deep=True) for song in songs]
 
             with self._lock:
-                job = self._jobs[search_job_id]
-                source_state = job.sources[source]
+                job = self._jobs.get(search_job_id)
+                if job is None:
+                    return
+                source_state = job.sources.get(source)
+                if source_state is None:
+                    return
+                if job.cancel_requested:
+                    if source_state.status == SearchJobSourceState.searching:
+                        self._mark_source_cancelled(job, source_state)
+                    return
+                if source_state.status != SearchJobSourceState.searching:
+                    return
                 source_state.status = SearchJobSourceState.completed
                 source_state.result_count = len(copied_songs)
                 job.results[source] = copied_songs
@@ -246,15 +283,41 @@ class SearchJobManager:
         message = str(failure_record["message"])
         failure_record["message"] = message
         with self._lock:
-            job = self._jobs[search_job_id]
-            source_state = job.sources[source]
+            job = self._jobs.get(search_job_id)
+            if job is None:
+                return
+            source_state = job.sources.get(source)
+            if source_state is None:
+                return
+            if job.cancel_requested:
+                if source_state.status == SearchJobSourceState.searching:
+                    self._mark_source_cancelled(job, source_state)
+                return
+            if source_state.status != SearchJobSourceState.searching:
+                return
             source_state.status = SearchJobSourceState.failed
             source_state.result_count = 0
             source_state.error_message = message
             job.failures.append(failure_record)
             self._finish_source(job)
 
-    def _finish_source(self, job: _JobState) -> None:
+    @staticmethod
+    def _mark_source_cancelled(
+        job: _JobState,
+        source_state: _SourceState,
+    ) -> None:
+        source_state.status = SearchJobSourceState.cancelled
+        source_state.cancel_requested = True
+        source_state.result_count = 0
+        source_state.error_message = None
+        SearchJobManager._finish_source(job)
+
+    @staticmethod
+    def _finish_source(job: _JobState) -> None:
         job.completed_source_count += 1
         if job.completed_source_count == len(job.sources):
-            job.state = SearchJobState.completed
+            job.state = (
+                SearchJobState.cancelled
+                if job.cancel_requested
+                else SearchJobState.completed
+            )

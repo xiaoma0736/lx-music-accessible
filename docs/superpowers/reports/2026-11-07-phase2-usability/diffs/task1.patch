@@ -1,0 +1,584 @@
+diff --git a/musicdl-accessible/engine/engine/app.py b/musicdl-accessible/engine/engine/app.py
+index c64c160..a6c95e6 100644
+--- a/musicdl-accessible/engine/engine/app.py
++++ b/musicdl-accessible/engine/engine/app.py
+@@ -195,6 +195,23 @@ def create_app(
+                 "Search job not found.",
+             ) from error
+ 
++    @app.post(
++        "/search-jobs/{search_job_id}/cancel",
++        response_model=SearchJobStatus,
++        status_code=202,
++    )
++    def cancel_search_job(
++        search_job_id: str,
++        _: None = Depends(authorized),
++    ) -> SearchJobStatus:
++        try:
++            return search_job_manager.cancel(search_job_id)
++        except KeyError as error:
++            raise EngineError(
++                EngineErrorCode.not_found,
++                "Search job not found.",
++            ) from error
++
+     @app.post("/downloads", response_model=DownloadTask)
+     def create_download(
+         request: DownloadRequest,
+diff --git a/musicdl-accessible/engine/engine/models.py b/musicdl-accessible/engine/engine/models.py
+index f55ddca..5ef3c32 100644
+--- a/musicdl-accessible/engine/engine/models.py
++++ b/musicdl-accessible/engine/engine/models.py
+@@ -94,11 +94,13 @@ class SearchJobSourceState(str, Enum):
+     queued = "queued"
+     searching = "searching"
+     completed = "completed"
++    cancelled = "cancelled"
+     failed = "failed"
+ 
+ 
+ class SearchJobState(str, Enum):
+     running = "running"
++    cancelled = "cancelled"
+     completed = "completed"
+ 
+ 
+@@ -107,6 +109,7 @@ class SearchJobSourceStatus(BaseModel):
+ 
+     source: str
+     status: SearchJobSourceState
++    cancel_requested: bool = False
+     result_count: int = Field(default=0, ge=0)
+     error_message: Optional[str] = None
+ 
+@@ -117,6 +120,7 @@ class SearchJobStatus(BaseModel):
+     search_job_id: str
+     keyword: str
+     state: SearchJobState
++    cancel_requested: bool = False
+     sources: list[SearchJobSourceStatus] = Field(default_factory=list)
+     results: dict[str, list[Song]] = Field(default_factory=dict)
+     failures: list[dict[str, Any]] = Field(default_factory=list)
+diff --git a/musicdl-accessible/engine/engine/search_jobs.py b/musicdl-accessible/engine/engine/search_jobs.py
+index f8da999..04b3501 100644
+--- a/musicdl-accessible/engine/engine/search_jobs.py
++++ b/musicdl-accessible/engine/engine/search_jobs.py
+@@ -19,6 +19,7 @@ from .models import (
+ class _SourceState:
+     source: str
+     status: SearchJobSourceState = SearchJobSourceState.queued
++    cancel_requested: bool = False
+     result_count: int = 0
+     error_message: str | None = None
+ 
+@@ -28,6 +29,7 @@ class _JobState:
+     search_job_id: str
+     keyword: str
+     state: SearchJobState = SearchJobState.running
++    cancel_requested: bool = False
+     sources: dict[str, _SourceState] = field(default_factory=dict)
+     results: dict[str, list[Song]] = field(default_factory=dict)
+     failures: list[dict[str, Any]] = field(default_factory=list)
+@@ -137,28 +139,47 @@ class SearchJobManager:
+     def get(self, search_job_id: str) -> SearchJobStatus:
+         with self._lock:
+             job = self._jobs[search_job_id]
+-            return SearchJobStatus(
+-                search_job_id=job.search_job_id,
+-                keyword=job.keyword,
+-                state=job.state,
+-                sources=[
+-                    SearchJobSourceStatus(
+-                        source=source_state.source,
+-                        status=source_state.status,
+-                        result_count=source_state.result_count,
+-                        error_message=source_state.error_message,
+-                    )
+-                    for source_state in job.sources.values()
+-                ],
+-                results={
+-                    source: [song.model_copy(deep=True) for song in songs]
+-                    for source, songs in job.results.items()
+-                },
+-                failures=[dict(failure) for failure in job.failures],
+-                completed_source_count=job.completed_source_count,
+-                total_source_count=len(job.sources),
+-                result_count=sum(len(songs) for songs in job.results.values()),
+-            )
++            return self._snapshot(job)
++
++    def cancel(self, search_job_id: str) -> SearchJobStatus:
++        with self._lock:
++            job = self._jobs[search_job_id]
++            job.cancel_requested = True
++            for source_state in job.sources.values():
++                source_state.cancel_requested = True
++                if source_state.status == SearchJobSourceState.queued:
++                    self._mark_source_cancelled(job, source_state)
++
++            if job.completed_source_count == len(job.sources):
++                job.state = SearchJobState.cancelled
++            return self._snapshot(job)
++
++    @staticmethod
++    def _snapshot(job: _JobState) -> SearchJobStatus:
++        return SearchJobStatus(
++            search_job_id=job.search_job_id,
++            keyword=job.keyword,
++            state=job.state,
++            cancel_requested=job.cancel_requested,
++            sources=[
++                SearchJobSourceStatus(
++                    source=source_state.source,
++                    status=source_state.status,
++                    cancel_requested=source_state.cancel_requested,
++                    result_count=source_state.result_count,
++                    error_message=source_state.error_message,
++                )
++                for source_state in job.sources.values()
++            ],
++            results={
++                source: [song.model_copy(deep=True) for song in songs]
++                for source, songs in job.results.items()
++            },
++            failures=[dict(failure) for failure in job.failures],
++            completed_source_count=job.completed_source_count,
++            total_source_count=len(job.sources),
++            result_count=sum(len(songs) for songs in job.results.values()),
++        )
+ 
+     def _search_source(
+         self,
+@@ -168,8 +189,14 @@ class SearchJobManager:
+         source: str,
+     ) -> None:
+         with self._lock:
+-            job = self._jobs[search_job_id]
+-            source_state = job.sources[source]
++            job = self._jobs.get(search_job_id)
++            if job is None:
++                return
++            source_state = job.sources.get(source)
++            if source_state is None:
++                return
++            if job.cancel_requested or source_state.status != SearchJobSourceState.queued:
++                return
+             source_state.status = SearchJobSourceState.searching
+ 
+         try:
+@@ -199,8 +226,18 @@ class SearchJobManager:
+             copied_songs = [song.model_copy(deep=True) for song in songs]
+ 
+             with self._lock:
+-                job = self._jobs[search_job_id]
+-                source_state = job.sources[source]
++                job = self._jobs.get(search_job_id)
++                if job is None:
++                    return
++                source_state = job.sources.get(source)
++                if source_state is None:
++                    return
++                if job.cancel_requested:
++                    if source_state.status == SearchJobSourceState.searching:
++                        self._mark_source_cancelled(job, source_state)
++                    return
++                if source_state.status != SearchJobSourceState.searching:
++                    return
+                 source_state.status = SearchJobSourceState.completed
+                 source_state.result_count = len(copied_songs)
+                 job.results[source] = copied_songs
+@@ -246,15 +283,41 @@ class SearchJobManager:
+         message = str(failure_record["message"])
+         failure_record["message"] = message
+         with self._lock:
+-            job = self._jobs[search_job_id]
+-            source_state = job.sources[source]
++            job = self._jobs.get(search_job_id)
++            if job is None:
++                return
++            source_state = job.sources.get(source)
++            if source_state is None:
++                return
++            if job.cancel_requested:
++                if source_state.status == SearchJobSourceState.searching:
++                    self._mark_source_cancelled(job, source_state)
++                return
++            if source_state.status != SearchJobSourceState.searching:
++                return
+             source_state.status = SearchJobSourceState.failed
+             source_state.result_count = 0
+             source_state.error_message = message
+             job.failures.append(failure_record)
+             self._finish_source(job)
+ 
+-    def _finish_source(self, job: _JobState) -> None:
++    @staticmethod
++    def _mark_source_cancelled(
++        job: _JobState,
++        source_state: _SourceState,
++    ) -> None:
++        source_state.status = SearchJobSourceState.cancelled
++        source_state.cancel_requested = True
++        source_state.result_count = 0
++        source_state.error_message = None
++        SearchJobManager._finish_source(job)
++
++    @staticmethod
++    def _finish_source(job: _JobState) -> None:
+         job.completed_source_count += 1
+         if job.completed_source_count == len(job.sources):
+-            job.state = SearchJobState.completed
++            job.state = (
++                SearchJobState.cancelled
++                if job.cancel_requested
++                else SearchJobState.completed
++            )
+diff --git a/musicdl-accessible/engine/tests/test_search_job_cancellation.py b/musicdl-accessible/engine/tests/test_search_job_cancellation.py
+new file mode 100644
+index 0000000..241de65
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_search_job_cancellation.py
+@@ -0,0 +1,322 @@
++import threading
++import time
++
++from fastapi.testclient import TestClient
++import pytest
++
++from engine import search_jobs
++from engine.adapter import FakeMusicDLAdapter, SearchPage, SongRecord
++from engine.app import create_app
++from engine.models import SearchResponse, Song, SourceInfo
++from engine.search_jobs import SearchJobManager
++
++
++AUTH = {"X-Engine-Token": "test-token"}
++BAD_AUTH = {"X-Engine-Token": "wrong-token"}
++
++
++class CancellationAdapter(FakeMusicDLAdapter):
++    def __init__(self, handlers):
++        super().__init__()
++        self.handlers = handlers
++        self.calls = []
++        self.calls_lock = threading.Lock()
++
++    def sources(self):
++        return [
++            SourceInfo(id="slow", display_name="Slow Source"),
++            SourceInfo(id="fast", display_name="Fast Source"),
++            SourceInfo(id="failing", display_name="Failing Source"),
++        ]
++
++    def search(self, keyword, limit_per_source=5, sources=None):
++        requested = sources[0]
++        with self.calls_lock:
++            self.calls.append(requested)
++        return self.handlers[requested](keyword, limit_per_source)
++
++
++def song(source, title):
++    return Song(
++        song_id=f"{source}:{title}",
++        source=source,
++        title=title,
++        downloadable=True,
++    )
++
++
++def page(source, title):
++    result = song(source, title)
++    response = SearchResponse(
++        keyword="hello",
++        results={source: [result]},
++        failures=[],
++    )
++    return SearchPage(
++        response=response,
++        records={result.song_id: SongRecord(song=result, raw={})},
++    )
++
++
++def wait_for(predicate, timeout=2.0):
++    deadline = time.monotonic() + timeout
++    while time.monotonic() < deadline:
++        if predicate():
++            return True
++        time.sleep(0.005)
++    return False
++
++
++def test_cancel_marks_queued_source_cancelled_and_discards_its_work(monkeypatch):
++    class DeferredExecutor:
++        def __init__(self, max_workers=None, *args, **kwargs):
++            pass
++
++        def submit(self, function, *args, **kwargs):
++            from concurrent.futures import Future
++
++            return Future()
++
++        def shutdown(self, *args, **kwargs):
++            pass
++
++    monkeypatch.setattr(search_jobs, "ThreadPoolExecutor", DeferredExecutor)
++    adapter = CancellationAdapter({
++        "slow": lambda keyword, limit: page("slow", "Late Song"),
++    })
++    manager = SearchJobManager(adapter)
++
++    created = manager.start("hello", 1, ["slow"])
++
++    status = manager.cancel(created.search_job_id)
++
++    assert status.state == "cancelled"
++    assert status.cancel_requested is True
++    assert [source.status for source in status.sources] == ["cancelled"]
++    assert [source.cancel_requested for source in status.sources] == [True]
++    assert status.completed_source_count == 1
++    assert status.result_count == 0
++    assert status.results == {}
++    assert adapter.calls == []
++
++
++def test_cancelled_queued_future_discards_request_when_it_starts(monkeypatch):
++    real_executor = search_jobs.ThreadPoolExecutor
++    first_started = threading.Event()
++    release_first = threading.Event()
++
++    class SingleWorkerExecutor(real_executor):
++        def __init__(self, max_workers=None, *args, **kwargs):
++            super().__init__(max_workers=1, *args, **kwargs)
++
++    def search_slow(keyword, limit_per_source):
++        del keyword, limit_per_source
++        first_started.set()
++        release_first.wait(timeout=2)
++        return page("slow", "Late Song")
++
++    adapter = CancellationAdapter({
++        "slow": search_slow,
++        "fast": lambda keyword, limit: page("fast", "Never Started"),
++    })
++    manager = SearchJobManager(adapter)
++    monkeypatch.setattr(search_jobs, "ThreadPoolExecutor", SingleWorkerExecutor)
++    created = manager.start("hello", 1, ["slow", "fast"])
++
++    assert first_started.wait(timeout=2)
++    status = manager.cancel(created.search_job_id)
++
++    assert status.state == "running"
++    assert [(source.status, source.cancel_requested) for source in status.sources] == [
++        ("searching", True),
++        ("cancelled", True),
++    ]
++
++    release_first.set()
++    assert wait_for(lambda: manager.get(created.search_job_id).state == "cancelled")
++    final = manager.get(created.search_job_id)
++    assert adapter.calls == ["slow"]
++    assert [source.status for source in final.sources] == ["cancelled", "cancelled"]
++    assert final.result_count == 0
++    assert final.results == {}
++    assert final.failures == []
++def test_cancel_discards_late_success_and_failure_from_searching_sources():
++    slow_success_release = threading.Event()
++    slow_failure_release = threading.Event()
++    slow_success_started = threading.Event()
++    slow_failure_started = threading.Event()
++
++    def search_slow_success(keyword, limit_per_source):
++        del keyword, limit_per_source
++        slow_success_started.set()
++        slow_success_release.wait(timeout=2)
++        return page("slow", "Late Song")
++
++    def search_slow_failure(keyword, limit_per_source):
++        del keyword, limit_per_source
++        slow_failure_started.set()
++        slow_failure_release.wait(timeout=2)
++        raise RuntimeError("late source failure")
++
++    adapter = CancellationAdapter({
++        "slow": search_slow_success,
++        "failing": search_slow_failure,
++    })
++    manager = SearchJobManager(adapter)
++    created = manager.start("hello", 1, ["slow", "failing"])
++
++    assert slow_success_started.wait(timeout=2)
++    assert slow_failure_started.wait(timeout=2)
++
++    status = manager.cancel(created.search_job_id)
++
++    assert status.state == "running"
++    assert status.cancel_requested is True
++    assert [(source.status, source.cancel_requested) for source in status.sources] == [
++        ("searching", True),
++        ("searching", True),
++    ]
++
++    slow_success_release.set()
++    slow_failure_release.set()
++
++    assert wait_for(lambda: manager.get(created.search_job_id).state == "cancelled")
++    final = manager.get(created.search_job_id)
++    assert [source.status for source in final.sources] == ["cancelled", "cancelled"]
++    assert [source.cancel_requested for source in final.sources] == [True, True]
++    assert final.completed_source_count == 2
++    assert final.result_count == 0
++    assert final.results == {}
++    assert final.failures == []
++
++
++def test_cancel_preserves_terminal_work_and_cancels_remaining_search():
++    running_release = threading.Event()
++    running_started = threading.Event()
++
++    def search_running(keyword, limit_per_source):
++        del keyword, limit_per_source
++        running_started.set()
++        running_release.wait(timeout=2)
++        return page("slow", "Discarded Song")
++
++    adapter = CancellationAdapter({
++        "slow": search_running,
++        "fast": lambda keyword, limit: page("fast", "Kept Song"),
++        "failing": lambda keyword, limit: (_ for _ in ()).throw(
++            RuntimeError("kept source failure")
++        ),
++    })
++    manager = SearchJobManager(adapter)
++    created = manager.start("hello", 1, ["slow", "fast", "failing"])
++
++    assert running_started.wait(timeout=2)
++    assert wait_for(lambda: {
++        source.source: source.status
++        for source in manager.get(created.search_job_id).sources
++    } == {"slow": "searching", "fast": "completed", "failing": "failed"})
++
++    status = manager.cancel(created.search_job_id)
++
++    assert status.state == "running"
++    assert status.result_count == 1
++    assert status.results.keys() == {"fast"}
++    assert [failure["source"] for failure in status.failures] == ["failing"]
++
++    running_release.set()
++    assert wait_for(lambda: manager.get(created.search_job_id).state == "cancelled")
++    final = manager.get(created.search_job_id)
++    assert [source.status for source in final.sources] == [
++        "cancelled",
++        "completed",
++        "failed",
++    ]
++    assert final.result_count == 1
++    assert final.results["fast"][0].title == "Kept Song"
++    assert [failure["source"] for failure in final.failures] == ["failing"]
++    assert final.completed_source_count == 3
++
++
++def test_cancel_after_job_completed_preserves_work_but_reports_cancelled():
++    adapter = CancellationAdapter({
++        "fast": lambda keyword, limit: page("fast", "Completed Song"),
++    })
++    manager = SearchJobManager(adapter)
++    created = manager.start("hello", 1, ["fast"])
++
++    assert wait_for(lambda: manager.get(created.search_job_id).state == "completed")
++
++    status = manager.cancel(created.search_job_id)
++
++    assert status.state == "cancelled"
++    assert status.cancel_requested is True
++    assert [source.status for source in status.sources] == ["completed"]
++    assert status.result_count == 1
++    assert status.results["fast"][0].title == "Completed Song"
++
++
++def test_cancel_missing_job_raises_existing_not_found_key_error():
++    manager = SearchJobManager(CancellationAdapter({}))
++
++    with pytest.raises(KeyError):
++        manager.cancel("missing-job")
++
++
++def test_cancel_endpoint_is_authenticated_and_returns_accepted_status(tmp_path):
++    release = threading.Event()
++    started = threading.Event()
++
++    def search(keyword, limit_per_source):
++        del keyword, limit_per_source
++        started.set()
++        release.wait(timeout=2)
++        return page("slow", "Late Song")
++
++    adapter = CancellationAdapter({"slow": search})
++    app = create_app(
++        adapter=adapter,
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++    )
++
++    with TestClient(app) as client:
++        created_response = client.post(
++            "/search-jobs",
++            json={"keyword": "hello", "limit_per_source": 1, "sources": ["slow"]},
++            headers=AUTH,
++        )
++        assert created_response.status_code == 202
++        search_job_id = created_response.json()["search_job_id"]
++        assert wait_for(lambda: started.wait(timeout=0))
++
++        for response in (
++            client.post(f"/search-jobs/{search_job_id}/cancel"),
++            client.post(
++                f"/search-jobs/{search_job_id}/cancel",
++                headers=BAD_AUTH,
++            ),
++        ):
++            assert response.status_code == 401
++            assert response.json()["detail"]["code"] == "unauthorized"
++
++        response = client.post(
++            f"/search-jobs/{search_job_id}/cancel",
++            headers=AUTH,
++        )
++
++        assert response.status_code == 202
++        payload = response.json()
++        assert payload["state"] == "running"
++        assert payload["cancel_requested"] is True
++        assert payload["sources"][0]["status"] == "searching"
++        assert payload["sources"][0]["cancel_requested"] is True
++
++        release.set()
++        assert wait_for(lambda: client.get(
++            f"/search-jobs/{search_job_id}",
++            headers=AUTH,
++        ).json()["state"] == "cancelled")
++
++        missing = client.post("/search-jobs/missing/cancel", headers=AUTH)
++        assert missing.status_code == 404
++        assert missing.json()["detail"]["code"] == "not_found"
+diff --git a/musicdl-accessible/engine/tests/test_search_job_manager.py b/musicdl-accessible/engine/tests/test_search_job_manager.py
+index eccf031..20126c1 100644
+--- a/musicdl-accessible/engine/tests/test_search_job_manager.py
++++ b/musicdl-accessible/engine/tests/test_search_job_manager.py
+@@ -367,6 +367,7 @@ def test_job_snapshot_fields_are_snake_case():
+         "search_job_id",
+         "keyword",
+         "state",
++        "cancel_requested",
+         "sources",
+         "results",
+         "failures",
+@@ -377,6 +378,7 @@ def test_job_snapshot_fields_are_snake_case():
+     assert set(status.model_dump()["sources"][0]) == {
+         "source",
+         "status",
++        "cancel_requested",
+         "result_count",
+         "error_message",
+     }

@@ -94,11 +94,13 @@ class SearchJobSourceState(str, Enum):
     queued = "queued"
     searching = "searching"
     completed = "completed"
+    cancelled = "cancelled"
     failed = "failed"
 
 
 class SearchJobState(str, Enum):
     running = "running"
+    cancelled = "cancelled"
     completed = "completed"
 
 
@@ -107,6 +109,7 @@ class SearchJobSourceStatus(BaseModel):
 
     source: str
     status: SearchJobSourceState
+    cancel_requested: bool = False
     result_count: int = Field(default=0, ge=0)
     error_message: Optional[str] = None
 
@@ -117,6 +120,7 @@ class SearchJobStatus(BaseModel):
     search_job_id: str
     keyword: str
     state: SearchJobState
+    cancel_requested: bool = False
     sources: list[SearchJobSourceStatus] = Field(default_factory=list)
     results: dict[str, list[Song]] = Field(default_factory=dict)
     failures: list[dict[str, Any]] = Field(default_factory=list)

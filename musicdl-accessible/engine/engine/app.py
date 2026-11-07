@@ -195,6 +195,23 @@ def create_app(
                 "Search job not found.",
             ) from error
 
+    @app.post(
+        "/search-jobs/{search_job_id}/cancel",
+        response_model=SearchJobStatus,
+        status_code=202,
+    )
+    def cancel_search_job(
+        search_job_id: str,
+        _: None = Depends(authorized),
+    ) -> SearchJobStatus:
+        try:
+            return search_job_manager.cancel(search_job_id)
+        except KeyError as error:
+            raise EngineError(
+                EngineErrorCode.not_found,
+                "Search job not found.",
+            ) from error
+
     @app.post("/downloads", response_model=DownloadTask)
     def create_download(
         request: DownloadRequest,
