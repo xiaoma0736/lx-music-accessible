@@ -1,4 +1,4 @@
-﻿import time
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -8,6 +8,25 @@ from .event_bus import EventBus, time_iso_now
 from .errors import EngineError, EngineErrorCode
 from .models import DownloadRequest, DownloadTask, TaskStatus
 
+
+def classify_download_failure(reason: str) -> tuple[str, str]:
+    """Map filesystem failures to an accessible, actionable task error."""
+    reason_text = str(reason)
+    denied = (
+        "PermissionError" in reason_text
+        and (
+            "[Errno 13]" in reason_text
+            or "Access is denied" in reason_text
+            or "拒绝访问" in reason_text
+        )
+    )
+    if denied:
+        return (
+            "download_directory_access_denied",
+            "下载目录访问被 Windows 拒绝。请在设置的“下载目录”中选择其他目录；"
+            "如需继续使用当前目录，请在 Windows 安全中心允许此引擎。",
+        )
+    return "download_start_failed", reason_text
 
 class TaskManager:
     def __init__(
@@ -83,8 +102,9 @@ class TaskManager:
         except Exception as error:
             self._fail(
                 task,
-                "download_start_failed",
-                f"{type(error).__name__}: {error}",
+                *classify_download_failure(
+                    f"{type(error).__name__}: {error}"
+                ),
             )
 
     def poll_once(self) -> None:
@@ -149,7 +169,8 @@ class TaskManager:
                 if reason == "cancelled":
                     self._cancel(task)
                 else:
-                    self._fail(task, "download_start_failed", reason)
+                    error_code, error_message = classify_download_failure(reason)
+                    self._fail(task, error_code, error_message)
             self.handles.pop(task_id, None)
             self._last_sample.pop(task_id, None)
 

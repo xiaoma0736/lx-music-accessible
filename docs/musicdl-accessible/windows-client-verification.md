@@ -155,3 +155,34 @@ No downloads were triggered. NVDA, Narrator, keyboard-only, High Contrast, and D
 - DPI scaling: PENDING
 
 Manual checks are not complete. Do not describe the MVP as released or accessibility-certified until every PENDING item is replaced by observed PASS evidence or an explicit blocker with reproduction data.
+
+## Download directory and encoding hotfix - 2026-11-07
+
+### Root causes found
+
+1. Windows Controlled Folder Access allowed normal shell writes to `Music\MusicDLAccessible` but denied the engine's Python process. It also denied writes to `LocalAppData\MusicDLAccessible`.
+2. The default download directory therefore had to be probed at engine startup, with a writable engine-local fallback persisted in settings.
+3. Search metadata normalized file extensions as `.flac` and `.mp3`, but `musicdl` download filtering expects `flac` and `mp3`. This caused every real task to be filtered out before download.
+4. A download worker subprocess also failed when console encoding could not represent certain progress characters.
+
+### Fixes
+
+- Probe the configured download directory with the actual engine Python process.
+- If denied, switch settings to `<engine-root>\downloads` and save the fallback.
+- Convert filesystem permission failures into an actionable Chinese error with directory-change and Windows Security guidance.
+- Force the download worker to use UTF-8 and Python UTF-8 mode.
+- Remove the leading dot before passing audio extensions to `musicdl`.
+
+### Verification
+
+- Engine pytest: PASS - 86 tests passed.
+- Desktop build: PASS - 0 warnings, 0 errors.
+- Desktop tests: PASS - 146 tests passed (12 Models + 23 ApiClient + 111 Presentation).
+- Real download smoke: PASS.
+  - Source: `NeteaseMusicClient`.
+  - Task completed at 100%.
+  - Bytes written: 32,084,167.
+  - Expected size: 31,819,259 bytes.
+  - File exists at `D:\000\codex\musicdl-accessible\engine\downloads\NULL - 346b3874-b694-47dc-b0ec-47c25516c2f2-NeteaseMusicClient.flac`.
+  - Effective engine download directory: `D:\000\codex\musicdl-accessible\engine\downloads`.
+  - App closed cleanly and no app/Uvicorn/Python processes remained.

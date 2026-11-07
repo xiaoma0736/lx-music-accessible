@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 using Desktop.UI.Forms;
 using Desktop.UI.Settings;
@@ -22,6 +22,11 @@ namespace Desktop.UI
                 if (startupForm.ShowDialog() != DialogResult.OK)
                 {
                     return;
+                }
+
+                if (host.DownloadDirectoryWasChanged)
+                {
+                    settingsStore.Save(settings);
                 }
             }
 

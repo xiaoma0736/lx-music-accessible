@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -67,6 +67,8 @@ public sealed class EngineProcessHostTests
     {
         public List<ProcessStartInfo> Started { get; } = new List<ProcessStartInfo>();
 
+        public Queue<int> RunExitCodes { get; } = new Queue<int>();
+
         public List<IEngineProcessHandle> HandlesToReturn { get; } = new List<IEngineProcessHandle>();
 
         public IEngineProcessHandle HandleToReturn { get; set; }
@@ -74,6 +76,11 @@ public sealed class EngineProcessHostTests
         public void Run(ProcessStartInfo startInfo, Action<string> report)
         {
             Started.Add(startInfo);
+            int exitCode = RunExitCodes.Count > 0 ? RunExitCodes.Dequeue() : 0;
+            if (exitCode != 0)
+            {
+                throw new InvalidOperationException("Download probe failed with exit code " + exitCode + ".");
+            }
         }
 
         public IEngineProcessHandle Start(ProcessStartInfo startInfo, Action<string> report)
@@ -105,7 +112,7 @@ public sealed class EngineProcessHostTests
         host.Prepare(message => { });
 
         Assert.EndsWith("python.exe", runner.Started[0].FileName, StringComparison.Ordinal);
-        Assert.Contains("scripts.prepare_engine", runner.Started[0].Arguments);
+        Assert.Contains("scripts.prepare_engine", runner.Started[runner.Started.Count - 1].Arguments);
     }
 
     [Fact]
@@ -117,8 +124,8 @@ public sealed class EngineProcessHostTests
 
         Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
 
-        Assert.DoesNotContain("secret-token", runner.Started[0].Arguments);
-        Assert.Equal("secret-token", runner.Started[0].EnvironmentVariables["ENGINE_TOKEN"]);
+        Assert.DoesNotContain("secret-token", runner.Started[runner.Started.Count - 1].Arguments);
+        Assert.Equal("secret-token", runner.Started[runner.Started.Count - 1].EnvironmentVariables["ENGINE_TOKEN"]);
     }
 
     [Fact]
@@ -134,7 +141,7 @@ public sealed class EngineProcessHostTests
 
         Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
 
-        Assert.Equal("C:\\MusicDLTest", runner.Started[0].EnvironmentVariables["ENGINE_DOWNLOAD_DIR"]);
+        Assert.Equal("C:\\MusicDLTest", runner.Started[runner.Started.Count - 1].EnvironmentVariables["ENGINE_DOWNLOAD_DIR"]);
     }
 
     [Fact]
@@ -252,6 +259,71 @@ public sealed class EngineProcessHostTests
         EngineProcessHost host = new EngineProcessHost(new AppSettings(), new RecordingRunner());
 
         host.StopOwnedProcess();
+    }
+
+    [Fact]
+    public void StartOwned_FallsBackToEngineDownloadsWhenConfiguredDirectoryIsDenied()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        runner.RunExitCodes.Enqueue(1);
+        runner.HandlesToReturn.Add(new FakeHandle(false));
+        AppSettings settings = new AppSettings
+        {
+            Token = "secret-token",
+            DownloadDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "MusicDLAccessible",
+                "DeniedDownloads")
+        };
+        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        List<string> reported = new List<string>();
+        host.StartOwned(reported.Add);
+
+        string engineRoot = EngineProcessHost.ResolveEngineRoot(AppContext.BaseDirectory);
+        string expected = Path.Combine(engineRoot, "downloads");
+
+        Assert.True(host.DownloadDirectoryWasChanged);
+        Assert.Equal(expected, settings.DownloadDirectory);
+        Assert.EndsWith(
+            Path.Combine("engine", "downloads"),
+            settings.DownloadDirectory,
+            StringComparison.OrdinalIgnoreCase);
+
+        ProcessStartInfo engineStart = runner.Started[runner.Started.Count - 1];
+        Assert.Equal(expected, engineStart.EnvironmentVariables["ENGINE_DOWNLOAD_DIR"]);
+        Assert.Contains("下载目录不可写", string.Join(Environment.NewLine, reported));
+        Assert.Contains("downloads", string.Join(Environment.NewLine, reported), StringComparison.OrdinalIgnoreCase);
+    }
+
+
+    [Fact]
+    public void StartOwned_PreservesDownloadDirectoryWhenProbeSucceeds()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        runner.RunExitCodes.Enqueue(0);
+        runner.RunExitCodes.Enqueue(0);
+        runner.HandlesToReturn.Add(new FakeHandle(false));
+        string configured = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MusicDLAccessible",
+            "AllowedDownloads");
+        AppSettings settings = new AppSettings
+        {
+            Token = "secret-token",
+            DownloadDirectory = configured
+        };
+        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        host.StartOwned(message => { });
+
+        Assert.False(host.DownloadDirectoryWasChanged);
+        Assert.Equal(configured, settings.DownloadDirectory);
+
+        ProcessStartInfo engineStart = runner.Started[runner.Started.Count - 1];
+        Assert.Equal(configured, engineStart.EnvironmentVariables["ENGINE_DOWNLOAD_DIR"]);
     }
 
     [Fact]

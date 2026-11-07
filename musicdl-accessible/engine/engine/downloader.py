@@ -1,4 +1,5 @@
-﻿import json
+import json
+import os
 import pickle
 import subprocess
 import sys
@@ -109,6 +110,7 @@ def download_worker(payload_path: Path, result_path: Path) -> None:
         raw["identifier"] = f"{payload['task_id']}-{source}"
         raw["work_dir"] = payload["work_dir"]
         raw["_save_path"] = None
+        raw["ext"] = str(raw.get("ext") or "mp3").removeprefix(".")
         client = MusicClient(
             music_sources=[source],
             init_music_clients_cfg={
@@ -155,9 +157,7 @@ class ProcessDownloadHandle:
         self.lock = threading.Lock()
         self.payload_path.write_bytes(_serialize_record(record, task_id, self.work_dir))
 
-    def start(self) -> None:
-        if self.started:
-            return
+    def build_worker_start_info(self) -> dict[str, object]:
         engine_root = Path(__file__).resolve().parent.parent
         command = [
             sys.executable,
@@ -166,8 +166,26 @@ class ProcessDownloadHandle:
             str(self.payload_path),
             str(self.result_path),
         ]
-        self.process = subprocess.Popen(command, cwd=str(engine_root))
+        environment = os.environ.copy()
+        environment["PYTHONIOENCODING"] = "utf-8"
+        environment["PYTHONUTF8"] = "1"
+        return {
+            "command": command,
+            "cwd": str(engine_root),
+            "env": environment,
+        }
+
+    def start(self) -> None:
+        if self.started:
+            return
+        start_info = self.build_worker_start_info()
+        self.process = subprocess.Popen(
+            start_info["command"],
+            cwd=start_info["cwd"],
+            env=start_info["env"],
+        )
         self.started = True
+
 
     def poll(self) -> None:
         self.start()
