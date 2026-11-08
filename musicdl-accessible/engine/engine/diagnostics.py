@@ -8,6 +8,7 @@ from typing import Callable, Iterable
 
 from pydantic import BaseModel, Field
 
+from .logging_setup import DEFAULT_LOG_FILE
 from .models import SourceInfo
 from . import upstream as upstream_module
 
@@ -34,6 +35,8 @@ class DiagnosticsInfo(BaseModel):
     source_count: int = Field(ge=0)
     cookie_source_count: int = Field(ge=0)
     proxy_configured: bool
+    log_directory: str
+    log_file_path: str
 
 
 def probe_directory_writability(directory: Path) -> bool:
@@ -60,11 +63,15 @@ def build_diagnostics(
     started_at: float | None = None,
     now: float | None = None,
     monotonic: Callable[[], float] = time.monotonic,
+    log_directory: Path | None = None,
+    log_file_path: Path | None = None,
 ) -> DiagnosticsInfo:
     current = monotonic() if now is None else now
     started = monotonic() if started_at is None else started_at
     lock = upstream_module.read_lock(upstream_module.LOCK_PATH)
     source_metadata = list(sources)
+    selected_log_directory = DEFAULT_LOG_FILE.parent if log_directory is None else Path(log_directory)
+    selected_log_file = DEFAULT_LOG_FILE if log_file_path is None else Path(log_file_path)
 
     return DiagnosticsInfo(
         engine_version="0.1.0",
@@ -85,4 +92,6 @@ def build_diagnostics(
         source_count=len(source_metadata),
         cookie_source_count=sum(1 for source in source_metadata if source.requires_cookie),
         proxy_configured=False,
+        log_directory=str(selected_log_directory),
+        log_file_path=str(selected_log_file),
     )

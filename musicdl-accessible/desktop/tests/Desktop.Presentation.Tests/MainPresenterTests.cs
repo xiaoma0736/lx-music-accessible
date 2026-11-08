@@ -441,7 +441,9 @@ public sealed class MainPresenterTests
                 UpstreamLockedVersion = "2.14.0",
                 SourceCount = 7,
                 CookieSourceCount = 2,
-                ProxyConfigured = false
+                ProxyConfigured = false,
+                LogDirectory = @"D:\Logs",
+                LogFilePath = @"D:\Logs\musicdl-accessible.log"
             };
         var client = new FakeEngineClient { DiagnosticsResult = diagnostics };
         var view = new FakeMainView();
@@ -451,6 +453,7 @@ public sealed class MainPresenterTests
 
         Assert.Equal(1, client.DiagnosticsCalls);
         Assert.Same(diagnostics, view.DiagnosticsShown.Single());
+        Assert.Equal(@"D:\Logs\musicdl-accessible.log", view.DiagnosticsShown.Single().LogFilePath);
         Assert.Equal("引擎诊断已打开。", view.StatusText);
         Assert.False(view.IsBusy);
     }

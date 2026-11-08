@@ -47,6 +47,9 @@ def test_build_diagnostics_uses_injected_monotonic_clock_and_source_metadata(
     assert info.source_count == 2
     assert info.cookie_source_count == 1
     assert info.proxy_configured is False
+    from engine.logging_setup import DEFAULT_LOG_FILE
+    assert info.log_directory == str(DEFAULT_LOG_FILE.parent)
+    assert info.log_file_path == str(DEFAULT_LOG_FILE)
     assert list(info.model_dump()) == [
         "engine_version",
         "api_version",
@@ -66,6 +69,8 @@ def test_build_diagnostics_uses_injected_monotonic_clock_and_source_metadata(
         "source_count",
         "cookie_source_count",
         "proxy_configured",
+        "log_directory",
+        "log_file_path",
     ]
 
 

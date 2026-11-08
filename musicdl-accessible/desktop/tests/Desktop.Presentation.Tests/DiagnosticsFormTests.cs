@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using Desktop.Models;
@@ -22,6 +23,7 @@ namespace Desktop.Presentation.Tests
                 TextBox text = Find<TextBox>(form, "DiagnosticsText");
                 Label copyStatus = Find<Label>(form, "CopyStatus");
                 Button copy = Find<Button>(form, "CopyDiagnostics");
+                Button openFolder = Find<Button>(form, "OpenLogFolder");
                 Button close = Find<Button>(form, "CloseDiagnostics");
 
                 Assert.Equal("引擎诊断信息", label.Text);
@@ -46,6 +48,11 @@ namespace Desktop.Presentation.Tests
                 Assert.True(copy.TabStop);
                 Assert.Equal(2, copy.TabIndex);
 
+                Assert.Equal("打开日志文件夹", openFolder.Text);
+                Assert.Equal("打开日志文件夹", openFolder.AccessibleName);
+                Assert.True(openFolder.TabStop);
+                Assert.Equal(4, openFolder.TabIndex);
+
                 Assert.Equal("关闭", close.Text);
                 Assert.Equal("关闭", close.AccessibleName);
                 Assert.True(close.TabStop);
@@ -67,6 +74,79 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal(CreateDiagnostics().ToNormalizedText(), copied);
                 Assert.Equal("诊断信息已复制。", form.ResultMessage);
                 Assert.Equal("诊断信息已复制。", Find<Label>(form, "CopyStatus").Text);
+            }
+        }
+
+        [Fact]
+        public void Open_log_folder_action_launches_only_the_resolved_real_directory()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "musicdl-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                DiagnosticsInfo diagnostics = CreateDiagnostics();
+                diagnostics.LogDirectory = directory + Path.DirectorySeparatorChar;
+                diagnostics.LogFilePath = Path.Combine(directory, "musicdl-accessible.log");
+                string opened = null;
+                using (DiagnosticsForm form = new DiagnosticsForm(diagnostics, path => opened = path))
+                {
+                    form.OpenLogFolder();
+                    Assert.Equal(Path.GetFullPath(directory), opened);
+                    Assert.Equal("日志文件夹已打开。", form.ResultMessage);
+                    Assert.NotEqual(Path.Combine(directory, "musicdl-accessible.log"), opened);
+                }
+            }
+            finally
+            {
+                Directory.Delete(directory, false);
+            }
+        }
+
+        [Fact]
+        public void Open_log_folder_action_rejects_invalid_remote_or_mismatched_paths_without_launching()
+        {
+            string tempFile = Path.GetTempFileName();
+            try
+            {
+                string directory = Path.GetDirectoryName(tempFile);
+                DiagnosticsInfo diagnostics = CreateDiagnostics();
+                diagnostics.LogDirectory = "https://engine.invalid/logs";
+                diagnostics.LogFilePath = "https://engine.invalid/logs/musicdl-accessible.log";
+                string opened = null;
+                using (DiagnosticsForm form = new DiagnosticsForm(diagnostics, path => opened = path))
+                {
+                    form.OpenLogFolder();
+                    Assert.Null(opened);
+                    Assert.Equal("日志文件夹不可用。请查看诊断信息中的路径。", form.ResultMessage);
+                }
+
+                diagnostics.LogDirectory = "\\\\engine.invalid\\logs";
+                diagnostics.LogFilePath = "\\\\engine.invalid\\logs\\musicdl-accessible.log";
+                using (DiagnosticsForm form = new DiagnosticsForm(diagnostics, path => opened = path))
+                {
+                    form.OpenLogFolder();
+                    Assert.Null(opened);
+                }
+
+                diagnostics.LogDirectory = directory + Path.DirectorySeparatorChar;
+                diagnostics.LogFilePath = Path.Combine(directory, "unrelated.log");
+                using (DiagnosticsForm form = new DiagnosticsForm(diagnostics, path => opened = path))
+                {
+                    form.OpenLogFolder();
+                    Assert.Null(opened);
+                }
+
+                diagnostics.LogDirectory = tempFile;
+                diagnostics.LogFilePath = tempFile;
+                using (DiagnosticsForm form = new DiagnosticsForm(diagnostics, path => opened = path))
+                {
+                    form.OpenLogFolder();
+                    Assert.Null(opened);
+                }
+            }
+            finally
+            {
+                File.Delete(tempFile);
             }
         }
 
@@ -102,7 +182,9 @@ namespace Desktop.Presentation.Tests
                 UpstreamLockedVersion = "2.14.0",
                 SourceCount = 7,
                 CookieSourceCount = 2,
-                ProxyConfigured = false
+                ProxyConfigured = false,
+                LogDirectory = @"D:\Logs",
+                LogFilePath = @"D:\Logs\musicdl-accessible.log"
             };
         }
 

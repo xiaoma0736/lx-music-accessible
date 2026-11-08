@@ -117,7 +117,9 @@ namespace Desktop.ApiClient.Tests
                 upstream_locked_version = "2.14.0",
                 source_count = 7,
                 cookie_source_count = 2,
-                proxy_configured = false
+                proxy_configured = false,
+                log_directory = @"D:\Logs",
+                log_file_path = @"D:\Logs\musicdl-accessible.log"
             });
             var client = new EngineClient(BaseUrl, Token, handler);
 
@@ -145,6 +147,8 @@ namespace Desktop.ApiClient.Tests
             Assert.Equal(7, result.SourceCount);
             Assert.Equal(2, result.CookieSourceCount);
             Assert.False(result.ProxyConfigured);
+            Assert.Equal(@"D:\Logs", result.LogDirectory);
+            Assert.Equal(@"D:\Logs\musicdl-accessible.log", result.LogFilePath);
         }
 
         [Fact]

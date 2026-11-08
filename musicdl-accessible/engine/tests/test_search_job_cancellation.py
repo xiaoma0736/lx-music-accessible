@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 
@@ -320,3 +321,44 @@ def test_cancel_endpoint_is_authenticated_and_returns_accepted_status(tmp_path):
         missing = client.post("/search-jobs/missing/cancel", headers=AUTH)
         assert missing.status_code == 404
         assert missing.json()["detail"]["code"] == "not_found"
+
+
+class EventRecorder(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.events = []
+
+    def emit(self, record):
+        self.events.append(record.event)
+
+
+def test_cancel_request_is_logged_before_immediate_terminal_finish(monkeypatch):
+    class DeferredExecutor:
+        def __init__(self, max_workers=None, *args, **kwargs):
+            pass
+
+        def submit(self, function, *args, **kwargs):
+            from concurrent.futures import Future
+
+            return Future()
+
+        def shutdown(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(search_jobs, "ThreadPoolExecutor", DeferredExecutor)
+    logger = logging.getLogger("musicdl.test.cancel-event-order")
+    recorder = EventRecorder()
+    logger.handlers = [recorder]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    adapter = CancellationAdapter({"slow": lambda keyword, limit: page("slow", "Song")})
+    manager = SearchJobManager(adapter, event_logger=logger)
+
+    created = manager.start("hello", 1, ["slow"])
+    manager.cancel(created.search_job_id)
+
+    assert recorder.events == [
+        "search.job_created",
+        "search.job_cancel_requested",
+        "search.job_finished",
+    ]

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using Desktop.Models;
 using Newtonsoft.Json;
@@ -28,7 +28,9 @@ public sealed class DiagnosticsModelTests
 ""upstream_locked_version"": ""2.14.0"",
 ""source_count"": 7,
 ""cookie_source_count"": 2,
-""proxy_configured"": false
+""proxy_configured"": false,
+""log_directory"": ""D:/Logs"",
+""log_file_path"": ""D:/Logs/musicdl-accessible.log""
 }";
 
         DiagnosticsInfo diagnostics = JsonConvert.DeserializeObject<DiagnosticsInfo>(json);
@@ -42,7 +44,7 @@ public sealed class DiagnosticsModelTests
                 "engine_root", "download_directory", "download_directory_writable",
                 "search_work_directory", "search_work_directory_writable",
                 "upstream_project", "upstream_locked_version", "source_count",
-                "cookie_source_count", "proxy_configured"
+                "cookie_source_count", "proxy_configured", "log_directory", "log_file_path"
             },
             serialized.Properties().Select(property => property.Name).ToArray());
         Assert.Equal("0.1.0", diagnostics.EngineVersion);
@@ -53,6 +55,8 @@ public sealed class DiagnosticsModelTests
         Assert.Equal(7, diagnostics.SourceCount);
         Assert.Equal(2, diagnostics.CookieSourceCount);
         Assert.False(diagnostics.ProxyConfigured);
+        Assert.Equal("D:/Logs", diagnostics.LogDirectory);
+        Assert.Equal("D:/Logs/musicdl-accessible.log", diagnostics.LogFilePath);
     }
 
     [Fact]
@@ -80,7 +84,9 @@ public sealed class DiagnosticsModelTests
                 "上游锁定版本: 2.14.0",
                 "音源数量: 7",
                 "需要 Cookie 的音源数量: 2",
-                "代理已配置: 否"
+                "代理已配置: 否",
+                "日志目录: D:\\Logs",
+                "日志文件: D:\\Logs\\musicdl-accessible.log"
             },
             text.Split(new[] { Environment.NewLine }, StringSplitOptions.None));
         Assert.DoesNotContain("token", text, StringComparison.OrdinalIgnoreCase);
@@ -107,7 +113,9 @@ public sealed class DiagnosticsModelTests
             UpstreamLockedVersion = "2.14.0",
             SourceCount = 7,
             CookieSourceCount = 2,
-            ProxyConfigured = false
+            ProxyConfigured = false,
+            LogDirectory = @"D:\Logs",
+            LogFilePath = @"D:\Logs\musicdl-accessible.log"
         };
     }
 }

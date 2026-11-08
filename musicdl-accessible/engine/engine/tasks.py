@@ -1,3 +1,4 @@
+import logging
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -5,6 +6,7 @@ from pathlib import Path
 
 from .adapter import MusicDLAdapterLike, SongRecord
 from .event_bus import EventBus, time_iso_now
+from .logging_setup import ENGINE_LOGGER_NAME, log_event
 from .error_catalog import normalize_failure
 from .errors import EngineError, EngineErrorCode
 from .models import DownloadRequest, DownloadTask, TaskStatus
@@ -20,6 +22,7 @@ class TaskManager:
         adapter: MusicDLAdapterLike,
         download_dir: Path,
         max_concurrent_downloads: int = 2,
+        event_logger: logging.Logger | None = None,
     ):
         self.adapter = adapter
         self.download_dir = Path(download_dir)
@@ -29,6 +32,7 @@ class TaskManager:
         self.handles: dict[str, object] = {}
         self.records: dict[str, SongRecord] = {}
         self.bus = EventBus()
+        self._event_logger = event_logger or logging.getLogger(ENGINE_LOGGER_NAME)
         self.executor = ThreadPoolExecutor(max_workers=max_concurrent_downloads)
         self._last_sample: dict[str, tuple[int, float]] = {}
         self.pending_cancels: set[str] = set()
@@ -59,6 +63,13 @@ class TaskManager:
         )
         self.tasks[task_id] = task
         self.records[task_id] = record
+        log_event(
+            self._event_logger,
+            "download.task_created",
+            component="download",
+            task_id=task_id,
+            state=task.status.value,
+        )
         self.bus.publish(
             "download.started",
             task_id,
@@ -145,6 +156,7 @@ class TaskManager:
                     task.error_code = "file_not_available"
                     task.error_message = "Download reported success but file is unavailable."
                 task.completed_at = time_iso_now()
+                self._log_task_finished(task)
                 self.bus.publish(
                     "download.completed",
                     task_id,
@@ -215,7 +227,20 @@ class TaskManager:
         self.pending_cancels.discard(task.task_id)
         task.status = TaskStatus.cancelled
         task.completed_at = time_iso_now()
+        self._log_task_finished(task)
         self.bus.publish("download.cancelled", task.task_id)
+
+    def _log_task_finished(self, task: DownloadTask) -> None:
+        log_event(
+            self._event_logger,
+            "download.task_finished",
+            component="download",
+            task_id=task.task_id,
+            state=task.status.value,
+            downloaded_bytes=task.downloaded_bytes,
+            total_bytes=task.total_bytes,
+            error_code=task.error_code or "",
+        )
 
     def _require(self, task_id: str) -> DownloadTask:
         try:
@@ -231,6 +256,7 @@ class TaskManager:
         task.error_code = code
         task.error_message = message
         task.completed_at = time_iso_now()
+        self._log_task_finished(task)
         self.bus.publish(
             "download.failed",
             task.task_id,

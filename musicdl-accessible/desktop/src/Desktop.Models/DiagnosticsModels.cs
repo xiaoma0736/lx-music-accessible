@@ -59,6 +59,12 @@ namespace Desktop.Models
         [JsonProperty("proxy_configured")]
         public bool ProxyConfigured { get; set; }
 
+        [JsonProperty("log_directory")]
+        public string LogDirectory { get; set; }
+
+        [JsonProperty("log_file_path")]
+        public string LogFilePath { get; set; }
+
         public string ToNormalizedText()
         {
             string[] lines = new[]
@@ -80,7 +86,9 @@ namespace Desktop.Models
                 "上游锁定版本: " + Value(UpstreamLockedVersion),
                 "音源数量: " + SourceCount.ToString(),
                 "需要 Cookie 的音源数量: " + CookieSourceCount.ToString(),
-                "代理已配置: " + YesNo(ProxyConfigured)
+                "代理已配置: " + YesNo(ProxyConfigured),
+                "日志目录: " + Value(LogDirectory),
+                "日志文件: " + Value(LogFilePath)
             };
             return string.Join(Environment.NewLine, lines);
         }

@@ -1,10 +1,12 @@
 ﻿from concurrent.futures import ThreadPoolExecutor
+import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
 from .error_catalog import ErrorCategory, normalize_failure
+from .logging_setup import ENGINE_LOGGER_NAME, log_event
 from .adapter import MusicDLAdapterLike, SearchPage
 from .models import (
     SearchJobCreated,
@@ -40,8 +42,13 @@ class _JobState:
 class SearchJobManager:
     """Create and poll in-memory, per-source search jobs."""
 
-    def __init__(self, adapter: MusicDLAdapterLike) -> None:
+    def __init__(
+        self,
+        adapter: MusicDLAdapterLike,
+        event_logger: logging.Logger | None = None,
+    ) -> None:
         self._adapter = adapter
+        self._event_logger = event_logger or logging.getLogger(ENGINE_LOGGER_NAME)
         self._lock = threading.Lock()
         self._jobs: dict[str, _JobState] = {}
 
@@ -104,6 +111,17 @@ class SearchJobManager:
                 job.state = SearchJobState.completed
             state = job.state
 
+        log_event(
+            self._event_logger,
+            "search.job_created",
+            component="search",
+            search_job_id=search_job_id,
+            source_count=len(job.sources),
+            state=state.value,
+        )
+        if job.state is not SearchJobState.running:
+            self._log_job_finished(job)
+
         if valid_sources:
             executor = ThreadPoolExecutor(
                 max_workers=len(valid_sources),
@@ -145,6 +163,14 @@ class SearchJobManager:
     def cancel(self, search_job_id: str) -> SearchJobStatus:
         with self._lock:
             job = self._jobs[search_job_id]
+            requested_state = job.state.value
+            log_event(
+                self._event_logger,
+                "search.job_cancel_requested",
+                component="search",
+                search_job_id=search_job_id,
+                state=requested_state,
+            )
             job.cancel_requested = True
             for source_state in job.sources.values():
                 source_state.cancel_requested = True
@@ -153,7 +179,8 @@ class SearchJobManager:
 
             if job.completed_source_count == len(job.sources):
                 job.state = SearchJobState.cancelled
-            return self._snapshot(job)
+            snapshot = self._snapshot(job)
+        return snapshot
 
     @staticmethod
     def _snapshot(job: _JobState) -> SearchJobStatus:
@@ -315,8 +342,8 @@ class SearchJobManager:
             })
             self._finish_source(job)
 
-    @staticmethod
     def _mark_source_cancelled(
+        self,
         job: _JobState,
         source_state: _SourceState,
     ) -> None:
@@ -324,10 +351,9 @@ class SearchJobManager:
         source_state.cancel_requested = True
         source_state.result_count = 0
         source_state.error_message = None
-        SearchJobManager._finish_source(job)
+        self._finish_source(job)
 
-    @staticmethod
-    def _finish_source(job: _JobState) -> None:
+    def _finish_source(self, job: _JobState) -> None:
         job.completed_source_count += 1
         if job.completed_source_count == len(job.sources):
             job.state = (
@@ -335,3 +361,16 @@ class SearchJobManager:
                 if job.cancel_requested
                 else SearchJobState.completed
             )
+            self._log_job_finished(job)
+
+    def _log_job_finished(self, job: _JobState) -> None:
+        log_event(
+            self._event_logger,
+            "search.job_finished",
+            component="search",
+            search_job_id=job.search_job_id,
+            state=job.state.value,
+            completed_source_count=job.completed_source_count,
+            total_source_count=len(job.sources),
+            result_count=sum(len(songs) for songs in job.results.values()),
+        )

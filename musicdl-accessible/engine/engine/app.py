@@ -1,4 +1,5 @@
 from importlib.metadata import PackageNotFoundError, version
+import logging
 from pathlib import Path
 import os
 import time
@@ -10,6 +11,7 @@ from pydantic import BaseModel
 
 from .diagnostics import DiagnosticsInfo, build_diagnostics
 from .error_catalog import ErrorCategory, normalize_failure
+from .logging_setup import DEFAULT_LOG_FILE, configure_logging, log_event
 from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
 from .errors import EngineError, EngineErrorCode
 from .models import (
@@ -41,10 +43,26 @@ def create_app(
     token: str | None = None,
     download_dir: Optional[Path] = None,
     search_job_manager: SearchJobManager | None = None,
+    event_logger: logging.Logger | None = None,
 ) -> FastAPI:
     diagnostics_started_at = time.monotonic()
+    download_directory_was_configured = (
+        download_dir is not None or bool(os.getenv("ENGINE_DOWNLOAD_DIR"))
+    )
     download_dir = download_dir or os.getenv("ENGINE_DOWNLOAD_DIR") or Path("downloads")
     root_download_dir = Path(download_dir)
+    logger = event_logger
+    if logger is None:
+        configure_logging()
+        logger = logging.getLogger("musicdl-accessible")
+    if not download_directory_was_configured:
+        log_event(
+            logger,
+            "engine.download_directory_fallback",
+            component="engine",
+            action="use-default-download-directory",
+            download_dir=str(root_download_dir.resolve()),
+        )
     runtime_app_data = configure_musicdl_runtime()
     adapter_work_dir = runtime_app_data.parent / "search-work"
     adapter_work_dir.mkdir(parents=True, exist_ok=True)
@@ -54,9 +72,13 @@ def create_app(
         selected_adapter = MusicDLAdapter(work_dir=adapter_work_dir)
     else:
         selected_adapter = adapter
-    task_manager = TaskManager(selected_adapter, download_dir=root_download_dir)
+    task_manager = TaskManager(
+        selected_adapter,
+        download_dir=root_download_dir,
+        event_logger=logger,
+    )
     if search_job_manager is None:
-        search_job_manager = SearchJobManager(selected_adapter)
+        search_job_manager = SearchJobManager(selected_adapter, event_logger=logger)
     settings = EngineSettings(
         enabled_sources=[source.id for source in selected_adapter.sources()],
         download_dir=str(root_download_dir),
@@ -66,6 +88,13 @@ def create_app(
     if not token:
         raise RuntimeError("Set ENGINE_TOKEN before starting the LAN engine.")
 
+    log_event(
+        logger,
+        "engine.started",
+        component="engine",
+        state="started",
+        source_count=len(selected_adapter.sources()),
+    )
     app = FastAPI(
         title="musicdl Accessible Engine",
         version="0.1.0",
@@ -131,13 +160,23 @@ def create_app(
 
     @app.get("/diagnostics", response_model=DiagnosticsInfo)
     def diagnostics(_: None = Depends(authorized)) -> DiagnosticsInfo:
-        return build_diagnostics(
+        diagnostics_info = build_diagnostics(
             musicdl_version=installed_musicdl_version(),
             download_dir=root_download_dir,
             search_work_dir=adapter_work_dir,
             sources=selected_adapter.sources(),
             started_at=diagnostics_started_at,
+            log_directory=DEFAULT_LOG_FILE.parent,
+            log_file_path=DEFAULT_LOG_FILE,
         )
+        log_event(
+            logger,
+            "diagnostics.requested",
+            component="diagnostics",
+            action="return-diagnostics",
+            log_directory=diagnostics_info.log_directory,
+        )
+        return diagnostics_info
 
     @app.get("/sources", response_model=list[SourceInfo])
     def sources(_: None = Depends(authorized)) -> list[SourceInfo]:
@@ -291,6 +330,14 @@ def create_app(
     ) -> EngineSettings:
         nonlocal settings
         settings = new_settings
+        log_event(
+            logger,
+            "settings.updated",
+            component="settings",
+            action="replace-settings",
+            source_count=len(settings.enabled_sources),
+            download_dir=settings.download_dir,
+        )
         return settings
 
     @app.get("/events")

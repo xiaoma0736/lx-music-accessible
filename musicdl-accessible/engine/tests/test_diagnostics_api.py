@@ -26,6 +26,8 @@ EXPECTED_FIELDS = [
     "source_count",
     "cookie_source_count",
     "proxy_configured",
+    "log_directory",
+    "log_file_path",
 ]
 
 
@@ -87,6 +89,10 @@ def test_diagnostics_returns_exact_contract_source_counts_and_versions(tmp_path)
     assert body["source_count"] == 2
     assert body["cookie_source_count"] == 1
     assert body["proxy_configured"] is False
+    assert body["log_directory"].endswith(".musicdl-runtime\\logs")
+    assert body["log_file_path"].endswith(
+        ".musicdl-runtime\\logs\\musicdl-accessible.log"
+    )
 
 
 def test_diagnostics_reports_writable_directories_without_leaving_probe_files(tmp_path):
