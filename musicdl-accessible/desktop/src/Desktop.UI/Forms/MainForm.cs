@@ -48,6 +48,7 @@ namespace Desktop.UI.Forms
         private readonly ToolStripMenuItem _cancelSearchMenu;
         private readonly ToolStripMenuItem _retryMenu;
         private readonly ToolStripMenuItem _upstreamCheckMenu;
+        private readonly ToolStripMenuItem _diagnosticsMenu;
 
         private MainPresenter _presenter;
         private AppSettings _settings;
@@ -73,6 +74,7 @@ namespace Desktop.UI.Forms
         public event EventHandler CancelRequested;
         public event EventHandler RetryRequested;
         public event EventHandler UpstreamCheckRequested;
+        public event EventHandler DiagnosticsRequested;
 
         public MainForm()
             : this(new EngineClient("http://127.0.0.1:8765", string.Empty), new AppSettings(), new AppSettingsStore())
@@ -117,7 +119,8 @@ namespace Desktop.UI.Forms
                 out _refreshMenu,
                 out _cancelMenu,
                 out _retryMenu,
-                out _upstreamCheckMenu);
+                out _upstreamCheckMenu,
+                out _diagnosticsMenu);
             Controls.Add(_mainMenu);
             MainMenuStrip = _mainMenu;
 
@@ -197,6 +200,7 @@ namespace Desktop.UI.Forms
             CancelRequested += PresenterCancel;
             RetryRequested += PresenterRetry;
             UpstreamCheckRequested += PresenterUpstreamCheck;
+            DiagnosticsRequested += PresenterDiagnostics;
             Load += async (sender, arguments) =>
             {
                 ApplySettings(_settings);
@@ -479,6 +483,27 @@ namespace Desktop.UI.Forms
 
             _selectedSongIds = ids;
         }
+
+        public void ShowDiagnostics(DiagnosticsInfo diagnostics)
+        {
+            if (diagnostics == null || IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            Func<DiagnosticsInfo, DialogResult> showDialog = ShowDiagnosticsDialogForTests;
+            if (showDialog != null)
+            {
+                showDialog(diagnostics);
+                return;
+            }
+
+            using (DiagnosticsForm dialog = new DiagnosticsForm(diagnostics))
+            {
+                dialog.ShowDialog(this);
+            }
+        }
+
         public void SetTasks(IReadOnlyList<DownloadTask> tasks)
         {
             List<string> selectedTaskIds = GetSelectedTaskIds();
@@ -739,7 +764,8 @@ namespace Desktop.UI.Forms
             out ToolStripMenuItem refresh,
             out ToolStripMenuItem cancel,
             out ToolStripMenuItem retry,
-            out ToolStripMenuItem upstreamCheck)
+            out ToolStripMenuItem upstreamCheck,
+            out ToolStripMenuItem diagnostics)
         {
             MenuStrip menu = new MenuStrip();
             menu.Name = "主菜单";
@@ -800,8 +826,16 @@ namespace Desktop.UI.Forms
                 "检查上游更新",
                 null,
                 UpstreamCheckClicked);
+            upstreamMenuItem.AccessibleName = "检查上游更新";
             ToolStripMenuItem toolsMenu = new ToolStripMenuItem("工具(&T)");
             toolsMenu.DropDownItems.Add(upstreamMenuItem);
+            ToolStripMenuItem diagnosticsMenuItem = CreateMenuItem(
+                "Diagnostics",
+                "引擎诊断",
+                null,
+                DiagnosticsClicked);
+            diagnosticsMenuItem.AccessibleName = "引擎诊断";
+            toolsMenu.DropDownItems.Add(diagnosticsMenuItem);
             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
                 "键盘说明",
@@ -814,6 +848,7 @@ namespace Desktop.UI.Forms
             menu.Items.Add(toolsMenu);
             menu.Items.Add(helpMenu);
             upstreamCheck = upstreamMenuItem;
+            diagnostics = diagnosticsMenuItem;
             return menu;
         }
 
@@ -912,6 +947,11 @@ namespace Desktop.UI.Forms
         private void UpstreamCheckClicked(object sender, EventArgs arguments)
         {
             UpstreamCheckRequested?.Invoke(sender, arguments);
+        }
+
+        private void DiagnosticsClicked(object sender, EventArgs arguments)
+        {
+            DiagnosticsRequested?.Invoke(sender, arguments);
         }
 
         private void SearchClicked(object sender, EventArgs arguments)
@@ -1088,6 +1128,13 @@ namespace Desktop.UI.Forms
             await RunPresenterOperation(() => _presenter.CheckUpstreamAsync()).ConfigureAwait(true);
         }
 
+        private async void PresenterDiagnostics(object sender, EventArgs arguments)
+        {
+            await RunPresenterOperation(() => _presenter.LoadDiagnosticsAsync()).ConfigureAwait(true);
+        }
+
+        internal Func<DiagnosticsInfo, DialogResult> ShowDiagnosticsDialogForTests { get; set; }
+
         internal Task ConnectionTestForTestsAsync()
         {
             return TestConnectionAsync();
@@ -1214,6 +1261,7 @@ namespace Desktop.UI.Forms
             bool searchActionsEnabled = !_isBusy && _search.Visible;
             bool queueActionsEnabled = !_isBusy && _refresh.Visible;
             _upstreamCheckMenu.Enabled = !_isBusy;
+            _diagnosticsMenu.Enabled = !_isBusy;
             bool searchCancellationEnabled = _presenter != null
                 && _presenter.CanCancelSearch
                 && _search.Visible;

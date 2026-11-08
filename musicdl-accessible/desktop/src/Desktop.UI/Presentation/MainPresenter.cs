@@ -503,6 +503,32 @@ namespace Desktop.UI.Presentation
             }
         }
 
+        public async Task LoadDiagnosticsAsync()
+        {
+            if (!BeginOperation())
+            {
+                return;
+            }
+
+            try
+            {
+                _view.StatusText = "正在获取引擎诊断...";
+                DiagnosticsInfo diagnostics = await _engineClient
+                    .GetDiagnosticsAsync(CancellationToken.None)
+                    .ConfigureAwait(true);
+                _view.ShowDiagnostics(diagnostics);
+                _view.StatusText = "引擎诊断已打开。";
+            }
+            catch (Exception exception)
+            {
+                _view.ErrorText = "获取引擎诊断失败：" + DescribeError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
         private void CompleteSearch(SearchJobStatus status)
         {
             Interlocked.Increment(ref _searchJobGeneration);

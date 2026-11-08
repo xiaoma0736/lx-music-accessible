@@ -54,6 +54,9 @@ public sealed class FakeEngineClient : IEngineClient
     public UpstreamCheck UpstreamCheck { get; set; }
     public Exception UpstreamCheckException { get; set; }
 
+    public DiagnosticsInfo DiagnosticsResult { get; set; }
+    public Exception DiagnosticsException { get; set; }
+
     public int StartSearchJobCalls { get; private set; }
     public int GetSearchJobCalls { get; private set; }
     public int CancelSearchJobCalls { get; private set; }
@@ -63,6 +66,7 @@ public sealed class FakeEngineClient : IEngineClient
     public int SourcesCalls { get; private set; }
     public int ListTasksCalls { get; private set; }
     public int UpstreamCheckCalls { get; private set; }
+    public int DiagnosticsCalls { get; private set; }
 
     public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
     {
@@ -174,6 +178,12 @@ public sealed class FakeEngineClient : IEngineClient
     {
         UpstreamCheckCalls++;
         return Result(UpstreamCheck, UpstreamCheckException);
+    }
+
+    public Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken)
+    {
+        DiagnosticsCalls++;
+        return Result(DiagnosticsResult, DiagnosticsException);
     }
 
     private static Task<T> Result<T>(T result, Exception exception)

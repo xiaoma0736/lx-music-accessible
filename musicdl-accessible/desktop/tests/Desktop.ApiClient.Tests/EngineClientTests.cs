@@ -96,6 +96,58 @@ namespace Desktop.ApiClient.Tests
         }
 
         [Fact]
+        public async Task GetDiagnosticsAsync_ReturnsAuthenticatedSnakeCasePayload()
+        {
+            var handler = CreateHandler(HttpStatusCode.OK, new
+            {
+                engine_version = "0.1.0",
+                api_version = "v1",
+                musicdl_version = "2.14.0",
+                python_version = "3.13.12",
+                python_executable = @"C:\Python\python.exe",
+                platform = "Windows",
+                engine_pid = 1234,
+                engine_uptime_seconds = 61,
+                engine_root = @"D:\engine",
+                download_directory = @"D:\Music",
+                download_directory_writable = true,
+                search_work_directory = @"D:\Search",
+                search_work_directory_writable = false,
+                upstream_project = "CharlesPikachu/musicdl",
+                upstream_locked_version = "2.14.0",
+                source_count = 7,
+                cookie_source_count = 2,
+                proxy_configured = false
+            });
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            DiagnosticsInfo result = await client.GetDiagnosticsAsync(CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
+            Assert.Equal("diagnostics", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(string.Empty, handler.LastRequest.RequestUri.Query);
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal("0.1.0", result.EngineVersion);
+            Assert.Equal("v1", result.ApiVersion);
+            Assert.Equal("2.14.0", result.MusicdlVersion);
+            Assert.Equal("3.13.12", result.PythonVersion);
+            Assert.Equal(@"C:\Python\python.exe", result.PythonExecutable);
+            Assert.Equal("Windows", result.Platform);
+            Assert.Equal(1234, result.EnginePid);
+            Assert.Equal(61, result.EngineUptimeSeconds);
+            Assert.Equal(@"D:\engine", result.EngineRoot);
+            Assert.Equal(@"D:\Music", result.DownloadDirectory);
+            Assert.True(result.DownloadDirectoryWritable);
+            Assert.Equal(@"D:\Search", result.SearchWorkDirectory);
+            Assert.False(result.SearchWorkDirectoryWritable);
+            Assert.Equal("CharlesPikachu/musicdl", result.UpstreamProject);
+            Assert.Equal("2.14.0", result.UpstreamLockedVersion);
+            Assert.Equal(7, result.SourceCount);
+            Assert.Equal(2, result.CookieSourceCount);
+            Assert.False(result.ProxyConfigured);
+        }
+
+        [Fact]
         public async Task SearchAsyncPostsRequestAndParsesResultsAndPartialFailures()
         {
             HttpResponseMessage response = CreateResponse(

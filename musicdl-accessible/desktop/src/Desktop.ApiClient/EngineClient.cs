@@ -50,6 +50,11 @@ namespace Desktop.ApiClient
             return await GetAsync<UpstreamCheck>("upstream/check", cancellation).ConfigureAwait(false);
         }
 
+        public Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken)
+        {
+            return GetAsync<DiagnosticsInfo>("diagnostics", cancellationToken);
+        }
+
         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
         {
             return PostAsync<DownloadTask>(

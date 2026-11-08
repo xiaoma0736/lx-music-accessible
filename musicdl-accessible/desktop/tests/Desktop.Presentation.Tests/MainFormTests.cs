@@ -111,11 +111,12 @@ namespace Desktop.Presentation.Tests
                     menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
                 ToolStripMenuItem toolsMenu = menu.Items.OfType<ToolStripMenuItem>()
                     .First(item => item.Text == "工具(&T)");
-                ToolStripMenuItem upstreamCheck = Assert.Single(toolsMenu.DropDownItems.OfType<ToolStripMenuItem>());
-                Assert.Equal("CheckUpstream", upstreamCheck.Name);
-                Assert.Equal("检查上游更新", upstreamCheck.Text);
-                Assert.Equal(Keys.None, upstreamCheck.ShortcutKeys);
-                Assert.True(upstreamCheck.Enabled);
+                ToolStripMenuItem[] toolsItems = toolsMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
+                Assert.Equal(new[] { "CheckUpstream", "Diagnostics" }, toolsItems.Select(item => item.Name).ToArray());
+                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.Text).ToArray());
+                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.AccessibleName).ToArray());
+                Assert.All(toolsItems, item => Assert.Equal(Keys.None, item.ShortcutKeys));
+                Assert.All(toolsItems, item => Assert.True(item.Enabled));
                 Assert.Equal(
                     new[] { "搜索", "下载队列" },
                     menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text.StartsWith("视图"))
@@ -1071,6 +1072,42 @@ namespace Desktop.Presentation.Tests
             }
         }
 
+
+        [Fact]
+        public void Tools_menu_opens_diagnostics_explicitly_without_shortcut_or_search_cancellation()
+        {
+            FakeEngineClient client = new FakeEngineClient
+            {
+                DiagnosticsResult = DiagnosticsFormTests.CreateDiagnostics()
+            };
+            using (MainForm form = CreateForm(client))
+            {
+                DiagnosticsInfo shown = null;
+                form.ShowDiagnosticsDialogForTests = diagnostics =>
+                {
+                    shown = diagnostics;
+                    return DialogResult.OK;
+                };
+                ToolStripMenuItem diagnosticsMenu = form.MainMenuForTests
+                    .Items
+                    .OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "工具(&T)")
+                    .DropDownItems
+                    .OfType<ToolStripMenuItem>()
+                    .Single(item => item.Name == "Diagnostics");
+
+                Assert.Equal("引擎诊断", diagnosticsMenu.Text);
+                Assert.Equal("引擎诊断", diagnosticsMenu.AccessibleName);
+                Assert.Equal(Keys.None, diagnosticsMenu.ShortcutKeys);
+                Assert.True(diagnosticsMenu.Enabled);
+
+                diagnosticsMenu.PerformClick();
+
+                Assert.Equal(1, client.DiagnosticsCalls);
+                Assert.Same(client.DiagnosticsResult, shown);
+                Assert.Equal(0, client.CancelSearchJobCalls);
+            }
+        }
 
         private static MainPresenter GetPresenter(MainForm form)
         {

@@ -13,6 +13,7 @@ namespace Desktop.UI.Presentation
         event EventHandler CancelRequested;
         event EventHandler RetryRequested;
         event EventHandler UpstreamCheckRequested;
+        event EventHandler DiagnosticsRequested;
 
         string Keyword { get; set; }
         string StatusText { set; }
@@ -27,6 +28,7 @@ namespace Desktop.UI.Presentation
         void SetSourceProgress(IReadOnlyList<SourceProgressItem> progress);
         void AppendSearchResults(IReadOnlyList<Song> songs);
         void SetTasks(IReadOnlyList<DownloadTask> tasks);
+        void ShowDiagnostics(DiagnosticsInfo diagnostics);
 
         IReadOnlyList<string> GetSelectedSourceIds();
         IReadOnlyList<string> GetSelectedSongIds();

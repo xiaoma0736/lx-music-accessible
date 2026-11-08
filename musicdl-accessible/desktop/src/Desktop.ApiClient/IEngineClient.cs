@@ -30,5 +30,7 @@ namespace Desktop.ApiClient
         Task<DownloadTask> RetryAsync(string taskId, CancellationToken cancellationToken);
 
         Task<UpstreamCheck> CheckUpstreamAsync(CancellationToken cancellationToken);
+
+        Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken);
     }
 }

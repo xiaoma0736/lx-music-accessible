@@ -12,6 +12,7 @@ public sealed class FakeMainView : IMainView
     public event EventHandler CancelRequested;
     public event EventHandler RetryRequested;
     public event EventHandler UpstreamCheckRequested;
+    public event EventHandler DiagnosticsRequested;
 
     public string Keyword { get; set; }
     public string StatusText { get; set; }
@@ -35,6 +36,7 @@ public sealed class FakeMainView : IMainView
     public IList<string> AppendedSongIds { get; } = new List<string>();
     public IList<IReadOnlyList<string>> SelectedSongIdsDuringAppendCalls { get; } = new List<IReadOnlyList<string>>();
     public IReadOnlyList<DownloadTask> Tasks { get; private set; } = new DownloadTask[0];
+    public IReadOnlyList<DiagnosticsInfo> DiagnosticsShown { get; private set; } = new DiagnosticsInfo[0];
 
     public IList<string> SelectedSourceIds { get; set; } = new List<string>();
     public IList<string> SelectedSongIds { get; set; } = new List<string>();
@@ -91,6 +93,11 @@ public sealed class FakeMainView : IMainView
         Tasks = Copy<DownloadTask>(tasks);
     }
 
+    public void ShowDiagnostics(DiagnosticsInfo diagnostics)
+    {
+        DiagnosticsShown = Copy(new[] { diagnostics });
+    }
+
     public IReadOnlyList<string> GetSelectedSourceIds()
     {
         return new List<string>(SelectedSourceIds);
@@ -139,6 +146,11 @@ public sealed class FakeMainView : IMainView
     public void RaiseUpstreamCheckRequested()
     {
         UpstreamCheckRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RaiseDiagnosticsRequested()
+    {
+        DiagnosticsRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private static IReadOnlyList<T> Copy<T>(IReadOnlyList<T> values)

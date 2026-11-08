@@ -1,12 +1,14 @@
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 import os
+import time
 from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from .diagnostics import DiagnosticsInfo, build_diagnostics
 from .error_catalog import ErrorCategory, normalize_failure
 from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
 from .errors import EngineError, EngineErrorCode
@@ -40,6 +42,7 @@ def create_app(
     download_dir: Optional[Path] = None,
     search_job_manager: SearchJobManager | None = None,
 ) -> FastAPI:
+    diagnostics_started_at = time.monotonic()
     download_dir = download_dir or os.getenv("ENGINE_DOWNLOAD_DIR") or Path("downloads")
     root_download_dir = Path(download_dir)
     runtime_app_data = configure_musicdl_runtime()
@@ -124,6 +127,16 @@ def create_app(
             engine_version="0.1.0",
             api_version="v1",
             musicdl_version=installed_musicdl_version(),
+        )
+
+    @app.get("/diagnostics", response_model=DiagnosticsInfo)
+    def diagnostics(_: None = Depends(authorized)) -> DiagnosticsInfo:
+        return build_diagnostics(
+            musicdl_version=installed_musicdl_version(),
+            download_dir=root_download_dir,
+            search_work_dir=adapter_work_dir,
+            sources=selected_adapter.sources(),
+            started_at=diagnostics_started_at,
         )
 
     @app.get("/sources", response_model=list[SourceInfo])

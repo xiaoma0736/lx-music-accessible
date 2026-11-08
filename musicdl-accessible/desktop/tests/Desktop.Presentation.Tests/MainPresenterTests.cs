@@ -420,6 +420,62 @@ public sealed class MainPresenterTests
     }
 
     [Fact]
+    public async Task LoadDiagnostics_fetches_safe_payload_and_shows_it()
+    {
+        DiagnosticsInfo diagnostics = new DiagnosticsInfo
+            {
+                EngineVersion = "0.1.0",
+                ApiVersion = "v1",
+                MusicdlVersion = "2.14.0",
+                PythonVersion = "3.13.12",
+                PythonExecutable = "C:/Python/python.exe",
+                Platform = "Windows",
+                EnginePid = 1234,
+                EngineUptimeSeconds = 61,
+                EngineRoot = "D:/engine",
+                DownloadDirectory = "D:/Music",
+                DownloadDirectoryWritable = true,
+                SearchWorkDirectory = "D:/Search",
+                SearchWorkDirectoryWritable = false,
+                UpstreamProject = "CharlesPikachu/musicdl",
+                UpstreamLockedVersion = "2.14.0",
+                SourceCount = 7,
+                CookieSourceCount = 2,
+                ProxyConfigured = false
+            };
+        var client = new FakeEngineClient { DiagnosticsResult = diagnostics };
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.LoadDiagnosticsAsync();
+
+        Assert.Equal(1, client.DiagnosticsCalls);
+        Assert.Same(diagnostics, view.DiagnosticsShown.Single());
+        Assert.Equal("引擎诊断已打开。", view.StatusText);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task Diagnostics_unknown_failure_is_type_only_and_does_not_open_dialog()
+    {
+        var client = new FakeEngineClient
+        {
+            DiagnosticsException = new InvalidOperationException("Cookie=session-secret password=secret")
+        };
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.LoadDiagnosticsAsync();
+
+        Assert.Equal(
+            "获取引擎诊断失败：发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
+            view.ErrorText);
+        Assert.DoesNotContain("secret", view.ErrorText);
+        Assert.Empty(view.DiagnosticsShown);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
     public async Task Poll_updates_visible_queue_tasks()
     {
         var client = new FakeEngineClient

@@ -1,0 +1,1445 @@
+diff --git a/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs b/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
+index 38ef5f0..8f340ac 100644
+--- a/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
++++ b/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
+@@ -50,6 +50,11 @@ namespace Desktop.ApiClient
+             return await GetAsync<UpstreamCheck>("upstream/check", cancellation).ConfigureAwait(false);
+         }
+ 
++        public Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken)
++        {
++            return GetAsync<DiagnosticsInfo>("diagnostics", cancellationToken);
++        }
++
+         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
+         {
+             return PostAsync<DownloadTask>(
+diff --git a/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs b/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
+index 2bba078..d6d3c87 100644
+--- a/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
++++ b/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
+@@ -30,5 +30,7 @@ namespace Desktop.ApiClient
+         Task<DownloadTask> RetryAsync(string taskId, CancellationToken cancellationToken);
+ 
+         Task<UpstreamCheck> CheckUpstreamAsync(CancellationToken cancellationToken);
++
++        Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken);
+     }
+ }
+diff --git a/musicdl-accessible/desktop/src/Desktop.Models/DiagnosticsModels.cs b/musicdl-accessible/desktop/src/Desktop.Models/DiagnosticsModels.cs
+new file mode 100644
+index 0000000..0c661bb
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.Models/DiagnosticsModels.cs
+@@ -0,0 +1,98 @@
++﻿using System;
++using Newtonsoft.Json;
++
++namespace Desktop.Models
++{
++    public sealed class DiagnosticsInfo
++    {
++        [JsonProperty("engine_version")]
++        public string EngineVersion { get; set; }
++
++        [JsonProperty("api_version")]
++        public string ApiVersion { get; set; }
++
++        [JsonProperty("musicdl_version")]
++        public string MusicdlVersion { get; set; }
++
++        [JsonProperty("python_version")]
++        public string PythonVersion { get; set; }
++
++        [JsonProperty("python_executable")]
++        public string PythonExecutable { get; set; }
++
++        [JsonProperty("platform")]
++        public string Platform { get; set; }
++
++        [JsonProperty("engine_pid")]
++        public int EnginePid { get; set; }
++
++        [JsonProperty("engine_uptime_seconds")]
++        public int EngineUptimeSeconds { get; set; }
++
++        [JsonProperty("engine_root")]
++        public string EngineRoot { get; set; }
++
++        [JsonProperty("download_directory")]
++        public string DownloadDirectory { get; set; }
++
++        [JsonProperty("download_directory_writable")]
++        public bool DownloadDirectoryWritable { get; set; }
++
++        [JsonProperty("search_work_directory")]
++        public string SearchWorkDirectory { get; set; }
++
++        [JsonProperty("search_work_directory_writable")]
++        public bool SearchWorkDirectoryWritable { get; set; }
++
++        [JsonProperty("upstream_project")]
++        public string UpstreamProject { get; set; }
++
++        [JsonProperty("upstream_locked_version")]
++        public string UpstreamLockedVersion { get; set; }
++
++        [JsonProperty("source_count")]
++        public int SourceCount { get; set; }
++
++        [JsonProperty("cookie_source_count")]
++        public int CookieSourceCount { get; set; }
++
++        [JsonProperty("proxy_configured")]
++        public bool ProxyConfigured { get; set; }
++
++        public string ToNormalizedText()
++        {
++            string[] lines = new[]
++            {
++                "引擎版本: " + Value(EngineVersion),
++                "API 版本: " + Value(ApiVersion),
++                "musicdl 版本: " + Value(MusicdlVersion),
++                "Python 版本: " + Value(PythonVersion),
++                "Python 路径: " + Value(PythonExecutable),
++                "平台: " + Value(Platform),
++                "引擎进程 ID: " + EnginePid.ToString(),
++                "引擎运行时间（秒）: " + EngineUptimeSeconds.ToString(),
++                "引擎根目录: " + Value(EngineRoot),
++                "下载目录: " + Value(DownloadDirectory),
++                "下载目录可写: " + YesNo(DownloadDirectoryWritable),
++                "搜索工作目录: " + Value(SearchWorkDirectory),
++                "搜索工作目录可写: " + YesNo(SearchWorkDirectoryWritable),
++                "上游项目: " + Value(UpstreamProject),
++                "上游锁定版本: " + Value(UpstreamLockedVersion),
++                "音源数量: " + SourceCount.ToString(),
++                "需要 Cookie 的音源数量: " + CookieSourceCount.ToString(),
++                "代理已配置: " + YesNo(ProxyConfigured)
++            };
++            return string.Join(Environment.NewLine, lines);
++        }
++
++        private static string Value(string value)
++        {
++            return value ?? string.Empty;
++        }
++
++        private static string YesNo(bool value)
++        {
++            return value ? "是" : "否";
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/DiagnosticsForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/DiagnosticsForm.cs
+new file mode 100644
+index 0000000..844e6e9
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/DiagnosticsForm.cs
+@@ -0,0 +1,188 @@
++﻿using System;
++using System.Drawing;
++using System.Windows.Forms;
++using System.Windows.Forms.Automation;
++using Desktop.Models;
++
++namespace Desktop.UI.Forms
++{
++    public sealed class DiagnosticsForm : Form
++    {
++        private readonly DiagnosticsInfo _diagnostics;
++        private readonly AccessibleLabel _diagnosticsLabel;
++        private readonly TextBox _diagnosticsText;
++        private readonly Label _copyStatus;
++        private readonly Button _copyButton;
++        private readonly Button _closeButton;
++
++        internal DiagnosticsForm(DiagnosticsInfo diagnostics)
++        {
++            if (diagnostics == null)
++            {
++                throw new ArgumentNullException(nameof(diagnostics));
++            }
++
++            _diagnostics = diagnostics;
++            Text = "引擎诊断";
++            AccessibleName = "引擎诊断";
++            FormBorderStyle = FormBorderStyle.Sizable;
++            MaximizeBox = true;
++            MinimizeBox = true;
++            ShowInTaskbar = false;
++            StartPosition = FormStartPosition.CenterParent;
++            Font = SystemFonts.MessageBoxFont;
++            AutoScaleMode = AutoScaleMode.Dpi;
++            MinimumSize = new Size(520, 380);
++            ClientSize = new Size(680, 500);
++
++            TableLayoutPanel layout = new TableLayoutPanel
++            {
++                Name = "DiagnosticsLayout",
++                Dock = DockStyle.Fill,
++                ColumnCount = 1,
++                RowCount = 4,
++                Padding = new Padding(12),
++                TabStop = false
++            };
++            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++
++            _diagnosticsLabel = new AccessibleLabel
++            {
++                Name = "DiagnosticsLabel",
++                Text = "引擎诊断信息",
++                AccessibleName = "引擎诊断信息",
++                UseMnemonic = false,
++                AutoSize = true,
++                TabIndex = 0,
++                TabStop = false
++            };
++
++            _diagnosticsText = new TextBox
++            {
++                Name = "DiagnosticsText",
++                AccessibleName = "引擎诊断信息",
++                Text = diagnostics.ToNormalizedText(),
++                Multiline = true,
++                ReadOnly = true,
++                ScrollBars = ScrollBars.Vertical,
++                WordWrap = false,
++                Dock = DockStyle.Fill,
++                TabIndex = 1
++            };
++
++            _copyStatus = new Label
++            {
++                Name = "CopyStatus",
++                AccessibleName = "复制状态",
++                Text = string.Empty,
++                AutoSize = true,
++                TabIndex = 4,
++                TabStop = false
++            };
++
++            _copyButton = new Button
++            {
++                Name = "CopyDiagnostics",
++                Text = "复制诊断信息",
++                AccessibleName = "复制诊断信息",
++                AutoSize = true,
++                TabIndex = 2
++            };
++            _copyButton.Click += OnCopyClicked;
++
++            _closeButton = new Button
++            {
++                Name = "CloseDiagnostics",
++                Text = "关闭",
++                AccessibleName = "关闭",
++                AutoSize = true,
++                TabIndex = 3
++            };
++            _closeButton.Click += OnCloseClicked;
++
++            FlowLayoutPanel buttonPanel = new FlowLayoutPanel
++            {
++                Name = "DiagnosticsButtonPanel",
++                FlowDirection = FlowDirection.LeftToRight,
++                WrapContents = false,
++                AutoSize = true,
++                TabStop = false
++            };
++            buttonPanel.Controls.Add(_copyButton);
++            buttonPanel.Controls.Add(_closeButton);
++
++            layout.Controls.Add(_diagnosticsLabel, 0, 0);
++            layout.Controls.Add(_diagnosticsText, 0, 1);
++            layout.Controls.Add(_copyStatus, 0, 2);
++            layout.Controls.Add(buttonPanel, 0, 3);
++            Controls.Add(layout);
++            _diagnosticsLabel.AssociatedControl = _diagnosticsText;
++            CancelButton = _closeButton;
++        }
++
++        internal Action<string> SetClipboardTextForTests { get; set; }
++
++        public string ResultMessage { get; private set; }
++
++        private void OnCopyClicked(object sender, EventArgs arguments)
++        {
++            CopyDiagnostics();
++        }
++
++        private void OnCloseClicked(object sender, EventArgs arguments)
++        {
++            CloseDiagnostics();
++        }
++
++        internal void CopyDiagnostics()
++        {
++            string text = _diagnostics.ToNormalizedText();
++            try
++            {
++                Action<string> setClipboard = SetClipboardTextForTests;
++                if (setClipboard != null)
++                {
++                    setClipboard(text);
++                }
++                else
++                {
++                    Clipboard.SetText(text);
++                }
++
++                Report("诊断信息已复制。");
++            }
++            catch (Exception)
++            {
++                Report("复制诊断信息失败。请手动选择并复制文本。");
++            }
++        }
++
++        internal void CloseDiagnostics()
++        {
++            DialogResult = DialogResult.Cancel;
++            Close();
++        }
++
++        private void Report(string message)
++        {
++            ResultMessage = message;
++            _copyStatus.Text = message;
++            try
++            {
++                _copyStatus.AccessibilityObject.RaiseAutomationNotification(
++                    AutomationNotificationKind.Other,
++                    AutomationNotificationProcessing.ImportantMostRecent,
++                    message);
++            }
++            catch (Exception)
++            {
++                // The visible status label remains the screen-reader fallback.
++                _copyStatus.Refresh();
++            }
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+index 5154161..4a5ce06 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+@@ -48,6 +48,7 @@ namespace Desktop.UI.Forms
+         private readonly ToolStripMenuItem _cancelSearchMenu;
+         private readonly ToolStripMenuItem _retryMenu;
+         private readonly ToolStripMenuItem _upstreamCheckMenu;
++        private readonly ToolStripMenuItem _diagnosticsMenu;
+ 
+         private MainPresenter _presenter;
+         private AppSettings _settings;
+@@ -73,6 +74,7 @@ namespace Desktop.UI.Forms
+         public event EventHandler CancelRequested;
+         public event EventHandler RetryRequested;
+         public event EventHandler UpstreamCheckRequested;
++        public event EventHandler DiagnosticsRequested;
+ 
+         public MainForm()
+             : this(new EngineClient("http://127.0.0.1:8765", string.Empty), new AppSettings(), new AppSettingsStore())
+@@ -117,7 +119,8 @@ namespace Desktop.UI.Forms
+                 out _refreshMenu,
+                 out _cancelMenu,
+                 out _retryMenu,
+-                out _upstreamCheckMenu);
++                out _upstreamCheckMenu,
++                out _diagnosticsMenu);
+             Controls.Add(_mainMenu);
+             MainMenuStrip = _mainMenu;
+ 
+@@ -197,6 +200,7 @@ namespace Desktop.UI.Forms
+             CancelRequested += PresenterCancel;
+             RetryRequested += PresenterRetry;
+             UpstreamCheckRequested += PresenterUpstreamCheck;
++            DiagnosticsRequested += PresenterDiagnostics;
+             Load += async (sender, arguments) =>
+             {
+                 ApplySettings(_settings);
+@@ -479,6 +483,27 @@ namespace Desktop.UI.Forms
+ 
+             _selectedSongIds = ids;
+         }
++
++        public void ShowDiagnostics(DiagnosticsInfo diagnostics)
++        {
++            if (diagnostics == null || IsDisposed || Disposing)
++            {
++                return;
++            }
++
++            Func<DiagnosticsInfo, DialogResult> showDialog = ShowDiagnosticsDialogForTests;
++            if (showDialog != null)
++            {
++                showDialog(diagnostics);
++                return;
++            }
++
++            using (DiagnosticsForm dialog = new DiagnosticsForm(diagnostics))
++            {
++                dialog.ShowDialog(this);
++            }
++        }
++
+         public void SetTasks(IReadOnlyList<DownloadTask> tasks)
+         {
+             List<string> selectedTaskIds = GetSelectedTaskIds();
+@@ -739,7 +764,8 @@ namespace Desktop.UI.Forms
+             out ToolStripMenuItem refresh,
+             out ToolStripMenuItem cancel,
+             out ToolStripMenuItem retry,
+-            out ToolStripMenuItem upstreamCheck)
++            out ToolStripMenuItem upstreamCheck,
++            out ToolStripMenuItem diagnostics)
+         {
+             MenuStrip menu = new MenuStrip();
+             menu.Name = "主菜单";
+@@ -800,8 +826,16 @@ namespace Desktop.UI.Forms
+                 "检查上游更新",
+                 null,
+                 UpstreamCheckClicked);
++            upstreamMenuItem.AccessibleName = "检查上游更新";
+             ToolStripMenuItem toolsMenu = new ToolStripMenuItem("工具(&T)");
+             toolsMenu.DropDownItems.Add(upstreamMenuItem);
++            ToolStripMenuItem diagnosticsMenuItem = CreateMenuItem(
++                "Diagnostics",
++                "引擎诊断",
++                null,
++                DiagnosticsClicked);
++            diagnosticsMenuItem.AccessibleName = "引擎诊断";
++            toolsMenu.DropDownItems.Add(diagnosticsMenuItem);
+             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
+             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
+                 "键盘说明",
+@@ -814,6 +848,7 @@ namespace Desktop.UI.Forms
+             menu.Items.Add(toolsMenu);
+             menu.Items.Add(helpMenu);
+             upstreamCheck = upstreamMenuItem;
++            diagnostics = diagnosticsMenuItem;
+             return menu;
+         }
+ 
+@@ -914,6 +949,11 @@ namespace Desktop.UI.Forms
+             UpstreamCheckRequested?.Invoke(sender, arguments);
+         }
+ 
++        private void DiagnosticsClicked(object sender, EventArgs arguments)
++        {
++            DiagnosticsRequested?.Invoke(sender, arguments);
++        }
++
+         private void SearchClicked(object sender, EventArgs arguments)
+         {
+             SearchRequested?.Invoke(sender, arguments);
+@@ -1088,6 +1128,13 @@ namespace Desktop.UI.Forms
+             await RunPresenterOperation(() => _presenter.CheckUpstreamAsync()).ConfigureAwait(true);
+         }
+ 
++        private async void PresenterDiagnostics(object sender, EventArgs arguments)
++        {
++            await RunPresenterOperation(() => _presenter.LoadDiagnosticsAsync()).ConfigureAwait(true);
++        }
++
++        internal Func<DiagnosticsInfo, DialogResult> ShowDiagnosticsDialogForTests { get; set; }
++
+         internal Task ConnectionTestForTestsAsync()
+         {
+             return TestConnectionAsync();
+@@ -1214,6 +1261,7 @@ namespace Desktop.UI.Forms
+             bool searchActionsEnabled = !_isBusy && _search.Visible;
+             bool queueActionsEnabled = !_isBusy && _refresh.Visible;
+             _upstreamCheckMenu.Enabled = !_isBusy;
++            _diagnosticsMenu.Enabled = !_isBusy;
+             bool searchCancellationEnabled = _presenter != null
+                 && _presenter.CanCancelSearch
+                 && _search.Visible;
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs
+index dc95773..33a242b 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs
+@@ -13,6 +13,7 @@ namespace Desktop.UI.Presentation
+         event EventHandler CancelRequested;
+         event EventHandler RetryRequested;
+         event EventHandler UpstreamCheckRequested;
++        event EventHandler DiagnosticsRequested;
+ 
+         string Keyword { get; set; }
+         string StatusText { set; }
+@@ -27,6 +28,7 @@ namespace Desktop.UI.Presentation
+         void SetSourceProgress(IReadOnlyList<SourceProgressItem> progress);
+         void AppendSearchResults(IReadOnlyList<Song> songs);
+         void SetTasks(IReadOnlyList<DownloadTask> tasks);
++        void ShowDiagnostics(DiagnosticsInfo diagnostics);
+ 
+         IReadOnlyList<string> GetSelectedSourceIds();
+         IReadOnlyList<string> GetSelectedSongIds();
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+index 9952906..3247a31 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+@@ -503,6 +503,32 @@ namespace Desktop.UI.Presentation
+             }
+         }
+ 
++        public async Task LoadDiagnosticsAsync()
++        {
++            if (!BeginOperation())
++            {
++                return;
++            }
++
++            try
++            {
++                _view.StatusText = "正在获取引擎诊断...";
++                DiagnosticsInfo diagnostics = await _engineClient
++                    .GetDiagnosticsAsync(CancellationToken.None)
++                    .ConfigureAwait(true);
++                _view.ShowDiagnostics(diagnostics);
++                _view.StatusText = "引擎诊断已打开。";
++            }
++            catch (Exception exception)
++            {
++                _view.ErrorText = "获取引擎诊断失败：" + DescribeError(exception);
++            }
++            finally
++            {
++                EndOperation();
++            }
++        }
++
+         private void CompleteSearch(SearchJobStatus status)
+         {
+             Interlocked.Increment(ref _searchJobGeneration);
+diff --git a/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs b/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
+index fb6d048..335ec16 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
+@@ -95,6 +95,58 @@ namespace Desktop.ApiClient.Tests
+             Assert.Equal("", result.Error);
+         }
+ 
++        [Fact]
++        public async Task GetDiagnosticsAsync_ReturnsAuthenticatedSnakeCasePayload()
++        {
++            var handler = CreateHandler(HttpStatusCode.OK, new
++            {
++                engine_version = "0.1.0",
++                api_version = "v1",
++                musicdl_version = "2.14.0",
++                python_version = "3.13.12",
++                python_executable = @"C:\Python\python.exe",
++                platform = "Windows",
++                engine_pid = 1234,
++                engine_uptime_seconds = 61,
++                engine_root = @"D:\engine",
++                download_directory = @"D:\Music",
++                download_directory_writable = true,
++                search_work_directory = @"D:\Search",
++                search_work_directory_writable = false,
++                upstream_project = "CharlesPikachu/musicdl",
++                upstream_locked_version = "2.14.0",
++                source_count = 7,
++                cookie_source_count = 2,
++                proxy_configured = false
++            });
++            var client = new EngineClient(BaseUrl, Token, handler);
++
++            DiagnosticsInfo result = await client.GetDiagnosticsAsync(CancellationToken.None);
++
++            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
++            Assert.Equal("diagnostics", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
++            Assert.Equal(string.Empty, handler.LastRequest.RequestUri.Query);
++            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
++            Assert.Equal("0.1.0", result.EngineVersion);
++            Assert.Equal("v1", result.ApiVersion);
++            Assert.Equal("2.14.0", result.MusicdlVersion);
++            Assert.Equal("3.13.12", result.PythonVersion);
++            Assert.Equal(@"C:\Python\python.exe", result.PythonExecutable);
++            Assert.Equal("Windows", result.Platform);
++            Assert.Equal(1234, result.EnginePid);
++            Assert.Equal(61, result.EngineUptimeSeconds);
++            Assert.Equal(@"D:\engine", result.EngineRoot);
++            Assert.Equal(@"D:\Music", result.DownloadDirectory);
++            Assert.True(result.DownloadDirectoryWritable);
++            Assert.Equal(@"D:\Search", result.SearchWorkDirectory);
++            Assert.False(result.SearchWorkDirectoryWritable);
++            Assert.Equal("CharlesPikachu/musicdl", result.UpstreamProject);
++            Assert.Equal("2.14.0", result.UpstreamLockedVersion);
++            Assert.Equal(7, result.SourceCount);
++            Assert.Equal(2, result.CookieSourceCount);
++            Assert.False(result.ProxyConfigured);
++        }
++
+         [Fact]
+         public async Task SearchAsyncPostsRequestAndParsesResultsAndPartialFailures()
+         {
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Models.Tests/DiagnosticsModelTests.cs b/musicdl-accessible/desktop/tests/Desktop.Models.Tests/DiagnosticsModelTests.cs
+new file mode 100644
+index 0000000..321fe11
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Models.Tests/DiagnosticsModelTests.cs
+@@ -0,0 +1,113 @@
++﻿using System;
++using System.Linq;
++using Desktop.Models;
++using Newtonsoft.Json;
++using Newtonsoft.Json.Linq;
++using Xunit;
++
++public sealed class DiagnosticsModelTests
++{
++    [Fact]
++    public void Diagnostics_deserializes_exact_snake_case_contract()
++    {
++        const string json = @"{
++""engine_version"": ""0.1.0"",
++""api_version"": ""v1"",
++""musicdl_version"": ""2.14.0"",
++""python_version"": ""3.13.12"",
++""python_executable"": ""C:/Python/python.exe"",
++""platform"": ""Windows"",
++""engine_pid"": 1234,
++""engine_uptime_seconds"": 61,
++""engine_root"": ""D:/engine"",
++""download_directory"": ""D:/Music"",
++""download_directory_writable"": true,
++""search_work_directory"": ""D:/Search"",
++""search_work_directory_writable"": false,
++""upstream_project"": ""CharlesPikachu/musicdl"",
++""upstream_locked_version"": ""2.14.0"",
++""source_count"": 7,
++""cookie_source_count"": 2,
++""proxy_configured"": false
++}";
++
++        DiagnosticsInfo diagnostics = JsonConvert.DeserializeObject<DiagnosticsInfo>(json);
++        JObject serialized = JObject.Parse(JsonConvert.SerializeObject(diagnostics));
++
++        Assert.Equal(
++            new[]
++            {
++                "engine_version", "api_version", "musicdl_version", "python_version",
++                "python_executable", "platform", "engine_pid", "engine_uptime_seconds",
++                "engine_root", "download_directory", "download_directory_writable",
++                "search_work_directory", "search_work_directory_writable",
++                "upstream_project", "upstream_locked_version", "source_count",
++                "cookie_source_count", "proxy_configured"
++            },
++            serialized.Properties().Select(property => property.Name).ToArray());
++        Assert.Equal("0.1.0", diagnostics.EngineVersion);
++        Assert.Equal(1234, diagnostics.EnginePid);
++        Assert.Equal(61, diagnostics.EngineUptimeSeconds);
++        Assert.True(diagnostics.DownloadDirectoryWritable);
++        Assert.False(diagnostics.SearchWorkDirectoryWritable);
++        Assert.Equal(7, diagnostics.SourceCount);
++        Assert.Equal(2, diagnostics.CookieSourceCount);
++        Assert.False(diagnostics.ProxyConfigured);
++    }
++
++    [Fact]
++    public void Normalized_text_contains_every_safe_field_once_with_platform_newlines()
++    {
++        string text = CreateDiagnostics().ToNormalizedText();
++
++        Assert.Equal(
++            new[]
++            {
++                "引擎版本: 0.1.0",
++                "API 版本: v1",
++                "musicdl 版本: 2.14.0",
++                "Python 版本: 3.13.12",
++                "Python 路径: C:/Python/python.exe",
++                "平台: Windows",
++                "引擎进程 ID: 1234",
++                "引擎运行时间（秒）: 61",
++                "引擎根目录: D:/engine",
++                "下载目录: D:/Music",
++                "下载目录可写: 是",
++                "搜索工作目录: D:/Search",
++                "搜索工作目录可写: 否",
++                "上游项目: CharlesPikachu/musicdl",
++                "上游锁定版本: 2.14.0",
++                "音源数量: 7",
++                "需要 Cookie 的音源数量: 2",
++                "代理已配置: 否"
++            },
++            text.Split(new[] { Environment.NewLine }, StringSplitOptions.None));
++        Assert.DoesNotContain("token", text, StringComparison.OrdinalIgnoreCase);
++    }
++
++    internal static DiagnosticsInfo CreateDiagnostics()
++    {
++        return new DiagnosticsInfo
++        {
++            EngineVersion = "0.1.0",
++            ApiVersion = "v1",
++            MusicdlVersion = "2.14.0",
++            PythonVersion = "3.13.12",
++            PythonExecutable = "C:/Python/python.exe",
++            Platform = "Windows",
++            EnginePid = 1234,
++            EngineUptimeSeconds = 61,
++            EngineRoot = "D:/engine",
++            DownloadDirectory = "D:/Music",
++            DownloadDirectoryWritable = true,
++            SearchWorkDirectory = "D:/Search",
++            SearchWorkDirectoryWritable = false,
++            UpstreamProject = "CharlesPikachu/musicdl",
++            UpstreamLockedVersion = "2.14.0",
++            SourceCount = 7,
++            CookieSourceCount = 2,
++            ProxyConfigured = false
++        };
++    }
++}
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/DiagnosticsFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/DiagnosticsFormTests.cs
+new file mode 100644
+index 0000000..b9f5d62
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/DiagnosticsFormTests.cs
+@@ -0,0 +1,114 @@
++﻿using System;
++using System.Linq;
++using System.Windows.Forms;
++using Desktop.Models;
++using Desktop.UI.Forms;
++using Xunit;
++
++namespace Desktop.Presentation.Tests
++{
++    public sealed class DiagnosticsFormTests
++    {
++        [Fact]
++        public void Diagnostics_form_uses_accessible_read_only_contract()
++        {
++            using (DiagnosticsForm form = new DiagnosticsForm(CreateDiagnostics()))
++            {
++                Assert.Equal("引擎诊断", form.Text);
++                Assert.Equal("引擎诊断", form.AccessibleName);
++                Assert.False(form.ShowInTaskbar);
++
++                AccessibleLabel label = Find<AccessibleLabel>(form, "DiagnosticsLabel");
++                TextBox text = Find<TextBox>(form, "DiagnosticsText");
++                Label copyStatus = Find<Label>(form, "CopyStatus");
++                Button copy = Find<Button>(form, "CopyDiagnostics");
++                Button close = Find<Button>(form, "CloseDiagnostics");
++
++                Assert.Equal("引擎诊断信息", label.Text);
++                Assert.Equal("引擎诊断信息", label.AccessibleName);
++                Assert.False(label.UseMnemonic);
++                Assert.False(label.TabStop);
++                Assert.Equal(0, label.TabIndex);
++                Assert.Same(text, label.AssociatedControl);
++
++                Assert.True(text.ReadOnly);
++                Assert.True(text.Multiline);
++                Assert.Equal(ScrollBars.Vertical, text.ScrollBars);
++                Assert.Equal("引擎诊断信息", text.AccessibleName);
++                Assert.True(text.TabStop);
++                Assert.Equal(1, text.TabIndex);
++                Assert.Equal(CreateDiagnostics().ToNormalizedText(), text.Text);
++
++                Assert.Equal("复制状态", copyStatus.AccessibleName);
++                Assert.False(copyStatus.TabStop);
++                Assert.Equal("复制诊断信息", copy.Text);
++                Assert.Equal("复制诊断信息", copy.AccessibleName);
++                Assert.True(copy.TabStop);
++                Assert.Equal(2, copy.TabIndex);
++
++                Assert.Equal("关闭", close.Text);
++                Assert.Equal("关闭", close.AccessibleName);
++                Assert.True(close.TabStop);
++                Assert.Equal(3, close.TabIndex);
++                Assert.Same(close, (Control)form.CancelButton);
++            }
++        }
++
++        [Fact]
++        public void Copy_button_uses_normalized_text_and_reports_accessible_status()
++        {
++            using (DiagnosticsForm form = new DiagnosticsForm(CreateDiagnostics()))
++            {
++                string copied = null;
++                form.SetClipboardTextForTests = value => copied = value;
++
++                form.CopyDiagnostics();
++
++                Assert.Equal(CreateDiagnostics().ToNormalizedText(), copied);
++                Assert.Equal("诊断信息已复制。", form.ResultMessage);
++                Assert.Equal("诊断信息已复制。", Find<Label>(form, "CopyStatus").Text);
++            }
++        }
++
++        [Fact]
++        public void Close_button_closes_dialog()
++        {
++            using (DiagnosticsForm form = new DiagnosticsForm(CreateDiagnostics()))
++            {
++                form.CloseDiagnostics();
++
++                Assert.Equal(DialogResult.Cancel, form.DialogResult);
++            }
++        }
++
++        internal static DiagnosticsInfo CreateDiagnostics()
++        {
++            return new Desktop.Models.DiagnosticsInfo
++            {
++                EngineVersion = "0.1.0",
++                ApiVersion = "v1",
++                MusicdlVersion = "2.14.0",
++                PythonVersion = "3.13.12",
++                PythonExecutable = "C:/Python/python.exe",
++                Platform = "Windows",
++                EnginePid = 1234,
++                EngineUptimeSeconds = 61,
++                EngineRoot = "D:/engine",
++                DownloadDirectory = "D:/Music",
++                DownloadDirectoryWritable = true,
++                SearchWorkDirectory = "D:/Search",
++                SearchWorkDirectoryWritable = false,
++                UpstreamProject = "CharlesPikachu/musicdl",
++                UpstreamLockedVersion = "2.14.0",
++                SourceCount = 7,
++                CookieSourceCount = 2,
++                ProxyConfigured = false
++            };
++        }
++
++        private static T Find<T>(Control owner, string name) where T : Control
++        {
++            return owner.Controls.Find(name, true).OfType<T>().Single();
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
+index c535e67..2012fc6 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
+@@ -54,6 +54,9 @@ public sealed class FakeEngineClient : IEngineClient
+     public UpstreamCheck UpstreamCheck { get; set; }
+     public Exception UpstreamCheckException { get; set; }
+ 
++    public DiagnosticsInfo DiagnosticsResult { get; set; }
++    public Exception DiagnosticsException { get; set; }
++
+     public int StartSearchJobCalls { get; private set; }
+     public int GetSearchJobCalls { get; private set; }
+     public int CancelSearchJobCalls { get; private set; }
+@@ -63,6 +66,7 @@ public sealed class FakeEngineClient : IEngineClient
+     public int SourcesCalls { get; private set; }
+     public int ListTasksCalls { get; private set; }
+     public int UpstreamCheckCalls { get; private set; }
++    public int DiagnosticsCalls { get; private set; }
+ 
+     public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
+     {
+@@ -176,6 +180,12 @@ public sealed class FakeEngineClient : IEngineClient
+         return Result(UpstreamCheck, UpstreamCheckException);
+     }
+ 
++    public Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken)
++    {
++        DiagnosticsCalls++;
++        return Result(DiagnosticsResult, DiagnosticsException);
++    }
++
+     private static Task<T> Result<T>(T result, Exception exception)
+     {
+         if (exception != null)
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs
+index c3615bf..d32b410 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs
+@@ -12,6 +12,7 @@ public sealed class FakeMainView : IMainView
+     public event EventHandler CancelRequested;
+     public event EventHandler RetryRequested;
+     public event EventHandler UpstreamCheckRequested;
++    public event EventHandler DiagnosticsRequested;
+ 
+     public string Keyword { get; set; }
+     public string StatusText { get; set; }
+@@ -35,6 +36,7 @@ public sealed class FakeMainView : IMainView
+     public IList<string> AppendedSongIds { get; } = new List<string>();
+     public IList<IReadOnlyList<string>> SelectedSongIdsDuringAppendCalls { get; } = new List<IReadOnlyList<string>>();
+     public IReadOnlyList<DownloadTask> Tasks { get; private set; } = new DownloadTask[0];
++    public IReadOnlyList<DiagnosticsInfo> DiagnosticsShown { get; private set; } = new DiagnosticsInfo[0];
+ 
+     public IList<string> SelectedSourceIds { get; set; } = new List<string>();
+     public IList<string> SelectedSongIds { get; set; } = new List<string>();
+@@ -91,6 +93,11 @@ public sealed class FakeMainView : IMainView
+         Tasks = Copy<DownloadTask>(tasks);
+     }
+ 
++    public void ShowDiagnostics(DiagnosticsInfo diagnostics)
++    {
++        DiagnosticsShown = Copy(new[] { diagnostics });
++    }
++
+     public IReadOnlyList<string> GetSelectedSourceIds()
+     {
+         return new List<string>(SelectedSourceIds);
+@@ -141,6 +148,11 @@ public sealed class FakeMainView : IMainView
+         UpstreamCheckRequested?.Invoke(this, EventArgs.Empty);
+     }
+ 
++    public void RaiseDiagnosticsRequested()
++    {
++        DiagnosticsRequested?.Invoke(this, EventArgs.Empty);
++    }
++
+     private static IReadOnlyList<T> Copy<T>(IReadOnlyList<T> values)
+     {
+         if (values == null)
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+index 1826933..e0b8dc9 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+@@ -111,11 +111,12 @@ namespace Desktop.Presentation.Tests
+                     menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text).ToArray());
+                 ToolStripMenuItem toolsMenu = menu.Items.OfType<ToolStripMenuItem>()
+                     .First(item => item.Text == "工具(&T)");
+-                ToolStripMenuItem upstreamCheck = Assert.Single(toolsMenu.DropDownItems.OfType<ToolStripMenuItem>());
+-                Assert.Equal("CheckUpstream", upstreamCheck.Name);
+-                Assert.Equal("检查上游更新", upstreamCheck.Text);
+-                Assert.Equal(Keys.None, upstreamCheck.ShortcutKeys);
+-                Assert.True(upstreamCheck.Enabled);
++                ToolStripMenuItem[] toolsItems = toolsMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
++                Assert.Equal(new[] { "CheckUpstream", "Diagnostics" }, toolsItems.Select(item => item.Name).ToArray());
++                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.Text).ToArray());
++                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.AccessibleName).ToArray());
++                Assert.All(toolsItems, item => Assert.Equal(Keys.None, item.ShortcutKeys));
++                Assert.All(toolsItems, item => Assert.True(item.Enabled));
+                 Assert.Equal(
+                     new[] { "搜索", "下载队列" },
+                     menu.Items.OfType<ToolStripMenuItem>().First(item => item.Text.StartsWith("视图"))
+@@ -1072,6 +1073,42 @@ namespace Desktop.Presentation.Tests
+         }
+ 
+ 
++        [Fact]
++        public void Tools_menu_opens_diagnostics_explicitly_without_shortcut_or_search_cancellation()
++        {
++            FakeEngineClient client = new FakeEngineClient
++            {
++                DiagnosticsResult = DiagnosticsFormTests.CreateDiagnostics()
++            };
++            using (MainForm form = CreateForm(client))
++            {
++                DiagnosticsInfo shown = null;
++                form.ShowDiagnosticsDialogForTests = diagnostics =>
++                {
++                    shown = diagnostics;
++                    return DialogResult.OK;
++                };
++                ToolStripMenuItem diagnosticsMenu = form.MainMenuForTests
++                    .Items
++                    .OfType<ToolStripMenuItem>()
++                    .Single(item => item.Text == "工具(&T)")
++                    .DropDownItems
++                    .OfType<ToolStripMenuItem>()
++                    .Single(item => item.Name == "Diagnostics");
++
++                Assert.Equal("引擎诊断", diagnosticsMenu.Text);
++                Assert.Equal("引擎诊断", diagnosticsMenu.AccessibleName);
++                Assert.Equal(Keys.None, diagnosticsMenu.ShortcutKeys);
++                Assert.True(diagnosticsMenu.Enabled);
++
++                diagnosticsMenu.PerformClick();
++
++                Assert.Equal(1, client.DiagnosticsCalls);
++                Assert.Same(client.DiagnosticsResult, shown);
++                Assert.Equal(0, client.CancelSearchJobCalls);
++            }
++        }
++
+         private static MainPresenter GetPresenter(MainForm form)
+         {
+             FieldInfo field = typeof(MainForm).GetField(
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+index 18b66a4..7dfd114 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+@@ -419,6 +419,62 @@ public sealed class MainPresenterTests
+         Assert.DoesNotContain("secret", view.StatusText);
+     }
+ 
++    [Fact]
++    public async Task LoadDiagnostics_fetches_safe_payload_and_shows_it()
++    {
++        DiagnosticsInfo diagnostics = new DiagnosticsInfo
++            {
++                EngineVersion = "0.1.0",
++                ApiVersion = "v1",
++                MusicdlVersion = "2.14.0",
++                PythonVersion = "3.13.12",
++                PythonExecutable = "C:/Python/python.exe",
++                Platform = "Windows",
++                EnginePid = 1234,
++                EngineUptimeSeconds = 61,
++                EngineRoot = "D:/engine",
++                DownloadDirectory = "D:/Music",
++                DownloadDirectoryWritable = true,
++                SearchWorkDirectory = "D:/Search",
++                SearchWorkDirectoryWritable = false,
++                UpstreamProject = "CharlesPikachu/musicdl",
++                UpstreamLockedVersion = "2.14.0",
++                SourceCount = 7,
++                CookieSourceCount = 2,
++                ProxyConfigured = false
++            };
++        var client = new FakeEngineClient { DiagnosticsResult = diagnostics };
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        await presenter.LoadDiagnosticsAsync();
++
++        Assert.Equal(1, client.DiagnosticsCalls);
++        Assert.Same(diagnostics, view.DiagnosticsShown.Single());
++        Assert.Equal("引擎诊断已打开。", view.StatusText);
++        Assert.False(view.IsBusy);
++    }
++
++    [Fact]
++    public async Task Diagnostics_unknown_failure_is_type_only_and_does_not_open_dialog()
++    {
++        var client = new FakeEngineClient
++        {
++            DiagnosticsException = new InvalidOperationException("Cookie=session-secret password=secret")
++        };
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        await presenter.LoadDiagnosticsAsync();
++
++        Assert.Equal(
++            "获取引擎诊断失败：发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
++            view.ErrorText);
++        Assert.DoesNotContain("secret", view.ErrorText);
++        Assert.Empty(view.DiagnosticsShown);
++        Assert.False(view.IsBusy);
++    }
++
+     [Fact]
+     public async Task Poll_updates_visible_queue_tasks()
+     {
+diff --git a/musicdl-accessible/engine/engine/app.py b/musicdl-accessible/engine/engine/app.py
+index 8b398fd..cf01758 100644
+--- a/musicdl-accessible/engine/engine/app.py
++++ b/musicdl-accessible/engine/engine/app.py
+@@ -1,12 +1,14 @@
+ from importlib.metadata import PackageNotFoundError, version
+ from pathlib import Path
+ import os
++import time
+ from typing import Annotated, Optional
+ 
+ from fastapi import Depends, FastAPI, Header, Request
+ from fastapi.responses import FileResponse, JSONResponse
+ from pydantic import BaseModel
+ 
++from .diagnostics import DiagnosticsInfo, build_diagnostics
+ from .error_catalog import ErrorCategory, normalize_failure
+ from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
+ from .errors import EngineError, EngineErrorCode
+@@ -40,6 +42,7 @@ def create_app(
+     download_dir: Optional[Path] = None,
+     search_job_manager: SearchJobManager | None = None,
+ ) -> FastAPI:
++    diagnostics_started_at = time.monotonic()
+     download_dir = download_dir or os.getenv("ENGINE_DOWNLOAD_DIR") or Path("downloads")
+     root_download_dir = Path(download_dir)
+     runtime_app_data = configure_musicdl_runtime()
+@@ -126,6 +129,16 @@ def create_app(
+             musicdl_version=installed_musicdl_version(),
+         )
+ 
++    @app.get("/diagnostics", response_model=DiagnosticsInfo)
++    def diagnostics(_: None = Depends(authorized)) -> DiagnosticsInfo:
++        return build_diagnostics(
++            musicdl_version=installed_musicdl_version(),
++            download_dir=root_download_dir,
++            search_work_dir=adapter_work_dir,
++            sources=selected_adapter.sources(),
++            started_at=diagnostics_started_at,
++        )
++
+     @app.get("/sources", response_model=list[SourceInfo])
+     def sources(_: None = Depends(authorized)) -> list[SourceInfo]:
+         return selected_adapter.sources()
+diff --git a/musicdl-accessible/engine/engine/diagnostics.py b/musicdl-accessible/engine/engine/diagnostics.py
+new file mode 100644
+index 0000000..c3b3724
+--- /dev/null
++++ b/musicdl-accessible/engine/engine/diagnostics.py
+@@ -0,0 +1,88 @@
++﻿import os
++import platform
++import sys
++import time
++import uuid
++from pathlib import Path
++from typing import Callable, Iterable
++
++from pydantic import BaseModel, Field
++
++from .models import SourceInfo
++from . import upstream as upstream_module
++
++
++ENGINE_ROOT = Path(__file__).resolve().parents[1]
++
++
++class DiagnosticsInfo(BaseModel):
++    engine_version: str
++    api_version: str
++    musicdl_version: str
++    python_version: str
++    python_executable: str
++    platform: str
++    engine_pid: int
++    engine_uptime_seconds: int = Field(ge=0)
++    engine_root: str
++    download_directory: str
++    download_directory_writable: bool
++    search_work_directory: str
++    search_work_directory_writable: bool
++    upstream_project: str
++    upstream_locked_version: str
++    source_count: int = Field(ge=0)
++    cookie_source_count: int = Field(ge=0)
++    proxy_configured: bool
++
++
++def probe_directory_writability(directory: Path) -> bool:
++    """Create and delete one uniquely named file without exposing failures."""
++    target = Path(directory)
++    probe_path = target / f"musicdl-diagnostic-{uuid.uuid4().hex}.tmp"
++    try:
++        if not target.is_dir():
++            return False
++        with probe_path.open("xb") as probe_file:
++            probe_file.write(b"musicdl diagnostics writability probe")
++        probe_path.unlink()
++        return not probe_path.exists()
++    except (OSError, ValueError):
++        return False
++
++
++def build_diagnostics(
++    *,
++    musicdl_version: str,
++    download_dir: Path,
++    search_work_dir: Path,
++    sources: Iterable[SourceInfo],
++    started_at: float | None = None,
++    now: float | None = None,
++    monotonic: Callable[[], float] = time.monotonic,
++) -> DiagnosticsInfo:
++    current = monotonic() if now is None else now
++    started = monotonic() if started_at is None else started_at
++    lock = upstream_module.read_lock(upstream_module.LOCK_PATH)
++    source_metadata = list(sources)
++
++    return DiagnosticsInfo(
++        engine_version="0.1.0",
++        api_version="v1",
++        musicdl_version=str(musicdl_version),
++        python_version=platform.python_version(),
++        python_executable=sys.executable or "",
++        platform=platform.platform(),
++        engine_pid=os.getpid(),
++        engine_uptime_seconds=max(0, int(current - started)),
++        engine_root=str(ENGINE_ROOT),
++        download_directory=str(Path(download_dir)),
++        download_directory_writable=probe_directory_writability(Path(download_dir)),
++        search_work_directory=str(Path(search_work_dir)),
++        search_work_directory_writable=probe_directory_writability(Path(search_work_dir)),
++        upstream_project=str(lock.get("project", "")),
++        upstream_locked_version=str(lock.get("stable_version", "")),
++        source_count=len(source_metadata),
++        cookie_source_count=sum(1 for source in source_metadata if source.requires_cookie),
++        proxy_configured=False,
++    )
+diff --git a/musicdl-accessible/engine/tests/test_diagnostics.py b/musicdl-accessible/engine/tests/test_diagnostics.py
+new file mode 100644
+index 0000000..c8de382
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_diagnostics.py
+@@ -0,0 +1,101 @@
++﻿from pathlib import Path
++
++from engine import diagnostics
++from engine.diagnostics import build_diagnostics, probe_directory_writability
++from engine.models import SourceInfo
++
++
++def source(source_id: str, requires_cookie: bool) -> SourceInfo:
++    return SourceInfo(
++        id=source_id,
++        display_name=source_id,
++        requires_cookie=requires_cookie,
++    )
++
++
++def test_build_diagnostics_uses_injected_monotonic_clock_and_source_metadata(
++    tmp_path,
++    monkeypatch,
++):
++    download_dir = tmp_path / "downloads"
++    search_dir = tmp_path / "search-work"
++    download_dir.mkdir()
++    search_dir.mkdir()
++    monkeypatch.setattr(
++        diagnostics.upstream_module,
++        "read_lock",
++        lambda path: {"project": "CharlesPikachu/musicdl", "stable_version": "2.14.0"},
++    )
++
++    info = build_diagnostics(
++        musicdl_version="2.14.0",
++        download_dir=download_dir,
++        search_work_dir=search_dir,
++        sources=[source("MiguMusicClient", False), source("QQMusicClient", True)],
++        started_at=100.25,
++        now=123.7,
++        monotonic=lambda: 999,
++    )
++
++    assert info.engine_uptime_seconds == 23
++    assert info.download_directory == str(download_dir)
++    assert info.search_work_directory == str(search_dir)
++    assert info.download_directory_writable is True
++    assert info.search_work_directory_writable is True
++    assert info.upstream_project == "CharlesPikachu/musicdl"
++    assert info.upstream_locked_version == "2.14.0"
++    assert info.source_count == 2
++    assert info.cookie_source_count == 1
++    assert info.proxy_configured is False
++    assert list(info.model_dump()) == [
++        "engine_version",
++        "api_version",
++        "musicdl_version",
++        "python_version",
++        "python_executable",
++        "platform",
++        "engine_pid",
++        "engine_uptime_seconds",
++        "engine_root",
++        "download_directory",
++        "download_directory_writable",
++        "search_work_directory",
++        "search_work_directory_writable",
++        "upstream_project",
++        "upstream_locked_version",
++        "source_count",
++        "cookie_source_count",
++        "proxy_configured",
++    ]
++
++
++def test_uptime_never_becomes_negative_when_monotonic_time_moves_backwards(tmp_path):
++    info = build_diagnostics(
++        musicdl_version="not installed",
++        download_dir=tmp_path,
++        search_work_dir=tmp_path,
++        sources=[],
++        started_at=100,
++        now=99,
++        monotonic=lambda: 0,
++    )
++
++    assert info.engine_uptime_seconds == 0
++
++
++def test_probe_creates_and_removes_one_unique_file(tmp_path):
++    before = set(tmp_path.iterdir())
++
++    assert probe_directory_writability(tmp_path) is True
++    assert set(tmp_path.iterdir()) == before
++
++
++def test_probe_returns_false_without_exceptions_for_invalid_or_missing_targets(tmp_path):
++    missing = tmp_path / "missing"
++    regular_file = tmp_path / "file.txt"
++    regular_file.write_text("not a directory", encoding="utf-8")
++
++    assert probe_directory_writability(missing) is False
++    assert probe_directory_writability(regular_file) is False
++    assert not missing.exists()
++    assert regular_file.read_text(encoding="utf-8") == "not a directory"
+diff --git a/musicdl-accessible/engine/tests/test_diagnostics_api.py b/musicdl-accessible/engine/tests/test_diagnostics_api.py
+new file mode 100644
+index 0000000..4d94764
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_diagnostics_api.py
+@@ -0,0 +1,163 @@
++﻿import shutil
++import time
++
++from fastapi.testclient import TestClient
++
++from engine.adapter import FakeMusicDLAdapter
++from engine.app import create_app
++
++AUTH = {"X-Engine-Token": "test-token"}
++EXPECTED_FIELDS = [
++    "engine_version",
++    "api_version",
++    "musicdl_version",
++    "python_version",
++    "python_executable",
++    "platform",
++    "engine_pid",
++    "engine_uptime_seconds",
++    "engine_root",
++    "download_directory",
++    "download_directory_writable",
++    "search_work_directory",
++    "search_work_directory_writable",
++    "upstream_project",
++    "upstream_locked_version",
++    "source_count",
++    "cookie_source_count",
++    "proxy_configured",
++]
++
++
++class CookieCapableAdapter(FakeMusicDLAdapter):
++    def sources(self):
++        return [
++            type(self).source("MiguMusicClient", False),
++            type(self).source("QQMusicClient", True),
++        ]
++
++    @staticmethod
++    def source(source_id, requires_cookie):
++        from engine.models import SourceInfo
++
++        return SourceInfo(
++            id=source_id,
++            display_name=source_id,
++            requires_cookie=requires_cookie,
++        )
++
++
++def test_diagnostics_requires_authentication(tmp_path):
++    app = create_app(
++        adapter=FakeMusicDLAdapter(),
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++    )
++    with TestClient(app) as client:
++        response = client.get("/diagnostics")
++
++    assert response.status_code == 401
++
++
++def test_diagnostics_returns_exact_contract_source_counts_and_versions(tmp_path):
++    download_dir = tmp_path / "downloads"
++    app = create_app(
++        adapter=CookieCapableAdapter(),
++        token="test-token",
++        download_dir=download_dir,
++    )
++    with TestClient(app) as client:
++        response = client.get("/diagnostics", headers=AUTH)
++
++    assert response.status_code == 200
++    body = response.json()
++    assert list(body) == EXPECTED_FIELDS
++    assert body["engine_version"] == "0.1.0"
++    assert body["api_version"] == "v1"
++    assert body["musicdl_version"]
++    assert body["python_version"]
++    assert body["python_executable"]
++    assert body["platform"]
++    assert body["engine_pid"] > 0
++    assert body["engine_root"]
++    assert body["download_directory"]
++    assert body["search_work_directory"]
++    assert body["upstream_project"] == "CharlesPikachu/musicdl"
++    assert body["upstream_locked_version"] == "2.14.0"
++    assert body["source_count"] == 2
++    assert body["cookie_source_count"] == 1
++    assert body["proxy_configured"] is False
++
++
++def test_diagnostics_reports_writable_directories_without_leaving_probe_files(tmp_path):
++    app = create_app(
++        adapter=FakeMusicDLAdapter(),
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++    )
++    with TestClient(app) as client:
++        body = client.get("/diagnostics", headers=AUTH).json()
++
++    assert body["download_directory_writable"] is True
++    assert body["search_work_directory_writable"] is True
++    download_files = list((tmp_path / "downloads").iterdir())
++    search_files = list(__import__("pathlib").Path(body["search_work_directory"]).iterdir())
++    assert not [path for path in download_files + search_files if path.name.startswith("musicdl-diagnostic-")]
++
++
++def test_diagnostics_reports_false_when_download_probe_fails(tmp_path):
++    download_dir = tmp_path / "downloads"
++    app = create_app(
++        adapter=FakeMusicDLAdapter(),
++        token="test-token",
++        download_dir=download_dir,
++    )
++    with TestClient(app) as client:
++        shutil.rmtree(download_dir)
++        body = client.get("/diagnostics", headers=AUTH).json()
++
++    assert body["download_directory_writable"] is False
++
++
++def test_diagnostics_uptime_is_nonnegative_and_monotonic(tmp_path):
++    app = create_app(
++        adapter=FakeMusicDLAdapter(),
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++    )
++    with TestClient(app) as client:
++        first = client.get("/diagnostics", headers=AUTH).json()["engine_uptime_seconds"]
++        time.sleep(0.02)
++        second = client.get("/diagnostics", headers=AUTH).json()["engine_uptime_seconds"]
++
++    assert isinstance(first, int)
++    assert first >= 0
++    assert second >= first
++
++
++def test_diagnostics_does_not_expose_environment_or_credentials(tmp_path, monkeypatch):
++    monkeypatch.setenv("ENGINE_TOKEN", "engine-token-secret")
++    monkeypatch.setenv("HTTP_PROXY", "http://proxy-user:proxy-password@example.invalid")
++    monkeypatch.setenv("DIAGNOSTIC_SECRET", "raw-environment-secret")
++    app = create_app(
++        adapter=FakeMusicDLAdapter(),
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++    )
++    with TestClient(app) as client:
++        payload = client.get("/diagnostics", headers={
++            **AUTH,
++            "Authorization": "Bearer authorization-secret",
++            "Cookie": "session=cookie-secret",
++        })
++
++    text = payload.text.lower()
++    assert payload.status_code == 200
++    for secret in [
++        "engine-token-secret",
++        "proxy-password",
++        "raw-environment-secret",
++        "authorization-secret",
++        "cookie-secret",
++    ]:
++        assert secret not in text
