@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .adapter import SearchPage, SongRecord, stable_song_id, song_from_raw
+from .error_catalog import ErrorCategory, normalize_failure
 from .models import SearchResponse, SourceInfo
 
 
@@ -181,11 +182,15 @@ class MusicDLAdapter:
                         response.results[source] = [record.song for record in converted]
                         records.update({record.song.song_id: record for record in converted})
                     except Exception as error:
-                        response.failures.append({
-                            "source": source,
-                            "code": "source_search_failed",
-                            "message": f"{type(error).__name__}: {error}",
-                        })
+                        code, message = normalize_failure(
+                            f"{type(error).__name__}: {error}"
+                        )
+                        if code != ErrorCategory.source_no_results.value:
+                            response.failures.append({
+                                "source": source,
+                                "code": code,
+                                "message": message,
+                            })
         self.records.update(records)
         return SearchPage(response=response, records=self.records)
 

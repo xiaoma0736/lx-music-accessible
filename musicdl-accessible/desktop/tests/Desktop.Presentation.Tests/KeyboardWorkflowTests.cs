@@ -296,7 +296,7 @@ namespace Desktop.Presentation.Tests
 
                 Assert.Equal(1, candidate.HealthCalls);
                 Assert.Equal(0, candidate.SourcesCalls);
-                Assert.Equal("unauthorized: 无法连接引擎", form.StatusTextForTests);
+                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", form.StatusTextForTests);
                 Assert.False(File.Exists(settingsPath));
             }
             finally

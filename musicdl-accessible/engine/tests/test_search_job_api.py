@@ -199,8 +199,8 @@ def test_completed_snapshot_isolates_source_failures(tmp_path):
     failures_by_source = {item["source"]: item for item in status["failures"]}
     bad_failure = failures_by_source["bad"]
     unknown_failure = failures_by_source["unknown"]
-    assert bad_failure["code"] == "source_search_failed"
-    assert bad_failure["message"] == "RuntimeError: beta unavailable"
+    assert bad_failure["code"] == "source_unavailable"
+    assert bad_failure["message"] == "音源暂时不可用。可以稍后重试或选择其他音源。"
     assert unknown_failure["code"] == "unknown_source_requested"
     assert unknown_failure["message"] == "Requested source is not enabled."
 

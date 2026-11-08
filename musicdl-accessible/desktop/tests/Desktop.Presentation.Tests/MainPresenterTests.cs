@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Linq;
@@ -132,7 +132,7 @@ public sealed class MainPresenterTests
         await presenter.SearchAsync();
 
         Assert.Equal(2, client.SearchRequests.Count);
-        Assert.Equal("search_failed: engine rejected search", view.ErrorText);
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
         Assert.Equal(
             new[] { "old-song" },
             view.SearchResults.Select(song => song.SongId).ToArray());
@@ -302,13 +302,121 @@ public sealed class MainPresenterTests
         var view = new FakeMainView();
         var presenter = new MainPresenter(client, view);
         await presenter.InitializeAsync();
-        Assert.Equal("unauthorized: denied", view.ErrorText);
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+
+        client.HealthException = new EngineApiException(
+            "RuntimeError: password=secret",
+            "source_unavailable",
+            503);
+        await presenter.InitializeAsync();
+        Assert.Equal("音源暂时不可用。可以稍后重试或选择其他音源。", view.ErrorText);
+        Assert.DoesNotContain("secret", view.ErrorText);
 
         client.HealthException = new InvalidOperationException("secret-token-value");
         await presenter.InitializeAsync();
-        Assert.Equal("Unexpected error: InvalidOperationException", view.ErrorText);
+        Assert.Equal(
+            "发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
+            view.ErrorText);
         Assert.DoesNotContain("secret-token-value", view.ErrorText);
         Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task Cataloged_source_failure_is_accessible_and_private()
+    {
+        var client = new FakeEngineClient
+        {
+            SearchException = new EngineApiException(
+                "HTTPError: 403 Cookie session=secret",
+                "source_requires_cookie",
+                403)
+        };
+        var view = new FakeMainView { Keyword = "hello" };
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.SearchAsync();
+
+        Assert.Equal("该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。", view.ErrorText);
+        Assert.DoesNotContain("secret", view.ErrorText);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task Non_catalog_api_failure_never_exposes_raw_body_or_credentials()
+    {
+        var client = new FakeEngineClient
+        {
+            HealthException = new EngineApiException(
+                "<html>engine body password=secret-password</html>",
+                "search_failed",
+                502)
+        };
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        await presenter.InitializeAsync();
+
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+        Assert.DoesNotContain("<html>", view.ErrorText);
+        Assert.DoesNotContain("secret-password", view.ErrorText);
+        Assert.DoesNotContain("password=", view.ErrorText);
+    }
+
+    [Fact]
+    public async Task Source_progress_displays_catalog_message_for_failed_source()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
+            SearchJobStatus = new SearchJobStatus
+            {
+                State = "completed",
+                Sources = new[]
+                {
+                    new SearchJobSourceStatus
+                    {
+                        Source = "source",
+                        Status = "failed",
+                        ErrorMessage = "网络连接不可用。请检查网络或代理设置后重试。"
+                    }
+                }
+            }
+        };
+        FakeMainView view = new FakeMainView
+        {
+            Keyword = "hello",
+            SelectedSourceIds = new List<string> { "source" }
+        };
+        MainPresenter presenter = new MainPresenter(client, view);
+        await presenter.StartSearchAsync();
+
+        await presenter.PollSearchAsync();
+
+        AssertProgress(
+            view.SourceProgress[0],
+            "source",
+            "source",
+            "失败",
+            0,
+            "网络连接不可用。请检查网络或代理设置后重试。");
+    }
+
+    [Fact]
+    public async Task Unknown_upstream_exception_is_type_only()
+    {
+        FakeEngineClient client = new FakeEngineClient
+        {
+            UpstreamCheckException = new InvalidOperationException("password=secret")
+        };
+        FakeMainView view = new FakeMainView();
+        MainPresenter presenter = new MainPresenter(client, view);
+
+        await presenter.CheckUpstreamAsync();
+
+        Assert.Equal(
+            "检查上游版本失败：发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
+            view.StatusText);
+        Assert.DoesNotContain("secret", view.StatusText);
     }
 
     [Fact]
@@ -382,7 +490,7 @@ public sealed class MainPresenterTests
         await presenter.PollTickAsync();
 
         Assert.Equal(2, client.ListTasksCalls);
-        Assert.Equal("engine_unavailable: stopped", view.ErrorText);
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
         Assert.Equal(new[] { "task1" }, view.Tasks.Select(task => task.TaskId).ToArray());
     }
 
@@ -460,7 +568,7 @@ public sealed class MainPresenterTests
 
         await presenter.CheckUpstreamAsync();
 
-        Assert.Equal("检查上游版本失败：engine stopped", view.StatusText);
+        Assert.Equal("检查上游版本失败：发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.StatusText);
         Assert.True(view.IsBusyChangeCount > 0);
         Assert.False(view.IsBusy);
     }
@@ -561,7 +669,7 @@ public sealed class MainPresenterTests
 
         await presenter.InitializeAsync();
 
-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
         Assert.DoesNotContain("socket refused", view.ErrorText);
     }
 
@@ -577,7 +685,7 @@ public sealed class MainPresenterTests
 
         await presenter.SearchAsync();
 
-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
         Assert.DoesNotContain("connection reset", view.ErrorText);
     }
 
@@ -596,7 +704,7 @@ public sealed class MainPresenterTests
 
         await presenter.AddSelectedAsync();
 
-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
         Assert.DoesNotContain("timeout", view.ErrorText);
     }
 
@@ -661,7 +769,7 @@ public sealed class MainPresenterTests
         bool shouldPoll = await presenter.StartSearchAsync();
 
         Assert.False(shouldPoll);
-        Assert.Equal("search_failed: rejected", view.ErrorText);
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
         Assert.False(view.IsBusy);
         Assert.False(presenter.IsSearchRunning);
     }
@@ -873,7 +981,7 @@ public sealed class MainPresenterTests
 
         await presenter.PollSearchAsync();
 
-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
+        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
         Assert.DoesNotContain("socket reset", view.ErrorText);
         Assert.False(view.IsBusy);
         Assert.False(presenter.IsSearchRunning);
@@ -1125,7 +1233,7 @@ public sealed class MainPresenterTests
         await presenter.PollSearchAsync();
 
         Assert.False(view.IsBusy);
-        Assert.Equal("engine_unavailable: stopped", view.ErrorText);
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
         Assert.Equal(1, view.CompleteOperationWithoutFocusCalls);
     }
 
@@ -1410,7 +1518,7 @@ public sealed class MainPresenterTests
         Assert.False(requested);
         Assert.True(presenter.IsSearchRunning);
         Assert.True(presenter.CanCancelSearch);
-        Assert.Equal("cancel_failed: cancel rejected", view.ErrorText);
+        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
     }
 
     [Fact]

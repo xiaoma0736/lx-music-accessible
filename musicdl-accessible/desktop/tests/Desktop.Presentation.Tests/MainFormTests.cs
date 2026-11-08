@@ -766,7 +766,7 @@ namespace Desktop.Presentation.Tests
                 await form.PollQueueForTestsAsync();
 
                 Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
-                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
+                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", form.StatusTextForTests);
             }
             finally
             {
@@ -798,11 +798,11 @@ namespace Desktop.Presentation.Tests
                 await form.PollQueueForTestsAsync();
                 Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
 
-                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
+                client.ListTasksException = new EngineApiException("timed out", "network_unavailable", 504);
                 await form.PollQueueForTestsAsync();
 
                 Assert.Equal(announcementsBefore + 2, form.StatusNotificationAttemptsForTests);
-                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
+                Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", form.StatusTextForTests);
             }
             finally
             {
@@ -849,19 +849,19 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal(2, client.ListTasksCalls);
                 Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
                 Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
-                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
+                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", form.StatusTextForTests);
 
                 await form.PollQueueForTestsAsync();
                 Assert.Equal(3, client.ListTasksCalls);
                 Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
                 Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
 
-                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
+                client.ListTasksException = new EngineApiException("timed out", "network_unavailable", 504);
                 await form.PollQueueForTestsAsync();
                 Assert.Equal(4, client.ListTasksCalls);
                 Assert.Equal(notificationsBefore + 2, form.StatusNotificationAttemptsForTests);
                 Assert.Equal(pollNotificationsBefore + 2, form.PollStatusNotificationAttemptsForTests);
-                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
+                Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", form.StatusTextForTests);
             }
             finally
             {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -495,7 +495,7 @@ namespace Desktop.UI.Presentation
             }
             catch (Exception exception)
             {
-                _view.StatusText = "检查上游版本失败：" + exception.Message;
+                _view.StatusText = "检查上游版本失败：" + DescribeError(exception);
             }
             finally
             {
@@ -938,15 +938,15 @@ namespace Desktop.UI.Presentation
             EngineApiException apiException = exception as EngineApiException;
             if (apiException != null)
             {
-                return apiException.Code + ": " + apiException.Message;
+                return ErrorCatalog.Normalize(apiException.Code).Message;
             }
 
             if (exception is HttpRequestException || exception is TaskCanceledException)
             {
-                return "连接失败：引擎未响应。";
+                return ErrorCatalog.Normalize("network_unavailable").Message;
             }
 
-            return "Unexpected error: " + exception.GetType().Name;
+            return ErrorCatalog.FromException(exception).Message;
         }
 
         private void ShowError(Exception exception)

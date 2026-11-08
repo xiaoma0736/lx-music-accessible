@@ -1,0 +1,1403 @@
+diff --git a/musicdl-accessible/desktop/src/Desktop.Models/ErrorCatalog.cs b/musicdl-accessible/desktop/src/Desktop.Models/ErrorCatalog.cs
+new file mode 100644
+index 0000000..0a58513
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.Models/ErrorCatalog.cs
+@@ -0,0 +1,66 @@
++﻿using System;
++using System.Collections.Generic;
++using Newtonsoft.Json;
++
++namespace Desktop.Models
++{
++    public sealed class ActionableError
++    {
++        public ActionableError(string code, string message)
++        {
++            Code = code;
++            Message = message;
++        }
++
++        [JsonProperty("code")]
++        public string Code { get; private set; }
++
++        [JsonProperty("message")]
++        public string Message { get; private set; }
++    }
++
++    public static class ErrorCatalog
++    {
++        private static readonly Dictionary<string, string> Messages =
++            new Dictionary<string, string>(StringComparer.Ordinal);
++
++        static ErrorCatalog()
++        {
++            Messages.Add("network_unavailable", "网络连接不可用。请检查网络或代理设置后重试。");
++            Messages.Add(
++                "download_directory_access_denied",
++                "下载目录访问被 Windows 拒绝。请在设置中选择其他目录。");
++            Messages.Add("engine_not_ready", "引擎尚未准备完成。请稍后重试或重启应用。");
++            Messages.Add("source_requires_cookie", "该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。");
++            Messages.Add("source_unavailable", "音源暂时不可用。可以稍后重试或选择其他音源。");
++            Messages.Add("source_no_results", "该关键词在此音源没有返回结果。");
++            Messages.Add("disk_space_low", "磁盘空间不足。请清理下载目录所在磁盘。");
++            Messages.Add("file_name_invalid", "文件名无效。请修改歌曲名称后重试。");
++            Messages.Add("upstream_changed", "音源接口已变化。请更新引擎或选择其他音源。");
++            Messages.Add("unknown", "发生未分类错误。请重试；如果持续失败，请查看诊断信息。");
++        }
++
++        public static ActionableError Normalize(string code)
++        {
++            string message;
++            if (!Messages.TryGetValue(code ?? string.Empty, out message))
++            {
++                return new ActionableError(
++                    "unknown",
++                    Messages["unknown"]);
++            }
++
++            return new ActionableError(code, message);
++        }
++
++        public static ActionableError FromException(Exception exception)
++        {
++            string typeName = exception == null
++                ? string.Empty
++                : exception.GetType().Name;
++            return new ActionableError(
++                "unknown",
++                "发生未分类错误（" + typeName + "）。请重试；如果持续失败，请查看诊断信息。");
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+index f082ee3..9952906 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+@@ -1,4 +1,4 @@
+-using System;
++﻿using System;
+ using System.Collections.Generic;
+ using System.Globalization;
+ using System.Linq;
+@@ -495,7 +495,7 @@ namespace Desktop.UI.Presentation
+             }
+             catch (Exception exception)
+             {
+-                _view.StatusText = "检查上游版本失败：" + exception.Message;
++                _view.StatusText = "检查上游版本失败：" + DescribeError(exception);
+             }
+             finally
+             {
+@@ -938,15 +938,15 @@ namespace Desktop.UI.Presentation
+             EngineApiException apiException = exception as EngineApiException;
+             if (apiException != null)
+             {
+-                return apiException.Code + ": " + apiException.Message;
++                return ErrorCatalog.Normalize(apiException.Code).Message;
+             }
+ 
+             if (exception is HttpRequestException || exception is TaskCanceledException)
+             {
+-                return "连接失败：引擎未响应。";
++                return ErrorCatalog.Normalize("network_unavailable").Message;
+             }
+ 
+-            return "Unexpected error: " + exception.GetType().Name;
++            return ErrorCatalog.FromException(exception).Message;
+         }
+ 
+         private void ShowError(Exception exception)
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Models.Tests/ErrorCatalogTests.cs b/musicdl-accessible/desktop/tests/Desktop.Models.Tests/ErrorCatalogTests.cs
+new file mode 100644
+index 0000000..0193be4
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Models.Tests/ErrorCatalogTests.cs
+@@ -0,0 +1,65 @@
++﻿using System;
++using Desktop.Models;
++using Xunit;
++
++public sealed class ErrorCatalogTests
++{
++    [Theory]
++    [InlineData("network_unavailable", "网络连接不可用。请检查网络或代理设置后重试。")]
++    [InlineData("download_directory_access_denied", "下载目录访问被 Windows 拒绝。请在设置中选择其他目录。")]
++    [InlineData("engine_not_ready", "引擎尚未准备完成。请稍后重试或重启应用。")]
++    [InlineData("source_requires_cookie", "该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。")]
++    [InlineData("source_unavailable", "音源暂时不可用。可以稍后重试或选择其他音源。")]
++    [InlineData("source_no_results", "该关键词在此音源没有返回结果。")]
++    [InlineData("disk_space_low", "磁盘空间不足。请清理下载目录所在磁盘。")]
++    [InlineData("file_name_invalid", "文件名无效。请修改歌曲名称后重试。")]
++    [InlineData("upstream_changed", "音源接口已变化。请更新引擎或选择其他音源。")]
++    [InlineData("unknown", "发生未分类错误。请重试；如果持续失败，请查看诊断信息。")]
++    public void Normalize_maps_every_stable_code_to_actionable_chinese_text(
++        string code,
++        string expected)
++    {
++        ActionableError error = ErrorCatalog.Normalize(code);
++
++        Assert.Equal(code, error.Code);
++        Assert.Equal(expected, error.Message);
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData("")]
++    [InlineData("search_failed")]
++    public void Unknown_or_non_catalog_codes_are_stable(string code)
++    {
++        ActionableError error = ErrorCatalog.Normalize(code);
++
++        Assert.Equal("unknown", error.Code);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", error.Message);
++    }
++
++    [Fact]
++    public void Unknown_exception_exposes_type_only_and_never_message_or_stack()
++    {
++        var exception = new InvalidOperationException(
++            "password=secret\nTraceback: file engine.cs line 99");
++
++        ActionableError error = ErrorCatalog.FromException(exception);
++
++        Assert.Equal("unknown", error.Code);
++        Assert.Equal(
++            "发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
++            error.Message);
++        Assert.DoesNotContain("secret", error.Message);
++        Assert.DoesNotContain("Traceback", error.Message);
++    }
++
++    [Fact]
++    public void Actionable_error_uses_snake_case_json_keys()
++    {
++        string json = Newtonsoft.Json.JsonConvert.SerializeObject(
++            ErrorCatalog.Normalize("source_requires_cookie"));
++
++        Assert.Contains("\"code\":\"source_requires_cookie\"", json);
++        Assert.Contains("\"message\":\"该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。\"", json);
++    }
++}
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs
+index 25810e7..053a7f6 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs
+@@ -296,7 +296,7 @@ namespace Desktop.Presentation.Tests
+ 
+                 Assert.Equal(1, candidate.HealthCalls);
+                 Assert.Equal(0, candidate.SourcesCalls);
+-                Assert.Equal("unauthorized: 无法连接引擎", form.StatusTextForTests);
++                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", form.StatusTextForTests);
+                 Assert.False(File.Exists(settingsPath));
+             }
+             finally
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+index a685e24..1826933 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+@@ -766,7 +766,7 @@ namespace Desktop.Presentation.Tests
+                 await form.PollQueueForTestsAsync();
+ 
+                 Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+-                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
++                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", form.StatusTextForTests);
+             }
+             finally
+             {
+@@ -798,11 +798,11 @@ namespace Desktop.Presentation.Tests
+                 await form.PollQueueForTestsAsync();
+                 Assert.Equal(announcementsBefore + 1, form.StatusNotificationAttemptsForTests);
+ 
+-                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
++                client.ListTasksException = new EngineApiException("timed out", "network_unavailable", 504);
+                 await form.PollQueueForTestsAsync();
+ 
+                 Assert.Equal(announcementsBefore + 2, form.StatusNotificationAttemptsForTests);
+-                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
++                Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", form.StatusTextForTests);
+             }
+             finally
+             {
+@@ -849,19 +849,19 @@ namespace Desktop.Presentation.Tests
+                 Assert.Equal(2, client.ListTasksCalls);
+                 Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
+                 Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+-                Assert.Equal("engine_unavailable: stopped", form.StatusTextForTests);
++                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", form.StatusTextForTests);
+ 
+                 await form.PollQueueForTestsAsync();
+                 Assert.Equal(3, client.ListTasksCalls);
+                 Assert.Equal(notificationsBefore + 1, form.StatusNotificationAttemptsForTests);
+                 Assert.Equal(pollNotificationsBefore + 1, form.PollStatusNotificationAttemptsForTests);
+ 
+-                client.ListTasksException = new EngineApiException("timed out", "engine_timeout", 504);
++                client.ListTasksException = new EngineApiException("timed out", "network_unavailable", 504);
+                 await form.PollQueueForTestsAsync();
+                 Assert.Equal(4, client.ListTasksCalls);
+                 Assert.Equal(notificationsBefore + 2, form.StatusNotificationAttemptsForTests);
+                 Assert.Equal(pollNotificationsBefore + 2, form.PollStatusNotificationAttemptsForTests);
+-                Assert.Equal("engine_timeout: timed out", form.StatusTextForTests);
++                Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", form.StatusTextForTests);
+             }
+             finally
+             {
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+index 79c7eda..18b66a4 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+@@ -1,4 +1,4 @@
+-using System;
++﻿using System;
+ using System.Collections.Generic;
+ using System.Net.Http;
+ using System.Linq;
+@@ -132,7 +132,7 @@ public sealed class MainPresenterTests
+         await presenter.SearchAsync();
+ 
+         Assert.Equal(2, client.SearchRequests.Count);
+-        Assert.Equal("search_failed: engine rejected search", view.ErrorText);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+         Assert.Equal(
+             new[] { "old-song" },
+             view.SearchResults.Select(song => song.SongId).ToArray());
+@@ -302,15 +302,123 @@ public sealed class MainPresenterTests
+         var view = new FakeMainView();
+         var presenter = new MainPresenter(client, view);
+         await presenter.InitializeAsync();
+-        Assert.Equal("unauthorized: denied", view.ErrorText);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
++
++        client.HealthException = new EngineApiException(
++            "RuntimeError: password=secret",
++            "source_unavailable",
++            503);
++        await presenter.InitializeAsync();
++        Assert.Equal("音源暂时不可用。可以稍后重试或选择其他音源。", view.ErrorText);
++        Assert.DoesNotContain("secret", view.ErrorText);
+ 
+         client.HealthException = new InvalidOperationException("secret-token-value");
+         await presenter.InitializeAsync();
+-        Assert.Equal("Unexpected error: InvalidOperationException", view.ErrorText);
++        Assert.Equal(
++            "发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
++            view.ErrorText);
+         Assert.DoesNotContain("secret-token-value", view.ErrorText);
+         Assert.False(view.IsBusy);
+     }
+ 
++    [Fact]
++    public async Task Cataloged_source_failure_is_accessible_and_private()
++    {
++        var client = new FakeEngineClient
++        {
++            SearchException = new EngineApiException(
++                "HTTPError: 403 Cookie session=secret",
++                "source_requires_cookie",
++                403)
++        };
++        var view = new FakeMainView { Keyword = "hello" };
++        var presenter = new MainPresenter(client, view);
++
++        await presenter.SearchAsync();
++
++        Assert.Equal("该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。", view.ErrorText);
++        Assert.DoesNotContain("secret", view.ErrorText);
++        Assert.False(view.IsBusy);
++    }
++
++    [Fact]
++    public async Task Non_catalog_api_failure_never_exposes_raw_body_or_credentials()
++    {
++        var client = new FakeEngineClient
++        {
++            HealthException = new EngineApiException(
++                "<html>engine body password=secret-password</html>",
++                "search_failed",
++                502)
++        };
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        await presenter.InitializeAsync();
++
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
++        Assert.DoesNotContain("<html>", view.ErrorText);
++        Assert.DoesNotContain("secret-password", view.ErrorText);
++        Assert.DoesNotContain("password=", view.ErrorText);
++    }
++
++    [Fact]
++    public async Task Source_progress_displays_catalog_message_for_failed_source()
++    {
++        FakeEngineClient client = new FakeEngineClient
++        {
++            SearchJobCreated = new SearchJobCreated { SearchJobId = "job-1" },
++            SearchJobStatus = new SearchJobStatus
++            {
++                State = "completed",
++                Sources = new[]
++                {
++                    new SearchJobSourceStatus
++                    {
++                        Source = "source",
++                        Status = "failed",
++                        ErrorMessage = "网络连接不可用。请检查网络或代理设置后重试。"
++                    }
++                }
++            }
++        };
++        FakeMainView view = new FakeMainView
++        {
++            Keyword = "hello",
++            SelectedSourceIds = new List<string> { "source" }
++        };
++        MainPresenter presenter = new MainPresenter(client, view);
++        await presenter.StartSearchAsync();
++
++        await presenter.PollSearchAsync();
++
++        AssertProgress(
++            view.SourceProgress[0],
++            "source",
++            "source",
++            "失败",
++            0,
++            "网络连接不可用。请检查网络或代理设置后重试。");
++    }
++
++    [Fact]
++    public async Task Unknown_upstream_exception_is_type_only()
++    {
++        FakeEngineClient client = new FakeEngineClient
++        {
++            UpstreamCheckException = new InvalidOperationException("password=secret")
++        };
++        FakeMainView view = new FakeMainView();
++        MainPresenter presenter = new MainPresenter(client, view);
++
++        await presenter.CheckUpstreamAsync();
++
++        Assert.Equal(
++            "检查上游版本失败：发生未分类错误（InvalidOperationException）。请重试；如果持续失败，请查看诊断信息。",
++            view.StatusText);
++        Assert.DoesNotContain("secret", view.StatusText);
++    }
++
+     [Fact]
+     public async Task Poll_updates_visible_queue_tasks()
+     {
+@@ -382,7 +490,7 @@ public sealed class MainPresenterTests
+         await presenter.PollTickAsync();
+ 
+         Assert.Equal(2, client.ListTasksCalls);
+-        Assert.Equal("engine_unavailable: stopped", view.ErrorText);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+         Assert.Equal(new[] { "task1" }, view.Tasks.Select(task => task.TaskId).ToArray());
+     }
+ 
+@@ -460,7 +568,7 @@ public sealed class MainPresenterTests
+ 
+         await presenter.CheckUpstreamAsync();
+ 
+-        Assert.Equal("检查上游版本失败：engine stopped", view.StatusText);
++        Assert.Equal("检查上游版本失败：发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.StatusText);
+         Assert.True(view.IsBusyChangeCount > 0);
+         Assert.False(view.IsBusy);
+     }
+@@ -561,7 +669,7 @@ public sealed class MainPresenterTests
+ 
+         await presenter.InitializeAsync();
+ 
+-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
++        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
+         Assert.DoesNotContain("socket refused", view.ErrorText);
+     }
+ 
+@@ -577,7 +685,7 @@ public sealed class MainPresenterTests
+ 
+         await presenter.SearchAsync();
+ 
+-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
++        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
+         Assert.DoesNotContain("connection reset", view.ErrorText);
+     }
+ 
+@@ -596,7 +704,7 @@ public sealed class MainPresenterTests
+ 
+         await presenter.AddSelectedAsync();
+ 
+-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
++        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
+         Assert.DoesNotContain("timeout", view.ErrorText);
+     }
+ 
+@@ -661,7 +769,7 @@ public sealed class MainPresenterTests
+         bool shouldPoll = await presenter.StartSearchAsync();
+ 
+         Assert.False(shouldPoll);
+-        Assert.Equal("search_failed: rejected", view.ErrorText);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+         Assert.False(view.IsBusy);
+         Assert.False(presenter.IsSearchRunning);
+     }
+@@ -873,7 +981,7 @@ public sealed class MainPresenterTests
+ 
+         await presenter.PollSearchAsync();
+ 
+-        Assert.Equal("连接失败：引擎未响应。", view.ErrorText);
++        Assert.Equal("网络连接不可用。请检查网络或代理设置后重试。", view.ErrorText);
+         Assert.DoesNotContain("socket reset", view.ErrorText);
+         Assert.False(view.IsBusy);
+         Assert.False(presenter.IsSearchRunning);
+@@ -1125,7 +1233,7 @@ public sealed class MainPresenterTests
+         await presenter.PollSearchAsync();
+ 
+         Assert.False(view.IsBusy);
+-        Assert.Equal("engine_unavailable: stopped", view.ErrorText);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+         Assert.Equal(1, view.CompleteOperationWithoutFocusCalls);
+     }
+ 
+@@ -1410,7 +1518,7 @@ public sealed class MainPresenterTests
+         Assert.False(requested);
+         Assert.True(presenter.IsSearchRunning);
+         Assert.True(presenter.CanCancelSearch);
+-        Assert.Equal("cancel_failed: cancel rejected", view.ErrorText);
++        Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+     }
+ 
+     [Fact]
+diff --git a/musicdl-accessible/engine/engine/app.py b/musicdl-accessible/engine/engine/app.py
+index a6c95e6..8b398fd 100644
+--- a/musicdl-accessible/engine/engine/app.py
++++ b/musicdl-accessible/engine/engine/app.py
+@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, Header, Request
+ from fastapi.responses import FileResponse, JSONResponse
+ from pydantic import BaseModel
+ 
++from .error_catalog import ErrorCategory, normalize_failure
+ from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
+ from .errors import EngineError, EngineErrorCode
+ from .models import (
+@@ -100,16 +101,13 @@ def create_app(
+             if latest_version and parse_semantic_version(latest_version) is None:
+                 raise ValueError("GitHub returned a non-semantic release version")
+             error = None
+-        except Exception as exception:
++        except Exception:
+             release = {}
+             latest_version = ""
+-            error = f"Unable to reach GitHub: {exception}"
++            error = "上游版本检查失败。请检查网络或代理设置后重试。"
+ 
+         if not latest_version and error is None:
+-            error = (
+-                "latest upstream release has no comparable semantic version: "
+-                f"{release.get('tag_name', '')}"
+-            )
++            error = "上游返回的版本信息无法识别。请稍后重试或更新引擎。"
+ 
+         return {
+             "project": project,
+@@ -132,6 +130,25 @@ def create_app(
+     def sources(_: None = Depends(authorized)) -> list[SourceInfo]:
+         return selected_adapter.sources()
+ 
++    def normalize_search_failure(failure: dict) -> dict | None:
++        record = dict(failure)
++        code = str(record.get("code") or "")
++        if code == "unknown_source_requested":
++            return record
++
++        try:
++            category = ErrorCategory(code)
++        except ValueError:
++            code, message = normalize_failure(str(record.get("message") or ""))
++        else:
++            code = category.value
++            message = normalize_failure(code)[1]
++        if code == ErrorCategory.source_no_results.value:
++            return None
++        record["code"] = code
++        record["message"] = message
++        return record
++
+     def resolve_search_sources(
+         request_sources: list[str] | None,
+     ) -> tuple[list[str] | None, list[str]]:
+@@ -170,6 +187,14 @@ def create_app(
+             "code": "unknown_source_requested",
+             "message": "Requested source is not enabled.",
+         } for source_id in unknown_sources)
++        response.failures = [
++            normalized
++            for normalized in (
++                normalize_search_failure(failure)
++                for failure in response.failures
++            )
++            if normalized is not None
++        ]
+         return response.model_dump()
+ 
+     @app.post("/search-jobs", response_model=SearchJobCreated, status_code=202)
+diff --git a/musicdl-accessible/engine/engine/error_catalog.py b/musicdl-accessible/engine/engine/error_catalog.py
+new file mode 100644
+index 0000000..12cb571
+--- /dev/null
++++ b/musicdl-accessible/engine/engine/error_catalog.py
+@@ -0,0 +1,145 @@
++from enum import Enum
++
++
++class ErrorCategory(str, Enum):
++    network_unavailable = "network_unavailable"
++    download_directory_access_denied = (
++        "download_directory_access_denied"
++    )
++    engine_not_ready = "engine_not_ready"
++    source_requires_cookie = "source_requires_cookie"
++    source_unavailable = "source_unavailable"
++    source_no_results = "source_no_results"
++    disk_space_low = "disk_space_low"
++    file_name_invalid = "file_name_invalid"
++    upstream_changed = "upstream_changed"
++    unknown = "unknown"
++
++
++_MESSAGES = {
++    ErrorCategory.network_unavailable: "网络连接不可用。请检查网络或代理设置后重试。",
++    ErrorCategory.download_directory_access_denied: "下载目录访问被 Windows 拒绝。请在设置中选择其他目录。",
++    ErrorCategory.engine_not_ready: "引擎尚未准备完成。请稍后重试或重启应用。",
++    ErrorCategory.source_requires_cookie: "该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。",
++    ErrorCategory.source_unavailable: "音源暂时不可用。可以稍后重试或选择其他音源。",
++    ErrorCategory.source_no_results: "该关键词在此音源没有返回结果。",
++    ErrorCategory.disk_space_low: "磁盘空间不足。请清理下载目录所在磁盘。",
++    ErrorCategory.file_name_invalid: "文件名无效。请修改歌曲名称后重试。",
++    ErrorCategory.upstream_changed: "音源接口已变化。请更新引擎或选择其他音源。",
++    ErrorCategory.unknown: "发生未分类错误。请重试；如果持续失败，请查看诊断信息。",
++}
++
++
++def normalize_failure(message: str) -> tuple[str, str]:
++    """Return a stable failure code and a safe, actionable Chinese message.
++
++    The original text is deliberately not interpolated into the returned value:
++    upstream exceptions can contain URLs, credentials, cookies, and stack traces.
++    Engine logging/redaction is handled separately by the runtime-log task.
++    """
++    text = str(message).casefold().strip()
++    try:
++        direct_category = ErrorCategory(text)
++    except ValueError:
++        direct_category = None
++    if direct_category is not None:
++        return direct_category.value, _MESSAGES[direct_category]
++
++
++    def contains(*values: str) -> bool:
++        return any(value in text for value in values)
++
++    if contains(
++        "permissionerror",
++        "[errno 13]",
++        "access is denied",
++        "拒绝访问",
++        "winerror 5",
++    ):
++        category = ErrorCategory.download_directory_access_denied
++    elif contains(
++        "disk full",
++        "no space left",
++        "[errno 28]",
++        "errno 28",
++        "enospc",
++    ):
++        category = ErrorCategory.disk_space_low
++    elif contains(
++        "engine is not ready",
++        "engine not ready",
++        "musicdl not ready",
++        "engine_not_ready",
++    ):
++        category = ErrorCategory.engine_not_ready
++    elif "cookie" in text and contains(
++        "need login",
++        "login required",
++        "requires cookie",
++        "requires a valid cookie",
++        "valid cookie",
++        "cookie session",
++        "cookie is required",
++        "需要cookie",
++        "需要 cookie",
++        "需要登录",
++    ):
++        category = ErrorCategory.source_requires_cookie
++    elif contains(
++        "no result",
++        "no results",
++        "nothing found",
++        "no songs",
++        "没有找到",
++        "未找到结果",
++        "无结果",
++    ):
++        category = ErrorCategory.source_no_results
++    elif contains(
++        "connecterror",
++        "connectionerror",
++        "timeouterror",
++        "remoteprotocolerror",
++        "getaddrinfo",
++        "network unreachable",
++        "connection refused",
++        "connection reset",
++        "timed out",
++        "timeout",
++    ):
++        category = ErrorCategory.network_unavailable
++    elif "httperror" in text:
++        category = ErrorCategory.source_unavailable
++    elif contains(
++        "upstream changed",
++        "response format changed",
++        "unexpected response format",
++        "selector no longer matches",
++        "parseerror",
++        "接口已变更",
++    ):
++        category = ErrorCategory.upstream_changed
++    elif contains(
++        "source unavailable",
++        "unavailable",
++        "source blocked",
++        "service unavailable",
++    ):
++        category = ErrorCategory.source_unavailable
++    elif contains(
++        "invalid file name",
++        "invalid filename",
++        "file name is invalid",
++        "filename is invalid",
++        "illegal character in file name",
++        "illegal character in filename",
++        "文件名包含非法字符",
++        "[errno 22]",
++        "errno 22",
++        "winerror 123",
++    ):
++        category = ErrorCategory.file_name_invalid
++    else:
++        category = ErrorCategory.unknown
++
++    return category.value, _MESSAGES[category]
+diff --git a/musicdl-accessible/engine/engine/musicdl_adapter.py b/musicdl-accessible/engine/engine/musicdl_adapter.py
+index b996193..d8aa61b 100644
+--- a/musicdl-accessible/engine/engine/musicdl_adapter.py
++++ b/musicdl-accessible/engine/engine/musicdl_adapter.py
+@@ -5,6 +5,7 @@ from pathlib import Path
+ from typing import Any, Callable
+ 
+ from .adapter import SearchPage, SongRecord, stable_song_id, song_from_raw
++from .error_catalog import ErrorCategory, normalize_failure
+ from .models import SearchResponse, SourceInfo
+ 
+ 
+@@ -181,11 +182,15 @@ class MusicDLAdapter:
+                         response.results[source] = [record.song for record in converted]
+                         records.update({record.song.song_id: record for record in converted})
+                     except Exception as error:
+-                        response.failures.append({
+-                            "source": source,
+-                            "code": "source_search_failed",
+-                            "message": f"{type(error).__name__}: {error}",
+-                        })
++                        code, message = normalize_failure(
++                            f"{type(error).__name__}: {error}"
++                        )
++                        if code != ErrorCategory.source_no_results.value:
++                            response.failures.append({
++                                "source": source,
++                                "code": code,
++                                "message": message,
++                            })
+         self.records.update(records)
+         return SearchPage(response=response, records=self.records)
+ 
+diff --git a/musicdl-accessible/engine/engine/search_jobs.py b/musicdl-accessible/engine/engine/search_jobs.py
+index 04b3501..9466727 100644
+--- a/musicdl-accessible/engine/engine/search_jobs.py
++++ b/musicdl-accessible/engine/engine/search_jobs.py
+@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
+ from typing import Any
+ from uuid import uuid4
+ 
++from .error_catalog import ErrorCategory, normalize_failure
+ from .adapter import MusicDLAdapterLike, SearchPage
+ from .models import (
+     SearchJobCreated,
+@@ -266,22 +267,24 @@ class SearchJobManager:
+         failure: dict[str, Any] | str,
+     ) -> None:
+         if isinstance(failure, str):
+-            failure_record = {
+-                "source": source,
+-                "code": "source_search_failed",
+-                "message": failure,
+-            }
++            code, message = normalize_failure(failure)
+         else:
+             failure_record = dict(failure)
+-            failure_record["source"] = source
+-            failure_record.setdefault("code", "source_search_failed")
+-            failure_record.setdefault(
+-                "message",
+-                f"Source {source!r} search failed.",
+-            )
++            original_code = str(failure_record.get("code") or "")
++            if original_code == "unknown_source_requested":
++                code = original_code
++                message = str(failure_record.get("message"))
++            else:
++                try:
++                    category = ErrorCategory(original_code)
++                except ValueError:
++                    code, message = normalize_failure(
++                        str(failure_record.get("message") or "")
++                    )
++                else:
++                    code = category.value
++                    message = normalize_failure(code)[1]
+ 
+-        message = str(failure_record["message"])
+-        failure_record["message"] = message
+         with self._lock:
+             job = self._jobs.get(search_job_id)
+             if job is None:
+@@ -295,10 +298,21 @@ class SearchJobManager:
+                 return
+             if source_state.status != SearchJobSourceState.searching:
+                 return
++            if code == ErrorCategory.source_no_results.value:
++                source_state.status = SearchJobSourceState.completed
++                source_state.result_count = 0
++                job.results[source] = []
++                self._finish_source(job)
++                return
++
+             source_state.status = SearchJobSourceState.failed
+             source_state.result_count = 0
+             source_state.error_message = message
+-            job.failures.append(failure_record)
++            job.failures.append({
++                "source": source,
++                "code": code,
++                "message": message,
++            })
+             self._finish_source(job)
+ 
+     @staticmethod
+diff --git a/musicdl-accessible/engine/engine/tasks.py b/musicdl-accessible/engine/engine/tasks.py
+index 75b1e37..1d3ebcc 100644
+--- a/musicdl-accessible/engine/engine/tasks.py
++++ b/musicdl-accessible/engine/engine/tasks.py
+@@ -5,28 +5,14 @@ from pathlib import Path
+ 
+ from .adapter import MusicDLAdapterLike, SongRecord
+ from .event_bus import EventBus, time_iso_now
++from .error_catalog import normalize_failure
+ from .errors import EngineError, EngineErrorCode
+ from .models import DownloadRequest, DownloadTask, TaskStatus
+ 
+ 
+ def classify_download_failure(reason: str) -> tuple[str, str]:
+-    """Map filesystem failures to an accessible, actionable task error."""
+-    reason_text = str(reason)
+-    denied = (
+-        "PermissionError" in reason_text
+-        and (
+-            "[Errno 13]" in reason_text
+-            or "Access is denied" in reason_text
+-            or "拒绝访问" in reason_text
+-        )
+-    )
+-    if denied:
+-        return (
+-            "download_directory_access_denied",
+-            "下载目录访问被 Windows 拒绝。请在设置的“下载目录”中选择其他目录；"
+-            "如需继续使用当前目录，请在 Windows 安全中心允许此引擎。",
+-        )
+-    return "download_start_failed", reason_text
++    """Return a stable code and safe action text for a download failure."""
++    return normalize_failure(reason)
+ 
+ class TaskManager:
+     def __init__(
+diff --git a/musicdl-accessible/engine/tests/test_download_failure_messages.py b/musicdl-accessible/engine/tests/test_download_failure_messages.py
+index cd9e571..e26c849 100644
+--- a/musicdl-accessible/engine/tests/test_download_failure_messages.py
++++ b/musicdl-accessible/engine/tests/test_download_failure_messages.py
+@@ -31,7 +31,5 @@ def test_permission_error_becomes_actionable_directory_message(tmp_path: Path):
+ 
+     assert task.status.value == "failed"
+     assert task.error_code == "download_directory_access_denied"
+-    assert "下载目录访问被 Windows 拒绝" in task.error_message
+-    assert "设置" in task.error_message
+-    assert "Windows 安全中心" in task.error_message
++    assert task.error_message == "下载目录访问被 Windows 拒绝。请在设置中选择其他目录。"
+     assert "PermissionError" not in task.error_message
+diff --git a/musicdl-accessible/engine/tests/test_error_catalog.py b/musicdl-accessible/engine/tests/test_error_catalog.py
+new file mode 100644
+index 0000000..46e8610
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_error_catalog.py
+@@ -0,0 +1,125 @@
++﻿import pytest
++
++from engine.error_catalog import ErrorCategory, normalize_failure
++
++
++EXPECTED = {
++    ErrorCategory.network_unavailable: "网络连接不可用。请检查网络或代理设置后重试。",
++    ErrorCategory.download_directory_access_denied: "下载目录访问被 Windows 拒绝。请在设置中选择其他目录。",
++    ErrorCategory.engine_not_ready: "引擎尚未准备完成。请稍后重试或重启应用。",
++    ErrorCategory.source_requires_cookie: "该音源需要 Cookie。请打开 Cookie 设置并填写有效 Cookie。",
++    ErrorCategory.source_unavailable: "音源暂时不可用。可以稍后重试或选择其他音源。",
++    ErrorCategory.source_no_results: "该关键词在此音源没有返回结果。",
++    ErrorCategory.disk_space_low: "磁盘空间不足。请清理下载目录所在磁盘。",
++    ErrorCategory.file_name_invalid: "文件名无效。请修改歌曲名称后重试。",
++    ErrorCategory.upstream_changed: "音源接口已变化。请更新引擎或选择其他音源。",
++    ErrorCategory.unknown: "发生未分类错误。请重试；如果持续失败，请查看诊断信息。",
++}
++
++
++def test_error_category_has_exact_stable_values() -> None:
++    assert [category.value for category in ErrorCategory] == [
++        "network_unavailable",
++        "download_directory_access_denied",
++        "engine_not_ready",
++        "source_requires_cookie",
++        "source_unavailable",
++        "source_no_results",
++        "disk_space_low",
++        "file_name_invalid",
++        "upstream_changed",
++        "unknown",
++    ]
++
++
++@pytest.mark.parametrize(
++    ("message", "expected"),
++    [
++        ("httpx.ConnectError: [Errno 11001] getaddrinfo failed", "network_unavailable"),
++        ("TimeoutError: timed out after 30000 ms", "network_unavailable"),
++        ("httpx.RemoteProtocolError: peer closed connection", "network_unavailable"),
++        ("ConnectionError: connection refused", "network_unavailable"),
++        ("PermissionError: [Errno 13] Permission denied", "download_directory_access_denied"),
++        ("OSError: [WinError 5] Access is denied", "download_directory_access_denied"),
++        ("OSError: [WinError 5] 拒绝访问", "download_directory_access_denied"),
++        ("RuntimeError: engine is not ready", "engine_not_ready"),
++        ("RuntimeError: musicdl not ready", "engine_not_ready"),
++        ("HTTPError: 403 Forbidden; this source requires a valid Cookie", "source_requires_cookie"),
++        ("SourceError: need login; Cookie is required", "source_requires_cookie"),
++        ("SourceError: 该音源需要 Cookie", "source_requires_cookie"),
++        ("HTTPError: 503 Service Unavailable", "source_unavailable"),
++        ("HTTPError: 404 Not Found", "source_unavailable"),
++        ("HTTPError: 418 I'm a teapot", "source_unavailable"),
++        ("HTTPError: 400 Bad Request", "source_unavailable"),
++        ("HTTPError: request failed", "source_unavailable"),
++        ("HTTPError: 403", "source_unavailable"),
++        ("SourceError: source unavailable", "source_unavailable"),
++        ("SourceError: no results found", "source_no_results"),
++        ("SourceError: 没有找到结果", "source_no_results"),
++        ("OSError: [Errno 28] No space left on device", "disk_space_low"),
++        ("OSError: disk full while writing output", "disk_space_low"),
++        ("OSError: [WinError 123] The filename, directory name, or volume label syntax is incorrect", "file_name_invalid"),
++        ("ValueError: invalid file name: song?.mp3", "file_name_invalid"),
++        ("UpstreamChanged: selector no longer matches the response", "upstream_changed"),
++        ("KeyError: 'song_name' after unexpected response format", "upstream_changed"),
++        ("RuntimeError: something unrelated happened", "unknown"),
++    ],
++)
++def test_normalize_failure_detects_key_examples(message: str, expected: ErrorCategory) -> None:
++    code, action = normalize_failure(message)
++
++    assert code == expected
++    assert action == EXPECTED[expected]
++
++
++@pytest.mark.parametrize(
++    "message",
++    [
++        "HTTPError: 403 Cookie monster authentication failed",
++        "RuntimeError: cookie settings are loading",
++        "RuntimeError: filename contains [Errno 13]",
++        "RuntimeError: upstream returned a large page",
++        "RuntimeError: engine readiness is being checked",
++        "KeyError: 'unrelated_cache_key'",
++        "AttributeError: 'str' object has no attribute 'banana'",
++        "RuntimeError: writing filename completed",
++        "RuntimeError: query contains an illegal character",
++    ],
++)
++def test_normalize_failure_avoids_category_false_positives(message: str) -> None:
++    code, _ = normalize_failure(message)
++
++    assert code != "source_requires_cookie"
++    if "[Errno 13]" in message:
++        assert code == "download_directory_access_denied"
++    elif message.startswith("HTTPError: 403 Cookie monster"):
++        assert code == "source_unavailable"
++    else:
++        assert code == "unknown"
++
++
++def test_normalize_failure_never_exposes_credentials_or_stack_text() -> None:
++    message = "\n".join([
++        "Traceback (most recent call last):",
++        '  File "engine.py", line 1, in search',
++        "HTTPError: 403 Forbidden; Cookie session=secret-cookie",
++        "Authorization: Bearer engine-secret",
++        "password=proxy-secret",
++    ])
++
++    code, action = normalize_failure(message)
++
++    assert code == "source_requires_cookie"
++    assert action == EXPECTED[ErrorCategory.source_requires_cookie]
++    for secret in ("secret-cookie", "engine-secret", "proxy-secret", "Authorization", "Traceback"):
++        assert secret not in action
++
++
++def test_every_catalog_message_is_actionable_chinese_text() -> None:
++    for category in ErrorCategory:
++        code, action = normalize_failure(category.value)
++
++        assert code == category.value
++        assert action == EXPECTED[category]
++        assert action
++        assert any(character in action for character in "。；，")
+diff --git a/musicdl-accessible/engine/tests/test_error_catalog_wiring.py b/musicdl-accessible/engine/tests/test_error_catalog_wiring.py
+new file mode 100644
+index 0000000..86f7aac
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_error_catalog_wiring.py
+@@ -0,0 +1,287 @@
++﻿import time
++from pathlib import Path
++
++from fastapi.testclient import TestClient
++
++from engine.adapter import FakeMusicDLAdapter, SearchPage, SongRecord
++from engine.app import create_app
++from engine.error_catalog import ErrorCategory
++from engine.models import DownloadRequest, SearchResponse, Song, TaskStatus
++from engine.musicdl_adapter import MusicDLAdapter
++from engine.search_jobs import SearchJobManager
++from engine.tasks import TaskManager
++
++
++AUTH = {"X-Engine-Token": "test-token"}
++
++
++class FailingHandle:
++    def __init__(self, failure: str):
++        self.snapshot_failure = failure
++        self.finished = False
++
++    def poll(self):
++        self.finished = True
++
++    def is_finished(self):
++        return self.finished
++
++    def succeeded(self):
++        return False
++
++    def file_path(self):
++        return None
++
++    def downloaded_bytes(self):
++        return 0
++
++    def total_bytes(self):
++        return 128
++
++    def failure(self):
++        return self.snapshot_failure
++
++    def cancel(self):
++        pass
++
++
++class DownloadAdapter:
++    def __init__(self, failure: str):
++        self.failure = failure
++        self.song = Song(
++            song_id="download-failure",
++            source="MiguMusicClient",
++            title="Failure Test",
++            artists=["Artist"],
++            downloadable=True,
++        )
++
++    def sources(self):
++        return []
++
++    def search(self, keyword, limit_per_source=5, sources=None):
++        raise NotImplementedError
++
++    def get_record(self, song_id):
++        return SongRecord(song=self.song, raw={})
++
++    def start_download(self, record, task_id, download_dir):
++        return FailingHandle(self.failure)
++
++
++def test_adapter_search_failure_is_isolated_normalized_and_private() -> None:
++    class ConnectClient:
++        def search(self, keyword):
++            raise RuntimeError(
++                "ConnectError: https://user:proxy-secret@example.invalid/music?token=search-secret"
++            )
++
++    class EmptyClient:
++        def search(self, keyword):
++            return {}
++
++    adapter = MusicDLAdapter(
++        enabled_sources=["good", "empty", "bad"],
++        client_factory=lambda source, work_dir, limit: {
++            "good": EmptyClient(),
++            "empty": EmptyClient(),
++            "bad": ConnectClient(),
++        }[source],
++    )
++
++    page = adapter.search("hello", 1, ["good", "empty", "bad"])
++
++    assert page.response.results == {"good": [], "empty": [], "bad": []}
++    assert len(page.response.failures) == 1
++    failure = page.response.failures[0]
++    assert failure["source"] == "bad"
++    assert failure["code"] == ErrorCategory.network_unavailable.value
++    assert failure["message"] == "网络连接不可用。请检查网络或代理设置后重试。"
++    assert "proxy-secret" not in str(page.response.failures)
++    assert "search-secret" not in str(page.response.failures)
++
++
++def test_search_job_normalizes_failure_and_keeps_no_results_non_failure() -> None:
++    class JobAdapter:
++        def sources(self):
++            return [
++                type("Source", (), {"id": "good", "enabled": True})(),
++                type("Source", (), {"id": "timeout", "enabled": True})(),
++                type("Source", (), {"id": "empty", "enabled": True})(),
++            ]
++
++        def search(self, keyword, limit_per_source=5, sources=None):
++            source = sources[0]
++            if source == "timeout":
++                raise TimeoutError("ConnectError: connection timed out token=secret")
++            return type(
++                "Page",
++                (),
++                {
++                    "response": SearchResponse(keyword=keyword, results={source: []}, failures=[]),
++                    "records": {},
++                },
++            )()
++
++    manager = SearchJobManager(JobAdapter())
++    created = manager.start("hello", 1, ["good", "timeout", "empty"])
++
++    deadline = time.monotonic() + 2
++    while time.monotonic() < deadline:
++        if manager.get(created.search_job_id).state == "completed":
++            break
++        time.sleep(0.01)
++    status = manager.get(created.search_job_id)
++
++    assert status.state == "completed"
++    assert status.result_count == 0
++    by_source = {source.source: source for source in status.sources}
++    assert by_source["good"].status.value == "completed"
++    assert by_source["empty"].status.value == "completed"
++    assert by_source["timeout"].status.value == "failed"
++    assert by_source["timeout"].error_message == "网络连接不可用。请检查网络或代理设置后重试。"
++    assert status.failures == [{
++        "source": "timeout",
++        "code": "network_unavailable",
++        "message": "网络连接不可用。请检查网络或代理设置后重试。",
++    }]
++    assert "secret" not in str(status.failures)
++
++
++def test_api_normalizes_raw_response_search_failures(tmp_path: Path) -> None:
++    class RawFailureAdapter(FakeMusicDLAdapter):
++        def sources(self):
++            return [type("Source", (), {"id": "selected", "enabled": True})()]
++
++        def search(self, keyword, limit_per_source=5, sources=None):
++            response = SearchResponse(
++                keyword=keyword,
++                results={"selected": []},
++                failures=[{
++                    "source": "selected",
++                    "code": "source_search_failed",
++                    "message": "ConnectError: https://user:secret@example.invalid",
++                }],
++            )
++            return SearchPage(response=response, records={})
++
++    app = create_app(
++        adapter=RawFailureAdapter(),
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++    )
++    with TestClient(app) as client:
++        body = client.post(
++            "/search",
++            json={"keyword": "hello", "sources": ["selected"]},
++            headers=AUTH,
++        ).json()
++
++    assert body["failures"] == [{
++        "source": "selected",
++        "code": "network_unavailable",
++        "message": "网络连接不可用。请检查网络或代理设置后重试。",
++    }]
++    assert "secret" not in str(body["failures"])
++
++
++def test_download_failure_and_event_use_catalog_without_raw_secret(tmp_path: Path) -> None:
++    adapter = DownloadAdapter(
++        "OSError: [Errno 28] No space left on device password=proxy-secret"
++    )
++    manager = TaskManager(adapter, tmp_path)
++    created = manager.create(DownloadRequest(song_id="download-failure"))
++
++    deadline = time.monotonic() + 2
++    task = manager.get(created.task_id)
++    while time.monotonic() < deadline and task.status != TaskStatus.failed:
++        manager.poll_once()
++        task = manager.get(created.task_id)
++        time.sleep(0.01)
++
++    assert task.status is TaskStatus.failed
++    assert task.error_code == "disk_space_low"
++    assert task.error_message == "磁盘空间不足。请清理下载目录所在磁盘。"
++    failed_events = [event for event in manager.events() if event["type"] == "download.failed"]
++    assert failed_events[-1]["data"] == {
++        "error_code": "disk_space_low",
++        "message": "磁盘空间不足。请清理下载目录所在磁盘。",
++    }
++    assert "proxy-secret" not in task.error_message
++    assert "OSError" not in task.error_message
++
++
++def test_search_job_honors_stable_no_result_code_as_completed() -> None:
++    class NoResultAdapter:
++        def sources(self):
++            return [type("Source", (), {"id": "source", "enabled": True})()]
++
++        def search(self, keyword, limit_per_source=5, sources=None):
++            source = sources[0]
++            return type(
++                "Page",
++                (),
++                {
++                    "response": SearchResponse(
++                        keyword=keyword,
++                        results={source: []},
++                        failures=[{
++                            "source": source,
++                            "code": "source_no_results",
++                            "message": "upstream reported no matches",
++                        }],
++                    ),
++                    "records": {},
++                },
++            )()
++
++    manager = SearchJobManager(NoResultAdapter())
++    created = manager.start("hello", 1, ["source"])
++
++    deadline = time.monotonic() + 2
++    while time.monotonic() < deadline:
++        if manager.get(created.search_job_id).state == "completed":
++            break
++        time.sleep(0.01)
++    status = manager.get(created.search_job_id)
++
++    assert status.state == "completed"
++    assert status.sources[0].status.value == "completed"
++    assert status.failures == []
++
++
++def test_api_preserves_stable_catalog_code_from_adapter() -> None:
++    class StableFailureAdapter(FakeMusicDLAdapter):
++        def sources(self):
++            return [type("Source", (), {"id": "selected", "enabled": True})()]
++
++        def search(self, keyword, limit_per_source=5, sources=None):
++            response = SearchResponse(
++                keyword=keyword,
++                results={"selected": []},
++                failures=[{
++                    "source": "selected",
++                    "code": "network_unavailable",
++                    "message": "socket detail token=secret",
++                }],
++            )
++            return SearchPage(response=response, records={})
++
++    app = create_app(
++        adapter=StableFailureAdapter(),
++        token="test-token",
++        download_dir=Path("unused"),
++    )
++    with TestClient(app) as client:
++        body = client.post(
++            "/search",
++            json={"keyword": "hello", "sources": ["selected"]},
++            headers=AUTH,
++        ).json()
++
++    assert body["failures"] == [{
++        "source": "selected",
++        "code": "network_unavailable",
++        "message": "网络连接不可用。请检查网络或代理设置后重试。",
++    }]
++    assert "secret" not in str(body["failures"])
+diff --git a/musicdl-accessible/engine/tests/test_musicdl_adapter.py b/musicdl-accessible/engine/tests/test_musicdl_adapter.py
+index 164d8d8..d02a235 100644
+--- a/musicdl-accessible/engine/tests/test_musicdl_adapter.py
++++ b/musicdl-accessible/engine/tests/test_musicdl_adapter.py
+@@ -68,7 +68,7 @@ def test_real_adapter_isolates_source_failures(tmp_path: Path):
+     page = adapter.search("hello")
+     assert page.response.results["NeteaseMusicClient"][0].title == "Client Song"
+     assert page.response.failures[0]["source"] == "QQMusicClient"
+-    assert page.response.failures[0]["code"] == "source_search_failed"
++    assert page.response.failures[0]["code"] == "source_unavailable"
+     song_id = page.response.results["NeteaseMusicClient"][0].song_id
+     assert adapter.get_record(song_id).song.source == "NeteaseMusicClient"
+ 
+diff --git a/musicdl-accessible/engine/tests/test_search_job_api.py b/musicdl-accessible/engine/tests/test_search_job_api.py
+index 7d5b98b..c614355 100644
+--- a/musicdl-accessible/engine/tests/test_search_job_api.py
++++ b/musicdl-accessible/engine/tests/test_search_job_api.py
+@@ -199,8 +199,8 @@ def test_completed_snapshot_isolates_source_failures(tmp_path):
+     failures_by_source = {item["source"]: item for item in status["failures"]}
+     bad_failure = failures_by_source["bad"]
+     unknown_failure = failures_by_source["unknown"]
+-    assert bad_failure["code"] == "source_search_failed"
+-    assert bad_failure["message"] == "RuntimeError: beta unavailable"
++    assert bad_failure["code"] == "source_unavailable"
++    assert bad_failure["message"] == "音源暂时不可用。可以稍后重试或选择其他音源。"
+     assert unknown_failure["code"] == "unknown_source_requested"
+     assert unknown_failure["message"] == "Requested source is not enabled."
+ 
+diff --git a/musicdl-accessible/engine/tests/test_search_job_manager.py b/musicdl-accessible/engine/tests/test_search_job_manager.py
+index 20126c1..1834e4b 100644
+--- a/musicdl-accessible/engine/tests/test_search_job_manager.py
++++ b/musicdl-accessible/engine/tests/test_search_job_manager.py
+@@ -163,12 +163,12 @@ def test_failed_source_does_not_affect_other_sources():
+     assert by_source["MiguMusicClient"].result_count == 1
+     assert by_source["NeteaseMusicClient"].status == "failed"
+     assert by_source["NeteaseMusicClient"].result_count == 0
+-    assert by_source["NeteaseMusicClient"].error_message == "RuntimeError: source unavailable"
++    assert by_source["NeteaseMusicClient"].error_message == "音源暂时不可用。可以稍后重试或选择其他音源。"
+     assert status.results.keys() == {"MiguMusicClient"}
+     assert status.failures == [{
+         "source": "NeteaseMusicClient",
+-        "code": "source_search_failed",
+-        "message": "RuntimeError: source unavailable",
++        "code": "source_unavailable",
++        "message": "音源暂时不可用。可以稍后重试或选择其他音源。",
+     }]
+ 
+ 
+@@ -203,15 +203,15 @@ def test_post_adapter_failure_marks_own_source_failed_without_blocking_others():
+     assert by_source["NeteaseMusicClient"].status == "failed"
+     assert by_source["NeteaseMusicClient"].result_count == 0
+     assert by_source["NeteaseMusicClient"].error_message == (
+-        "RuntimeError: post-adapter extraction failed"
++        "发生未分类错误。请重试；如果持续失败，请查看诊断信息。"
+     )
+     assert status.state == "completed"
+     assert status.result_count == 1
+     assert status.results.keys() == {"MiguMusicClient"}
+     assert status.failures == [{
+         "source": "NeteaseMusicClient",
+-        "code": "source_search_failed",
+-        "message": "RuntimeError: post-adapter extraction failed",
++        "code": "unknown",
++        "message": "发生未分类错误。请重试；如果持续失败，请查看诊断信息。",
+     }]
+ 
+ 
+@@ -237,12 +237,12 @@ def test_adapter_response_level_failure_marks_own_source_failed():
+     assert by_source["MiguMusicClient"].result_count == 1
+     assert by_source["NeteaseMusicClient"].status == "failed"
+     assert by_source["NeteaseMusicClient"].result_count == 0
+-    assert by_source["NeteaseMusicClient"].error_message == "SourceError: upstream unavailable"
++    assert by_source["NeteaseMusicClient"].error_message == "音源暂时不可用。可以稍后重试或选择其他音源。"
+     assert status.results.keys() == {"MiguMusicClient"}
+     assert status.failures == [{
+         "source": "NeteaseMusicClient",
+-        "code": "source_search_failed",
+-        "message": "SourceError: upstream unavailable",
++        "code": "source_unavailable",
++        "message": "音源暂时不可用。可以稍后重试或选择其他音源。",
+     }]
+ 
+ 
+diff --git a/musicdl-accessible/engine/tests/test_upstream_api.py b/musicdl-accessible/engine/tests/test_upstream_api.py
+index af87b09..c27ee34 100644
+--- a/musicdl-accessible/engine/tests/test_upstream_api.py
++++ b/musicdl-accessible/engine/tests/test_upstream_api.py
+@@ -74,20 +74,36 @@ def test_upstream_check_ignores_non_semver_latest_release(monkeypatch):
+     assert body["current_version"] == "2.14.0"
+     assert body["latest_version"] == ""
+     assert body["update_available"] is False
+-    assert body["error"] == "latest upstream release has no comparable semantic version: clitools"
++    assert body["error"] == "上游返回的版本信息无法识别。请稍后重试或更新引擎。"
+ 
+ 
+-def test_upstream_check_returns_error_on_github_failure(monkeypatch):
+-    def raise_connection_error(project):
+-        raise ConnectionError("Network is unreachable")
++def test_upstream_check_failure_is_stable_and_never_leaks_proxy_credentials(monkeypatch):
++    def raise_proxy_error(project):
++        raise ConnectionError(
++            "proxy https://user:proxy-secret@proxy.invalid failed; "
++            "password=secret-password Authorization=Bearer token-secret"
++        )
+ 
+-    monkeypatch.setattr(app_module, "latest_release", raise_connection_error)
++    monkeypatch.setattr(
++        app_module,
++        "read_lock",
++        lambda path: {
++            "project": "CharlesPikachu/musicdl",
++            "stable_version": "2.14.0",
++        },
++    )
++    monkeypatch.setattr(app_module, "latest_release", raise_proxy_error)
+     app = create_app(adapter=FakeMusicDLAdapter(), token="test-token")
+     client = TestClient(app)
+     response = client.get("/upstream/check", headers=AUTH)
+ 
+     assert response.status_code == 200
+     body = response.json()
++    assert body["project"] == "CharlesPikachu/musicdl"
++    assert body["current_version"] == "2.14.0"
+     assert body["latest_version"] == ""
+     assert body["update_available"] is False
+-    assert body["error"].startswith("Unable to reach GitHub:")
++    assert body["release_url"] == ""
++    assert body["error"] == "上游版本检查失败。请检查网络或代理设置后重试。"
++    for secret in ("proxy-secret", "secret-password", "token-secret", "Authorization", "proxy.invalid"):
++        assert secret not in response.text

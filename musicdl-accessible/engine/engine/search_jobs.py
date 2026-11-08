@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from .error_catalog import ErrorCategory, normalize_failure
 from .adapter import MusicDLAdapterLike, SearchPage
 from .models import (
     SearchJobCreated,
@@ -266,22 +267,24 @@ class SearchJobManager:
         failure: dict[str, Any] | str,
     ) -> None:
         if isinstance(failure, str):
-            failure_record = {
-                "source": source,
-                "code": "source_search_failed",
-                "message": failure,
-            }
+            code, message = normalize_failure(failure)
         else:
             failure_record = dict(failure)
-            failure_record["source"] = source
-            failure_record.setdefault("code", "source_search_failed")
-            failure_record.setdefault(
-                "message",
-                f"Source {source!r} search failed.",
-            )
+            original_code = str(failure_record.get("code") or "")
+            if original_code == "unknown_source_requested":
+                code = original_code
+                message = str(failure_record.get("message"))
+            else:
+                try:
+                    category = ErrorCategory(original_code)
+                except ValueError:
+                    code, message = normalize_failure(
+                        str(failure_record.get("message") or "")
+                    )
+                else:
+                    code = category.value
+                    message = normalize_failure(code)[1]
 
-        message = str(failure_record["message"])
-        failure_record["message"] = message
         with self._lock:
             job = self._jobs.get(search_job_id)
             if job is None:
@@ -295,10 +298,21 @@ class SearchJobManager:
                 return
             if source_state.status != SearchJobSourceState.searching:
                 return
+            if code == ErrorCategory.source_no_results.value:
+                source_state.status = SearchJobSourceState.completed
+                source_state.result_count = 0
+                job.results[source] = []
+                self._finish_source(job)
+                return
+
             source_state.status = SearchJobSourceState.failed
             source_state.result_count = 0
             source_state.error_message = message
-            job.failures.append(failure_record)
+            job.failures.append({
+                "source": source,
+                "code": code,
+                "message": message,
+            })
             self._finish_source(job)
 
     @staticmethod

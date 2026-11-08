@@ -68,7 +68,7 @@ def test_real_adapter_isolates_source_failures(tmp_path: Path):
     page = adapter.search("hello")
     assert page.response.results["NeteaseMusicClient"][0].title == "Client Song"
     assert page.response.failures[0]["source"] == "QQMusicClient"
-    assert page.response.failures[0]["code"] == "source_search_failed"
+    assert page.response.failures[0]["code"] == "source_unavailable"
     song_id = page.response.results["NeteaseMusicClient"][0].song_id
     assert adapter.get_record(song_id).song.source == "NeteaseMusicClient"
 

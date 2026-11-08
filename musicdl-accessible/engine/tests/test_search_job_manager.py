@@ -163,12 +163,12 @@ def test_failed_source_does_not_affect_other_sources():
     assert by_source["MiguMusicClient"].result_count == 1
     assert by_source["NeteaseMusicClient"].status == "failed"
     assert by_source["NeteaseMusicClient"].result_count == 0
-    assert by_source["NeteaseMusicClient"].error_message == "RuntimeError: source unavailable"
+    assert by_source["NeteaseMusicClient"].error_message == "音源暂时不可用。可以稍后重试或选择其他音源。"
     assert status.results.keys() == {"MiguMusicClient"}
     assert status.failures == [{
         "source": "NeteaseMusicClient",
-        "code": "source_search_failed",
-        "message": "RuntimeError: source unavailable",
+        "code": "source_unavailable",
+        "message": "音源暂时不可用。可以稍后重试或选择其他音源。",
     }]
 
 
@@ -203,15 +203,15 @@ def test_post_adapter_failure_marks_own_source_failed_without_blocking_others():
     assert by_source["NeteaseMusicClient"].status == "failed"
     assert by_source["NeteaseMusicClient"].result_count == 0
     assert by_source["NeteaseMusicClient"].error_message == (
-        "RuntimeError: post-adapter extraction failed"
+        "发生未分类错误。请重试；如果持续失败，请查看诊断信息。"
     )
     assert status.state == "completed"
     assert status.result_count == 1
     assert status.results.keys() == {"MiguMusicClient"}
     assert status.failures == [{
         "source": "NeteaseMusicClient",
-        "code": "source_search_failed",
-        "message": "RuntimeError: post-adapter extraction failed",
+        "code": "unknown",
+        "message": "发生未分类错误。请重试；如果持续失败，请查看诊断信息。",
     }]
 
 
@@ -237,12 +237,12 @@ def test_adapter_response_level_failure_marks_own_source_failed():
     assert by_source["MiguMusicClient"].result_count == 1
     assert by_source["NeteaseMusicClient"].status == "failed"
     assert by_source["NeteaseMusicClient"].result_count == 0
-    assert by_source["NeteaseMusicClient"].error_message == "SourceError: upstream unavailable"
+    assert by_source["NeteaseMusicClient"].error_message == "音源暂时不可用。可以稍后重试或选择其他音源。"
     assert status.results.keys() == {"MiguMusicClient"}
     assert status.failures == [{
         "source": "NeteaseMusicClient",
-        "code": "source_search_failed",
-        "message": "SourceError: upstream unavailable",
+        "code": "source_unavailable",
+        "message": "音源暂时不可用。可以稍后重试或选择其他音源。",
     }]
 
 

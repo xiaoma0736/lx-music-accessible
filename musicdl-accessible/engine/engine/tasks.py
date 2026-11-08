@@ -5,28 +5,14 @@ from pathlib import Path
 
 from .adapter import MusicDLAdapterLike, SongRecord
 from .event_bus import EventBus, time_iso_now
+from .error_catalog import normalize_failure
 from .errors import EngineError, EngineErrorCode
 from .models import DownloadRequest, DownloadTask, TaskStatus
 
 
 def classify_download_failure(reason: str) -> tuple[str, str]:
-    """Map filesystem failures to an accessible, actionable task error."""
-    reason_text = str(reason)
-    denied = (
-        "PermissionError" in reason_text
-        and (
-            "[Errno 13]" in reason_text
-            or "Access is denied" in reason_text
-            or "拒绝访问" in reason_text
-        )
-    )
-    if denied:
-        return (
-            "download_directory_access_denied",
-            "下载目录访问被 Windows 拒绝。请在设置的“下载目录”中选择其他目录；"
-            "如需继续使用当前目录，请在 Windows 安全中心允许此引擎。",
-        )
-    return "download_start_failed", reason_text
+    """Return a stable code and safe action text for a download failure."""
+    return normalize_failure(reason)
 
 class TaskManager:
     def __init__(

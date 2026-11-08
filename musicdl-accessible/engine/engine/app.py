@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from .error_catalog import ErrorCategory, normalize_failure
 from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
 from .errors import EngineError, EngineErrorCode
 from .models import (
@@ -100,16 +101,13 @@ def create_app(
             if latest_version and parse_semantic_version(latest_version) is None:
                 raise ValueError("GitHub returned a non-semantic release version")
             error = None
-        except Exception as exception:
+        except Exception:
             release = {}
             latest_version = ""
-            error = f"Unable to reach GitHub: {exception}"
+            error = "上游版本检查失败。请检查网络或代理设置后重试。"
 
         if not latest_version and error is None:
-            error = (
-                "latest upstream release has no comparable semantic version: "
-                f"{release.get('tag_name', '')}"
-            )
+            error = "上游返回的版本信息无法识别。请稍后重试或更新引擎。"
 
         return {
             "project": project,
@@ -131,6 +129,25 @@ def create_app(
     @app.get("/sources", response_model=list[SourceInfo])
     def sources(_: None = Depends(authorized)) -> list[SourceInfo]:
         return selected_adapter.sources()
+
+    def normalize_search_failure(failure: dict) -> dict | None:
+        record = dict(failure)
+        code = str(record.get("code") or "")
+        if code == "unknown_source_requested":
+            return record
+
+        try:
+            category = ErrorCategory(code)
+        except ValueError:
+            code, message = normalize_failure(str(record.get("message") or ""))
+        else:
+            code = category.value
+            message = normalize_failure(code)[1]
+        if code == ErrorCategory.source_no_results.value:
+            return None
+        record["code"] = code
+        record["message"] = message
+        return record
 
     def resolve_search_sources(
         request_sources: list[str] | None,
@@ -170,6 +187,14 @@ def create_app(
             "code": "unknown_source_requested",
             "message": "Requested source is not enabled.",
         } for source_id in unknown_sources)
+        response.failures = [
+            normalized
+            for normalized in (
+                normalize_search_failure(failure)
+                for failure in response.failures
+            )
+            if normalized is not None
+        ]
         return response.model_dump()
 
     @app.post("/search-jobs", response_model=SearchJobCreated, status_code=202)

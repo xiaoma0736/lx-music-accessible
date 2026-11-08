@@ -31,7 +31,5 @@ def test_permission_error_becomes_actionable_directory_message(tmp_path: Path):
 
     assert task.status.value == "failed"
     assert task.error_code == "download_directory_access_denied"
-    assert "下载目录访问被 Windows 拒绝" in task.error_message
-    assert "设置" in task.error_message
-    assert "Windows 安全中心" in task.error_message
+    assert task.error_message == "下载目录访问被 Windows 拒绝。请在设置中选择其他目录。"
     assert "PermissionError" not in task.error_message
