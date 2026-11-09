@@ -40,6 +40,7 @@ namespace Desktop.Presentation.Tests
                 Button cancel = Find<Button>(form, "Cancel");
                 Button retry = Find<Button>(form, "Retry");
                 Button refresh = Find<Button>(form, "Refresh");
+                Button openFolder = Find<Button>(form, "OpenFolder");
                 Label status = Find<Label>(form, "Status");
 
                 Assert.Equal("引擎地址", baseUrl.AccessibleName);
@@ -56,6 +57,7 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal("取消任务", cancel.AccessibleName);
                 Assert.Equal("重试任务", retry.AccessibleName);
                 Assert.Equal("刷新队列", refresh.AccessibleName);
+                Assert.Equal("打开所在文件夹", openFolder.AccessibleName);
                 Assert.Equal("状态", status.AccessibleName);
 
                 Assert.Equal(0, baseUrl.TabIndex);
@@ -72,7 +74,8 @@ namespace Desktop.Presentation.Tests
                 Assert.Equal(11, cancel.TabIndex);
                 Assert.Equal(12, retry.TabIndex);
                 Assert.Equal(13, refresh.TabIndex);
-                Assert.Equal(14, status.TabIndex);
+                Assert.Equal(14, openFolder.TabIndex);
+                Assert.Equal(15, status.TabIndex);
 
                 Assert.True(token.TabStop);
                 Assert.True(token.UseSystemPasswordChar);
@@ -89,7 +92,7 @@ namespace Desktop.Presentation.Tests
                     new[] { "标题", "歌手", "专辑", "音源", "音质", "时长" },
                     ColumnNames(results));
                 Assert.Equal(
-                    new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" },
+                    new[] { "标题", "音源", "状态", "进度", "已下载", "保存路径", "失败原因" },
                     ColumnNames(queue));
                 Assert.Equal(View.Details, sourceProgress.View);
                 Assert.True(sourceProgress.FullRowSelect);
@@ -1109,6 +1112,62 @@ namespace Desktop.Presentation.Tests
             }
         }
 
+        [Fact]
+        public void Queue_shows_safe_completed_path_and_open_folder_action_requires_explicit_activation()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            string safePath = Path.Combine(root, "task-1.mp3");
+            File.WriteAllText(safePath, "audio");
+            var launcherPaths = new List<string>();
+            var settings = new AppSettings { DownloadDirectory = root };
+            using (MainForm form = CreateForm(new FakeEngineClient(), settings, launcherPaths.Add))
+            {
+                form.Show();
+                SwitchToQueueView(form);
+                ListView queue = Find<ListView>(form, "Queue");
+                Button openFolder = Find<Button>(form, "OpenFolder");
+                IntPtr queueHandle = queue.Handle;
+
+                Assert.Equal("打开所在文件夹", openFolder.Text);
+                Assert.Equal("打开所在文件夹", openFolder.AccessibleName);
+                Assert.Equal(14, openFolder.TabIndex);
+                Assert.Contains("保存路径", ColumnNames(queue));
+                Assert.False(openFolder.Enabled);
+
+                form.SetTasks(new[]
+                {
+                    new DownloadTask
+                    {
+                        TaskId = "task-1",
+                        Status = TaskStatus.Completed,
+                        FilePath = safePath,
+                        FileAvailable = true
+                    },
+                    new DownloadTask { TaskId = "task-2", Status = TaskStatus.Downloading }
+                });
+
+                Assert.Equal(safePath, queue.Items[0].SubItems[5].Text);
+                Assert.Equal("—", queue.Items[1].SubItems[5].Text);
+                Assert.False(openFolder.Enabled);
+                Assert.Empty(launcherPaths);
+
+                queue.Items[0].Selected = true;
+                Assert.True(openFolder.Enabled);
+                Assert.Empty(launcherPaths);
+                Assert.Same(queue, form.ActiveControl);
+
+                openFolder.PerformClick();
+                Assert.Equal(new[] { safePath }, launcherPaths);
+
+                queue.Items[1].Selected = true;
+                queue.Items[0].Selected = false;
+                Assert.False(openFolder.Enabled);
+                int launchCount = launcherPaths.Count;
+                openFolder.PerformClick();
+                Assert.Equal(launchCount, launcherPaths.Count);
+            }
+        }
         private static MainPresenter GetPresenter(MainForm form)
         {
             FieldInfo field = typeof(MainForm).GetField(
@@ -1155,6 +1214,17 @@ namespace Desktop.Presentation.Tests
                 new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")));
         }
 
+        private static MainForm CreateForm(
+            FakeEngineClient client,
+            AppSettings settings,
+            Action<string> launchFolder)
+        {
+            return new MainForm(
+                client,
+                settings,
+                new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")),
+                launchFolder);
+        }
         private static T Find<T>(Control owner, string name) where T : Control
         {
             return owner.Controls.Find(name, true).OfType<T>().Single();

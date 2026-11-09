@@ -1,4 +1,4 @@
-﻿from enum import Enum
+from enum import Enum
 from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -108,6 +108,7 @@ class SearchJobSourceStatus(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     source: str
+    display_name: str = ""
     status: SearchJobSourceState
     cancel_requested: bool = False
     result_count: int = Field(default=0, ge=0)

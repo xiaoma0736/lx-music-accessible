@@ -12,6 +12,7 @@ using Desktop.ApiClient;
 using Desktop.Models;
 using Desktop.UI.Presentation;
 using Desktop.UI.Settings;
+using TaskStatus = Desktop.Models.TaskStatus;
 using Timer = System.Windows.Forms.Timer;
 
 namespace Desktop.UI.Forms
@@ -33,6 +34,7 @@ namespace Desktop.UI.Forms
         private readonly ListView _queue;
         private readonly Button _cancel;
         private readonly Button _retry;
+        private readonly Button _openFolder;
         private readonly Button _refresh;
         private readonly Label _status;
         private readonly Timer _queueTimer;
@@ -51,6 +53,7 @@ namespace Desktop.UI.Forms
         private readonly ToolStripMenuItem _diagnosticsMenu;
 
         private MainPresenter _presenter;
+        private readonly Action<string> _launchFolder;
         private AppSettings _settings;
         private IReadOnlyList<string> _initialSourceIds = new List<string>();
         private IReadOnlyList<string> _selectedSongIds = new List<string>();
@@ -73,6 +76,8 @@ namespace Desktop.UI.Forms
         public event EventHandler RefreshQueueRequested;
         public event EventHandler CancelRequested;
         public event EventHandler RetryRequested;
+
+        public event EventHandler OpenFolderRequested;
         public event EventHandler UpstreamCheckRequested;
         public event EventHandler DiagnosticsRequested;
 
@@ -82,6 +87,15 @@ namespace Desktop.UI.Forms
         }
 
         public MainForm(IEngineClient engineClient, AppSettings settings, AppSettingsStore settingsStore)
+            : this(engineClient, settings, settingsStore, null)
+        {
+        }
+
+        internal MainForm(
+            IEngineClient engineClient,
+            AppSettings settings,
+            AppSettingsStore settingsStore,
+            Action<string> launchFolder)
         {
             if (engineClient == null)
             {
@@ -100,6 +114,7 @@ namespace Desktop.UI.Forms
 
             _settings = settings;
             _settingsStore = settingsStore;
+            _launchFolder = launchFolder ?? ExplorerFolderLauncher.OpenFolderAndSelectFile;
             _initialSourceIds = new List<string>(settings.SelectedSourceIds ?? new List<string>());
 
             Font = SystemFonts.MessageBoxFont;
@@ -143,11 +158,13 @@ namespace Desktop.UI.Forms
             _searchResults.ItemSelectionChanged += (sender, arguments) => UpdateSelectedSongIds();
             _add = CreateButton("Add", "添加到下载队列", 9, AddClicked);
             _queue = CreateListView("Queue", "下载队列", 10, QueueColumns());
+            _queue.ItemSelectionChanged += (sender, arguments) => UpdateActionMenuState();
             _cancel = CreateButton("Cancel", "取消任务", 11, CancelClicked);
             _retry = CreateButton("Retry", "重试任务", 12, RetryClicked);
             _refresh = CreateButton("Refresh", "刷新队列", 13, RefreshClicked);
+            _openFolder = CreateButton("OpenFolder", "打开所在文件夹", 14, OpenFolderClicked);
             _status = CreateStatus();
-            _status.TabIndex = 14;
+            _status.TabIndex = 15;
 
             Label baseUrlLabel = CreateLabel("引擎地址");
             Label tokenLabel = CreateLabel("访问令牌");
@@ -172,7 +189,8 @@ namespace Desktop.UI.Forms
             _layout.Controls.Add(_cancel, 0, 14);
             _layout.Controls.Add(_retry, 1, 14);
             _layout.Controls.Add(_refresh, 2, 14);
-            AddRow(_layout, _status, 15, 3);
+            _layout.Controls.Add(_openFolder, 0, 15);
+            AddRow(_layout, _status, 16, 3);
 
             ShowSearchView();
 
@@ -191,7 +209,11 @@ namespace Desktop.UI.Forms
             _searchTimer.Tick += SearchTimerTick;
 
             EngineClientFactoryForTests = (baseUrl, token) => new EngineClient(baseUrl, token);
-            _presenter = new MainPresenter(engineClient, this);
+            _presenter = new MainPresenter(
+                engineClient,
+                this,
+                _settings.DownloadDirectory,
+                _launchFolder);
             _presenter.SearchLimitPerSource = settings.LimitPerSource;
             SearchRequested += PresenterSearch;
             CancelSearchRequested += PresenterCancelSearch;
@@ -199,6 +221,7 @@ namespace Desktop.UI.Forms
             RefreshQueueRequested += PresenterRefresh;
             CancelRequested += PresenterCancel;
             RetryRequested += PresenterRetry;
+            OpenFolderRequested += PresenterOpenFolder;
             UpstreamCheckRequested += PresenterUpstreamCheck;
             DiagnosticsRequested += PresenterDiagnostics;
             Load += async (sender, arguments) =>
@@ -525,6 +548,7 @@ namespace Desktop.UI.Forms
                         item.SubItems.Add(task.Status.ToString());
                         item.SubItems.Add(FormatProgress(task));
                         item.SubItems.Add(FormatMegabytes(task.DownloadedBytes));
+                        item.SubItems.Add(FormatQueuePath(task));
                         item.SubItems.Add(task.ErrorMessage ?? task.ErrorCode ?? string.Empty);
                         item.Name = task.TaskId;
                         item.Tag = task;
@@ -544,6 +568,8 @@ namespace Desktop.UI.Forms
             {
                 _queue.EndUpdate();
             }
+
+            UpdateActionMenuState();
         }
 
         public IReadOnlyList<string> GetSelectedSourceIds()
@@ -579,6 +605,16 @@ namespace Desktop.UI.Forms
             return ids;
         }
 
+        public DownloadTask GetSelectedDownloadTask()
+        {
+            if (_queue.SelectedItems.Count == 0)
+            {
+                return null;
+            }
+
+            return _queue.SelectedItems[0].Tag as DownloadTask;
+        }
+
         public string GetSelectedTaskId()
         {
             if (_queue.SelectedItems.Count == 0)
@@ -608,6 +644,7 @@ namespace Desktop.UI.Forms
             RefreshQueueRequested -= PresenterRefresh;
             CancelRequested -= PresenterCancel;
             RetryRequested -= PresenterRetry;
+            OpenFolderRequested -= PresenterOpenFolder;
             UpstreamCheckRequested -= PresenterUpstreamCheck;
             base.OnFormClosed(arguments);
         }
@@ -618,7 +655,7 @@ namespace Desktop.UI.Forms
             layout.Name = "Layout";
             layout.Dock = DockStyle.Fill;
             layout.ColumnCount = 3;
-            layout.RowCount = 16;
+            layout.RowCount = 17;
             layout.Padding = new Padding(12);
             layout.TabStop = false;
             layout.TabIndex = 100;
@@ -737,7 +774,7 @@ namespace Desktop.UI.Forms
 
         private static string[] QueueColumns()
         {
-            return new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" };
+            return new[] { "标题", "音源", "状态", "进度", "已下载", "保存路径", "失败原因" };
         }
 
         private static void AddRow(TableLayoutPanel layout, Control control, int row, int columnSpan, int? height = null)
@@ -917,6 +954,7 @@ namespace Desktop.UI.Forms
             _add.Visible = true;
             _cancel.Visible = false;
             _retry.Visible = false;
+            _openFolder.Visible = false;
             _refresh.Visible = false;
             _searchViewMenu.Checked = true;
             _queueViewMenu.Checked = false;
@@ -939,6 +977,7 @@ namespace Desktop.UI.Forms
             _cancel.Visible = true;
             _retry.Visible = true;
             _refresh.Visible = true;
+            _openFolder.Visible = true;
             _searchViewMenu.Checked = false;
             _queueViewMenu.Checked = true;
             UpdateActionMenuState();
@@ -1113,6 +1152,19 @@ namespace Desktop.UI.Forms
             await RunPresenterOperation(() => _presenter.CancelSelectedAsync()).ConfigureAwait(true);
         }
 
+        private void OpenFolderClicked(object sender, EventArgs arguments)
+        {
+            OpenFolderRequested?.Invoke(sender, arguments);
+        }
+
+        private void PresenterOpenFolder(object sender, EventArgs arguments)
+        {
+            if (_presenter != null)
+            {
+                _presenter.OpenSelectedFolder();
+            }
+        }
+
         private void RetryClicked(object sender, EventArgs arguments)
         {
             RetryRequested?.Invoke(sender, arguments);
@@ -1178,7 +1230,11 @@ namespace Desktop.UI.Forms
             MainPresenter candidate = null;
             try
             {
-                candidate = new MainPresenter(EngineClientFactoryForTests(baseUrl, token), this);
+                candidate = new MainPresenter(
+                    EngineClientFactoryForTests(baseUrl, token),
+                    this,
+                    _settings.DownloadDirectory,
+                    _launchFolder);
                 candidate.SearchLimitPerSource = _presenter.SearchLimitPerSource;
                 await candidate.InitializeAsync().ConfigureAwait(true);
                 if (string.IsNullOrEmpty(ErrorTextValue) && _status.Text == "Connected")
@@ -1273,6 +1329,7 @@ namespace Desktop.UI.Forms
             _refreshMenu.Enabled = queueActionsEnabled;
             _cancelMenu.Enabled = queueActionsEnabled;
             _retryMenu.Enabled = queueActionsEnabled;
+            _openFolder.Enabled = queueActionsEnabled && IsSelectedCompletedDownload();
         }
 
         private void SetStatus(string text, Color color)
@@ -1336,6 +1393,28 @@ namespace Desktop.UI.Forms
             {
                 focused.Focus();
             }
+        }
+
+        private bool IsSelectedCompletedDownload()
+        {
+            DownloadTask task = GetSelectedDownloadTask();
+            return task != null
+                && task.Status == TaskStatus.Completed
+                && task.FileAvailable
+                && !string.IsNullOrWhiteSpace(task.FilePath);
+        }
+
+        private static string FormatQueuePath(DownloadTask task)
+        {
+            if (task == null
+                || task.Status != TaskStatus.Completed
+                || !task.FileAvailable
+                || string.IsNullOrWhiteSpace(task.FilePath))
+            {
+                return "—";
+            }
+
+            return task.FilePath;
         }
 
         private static string FormatProgress(DownloadTask task)

@@ -377,6 +377,7 @@ def test_job_snapshot_fields_are_snake_case():
     }
     assert set(status.model_dump()["sources"][0]) == {
         "source",
+        "display_name",
         "status",
         "cancel_requested",
         "result_count",

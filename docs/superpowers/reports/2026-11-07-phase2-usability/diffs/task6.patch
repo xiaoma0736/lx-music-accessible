@@ -1,0 +1,1116 @@
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+index 4a5ce06..c152e3e 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+@@ -12,6 +12,7 @@ using Desktop.ApiClient;
+ using Desktop.Models;
+ using Desktop.UI.Presentation;
+ using Desktop.UI.Settings;
++using TaskStatus = Desktop.Models.TaskStatus;
+ using Timer = System.Windows.Forms.Timer;
+ 
+ namespace Desktop.UI.Forms
+@@ -33,6 +34,7 @@ namespace Desktop.UI.Forms
+         private readonly ListView _queue;
+         private readonly Button _cancel;
+         private readonly Button _retry;
++        private readonly Button _openFolder;
+         private readonly Button _refresh;
+         private readonly Label _status;
+         private readonly Timer _queueTimer;
+@@ -51,6 +53,7 @@ namespace Desktop.UI.Forms
+         private readonly ToolStripMenuItem _diagnosticsMenu;
+ 
+         private MainPresenter _presenter;
++        private readonly Action<string> _launchFolder;
+         private AppSettings _settings;
+         private IReadOnlyList<string> _initialSourceIds = new List<string>();
+         private IReadOnlyList<string> _selectedSongIds = new List<string>();
+@@ -73,6 +76,8 @@ namespace Desktop.UI.Forms
+         public event EventHandler RefreshQueueRequested;
+         public event EventHandler CancelRequested;
+         public event EventHandler RetryRequested;
++
++        public event EventHandler OpenFolderRequested;
+         public event EventHandler UpstreamCheckRequested;
+         public event EventHandler DiagnosticsRequested;
+ 
+@@ -82,6 +87,15 @@ namespace Desktop.UI.Forms
+         }
+ 
+         public MainForm(IEngineClient engineClient, AppSettings settings, AppSettingsStore settingsStore)
++            : this(engineClient, settings, settingsStore, null)
++        {
++        }
++
++        internal MainForm(
++            IEngineClient engineClient,
++            AppSettings settings,
++            AppSettingsStore settingsStore,
++            Action<string> launchFolder)
+         {
+             if (engineClient == null)
+             {
+@@ -100,6 +114,7 @@ namespace Desktop.UI.Forms
+ 
+             _settings = settings;
+             _settingsStore = settingsStore;
++            _launchFolder = launchFolder ?? ExplorerFolderLauncher.OpenFolderAndSelectFile;
+             _initialSourceIds = new List<string>(settings.SelectedSourceIds ?? new List<string>());
+ 
+             Font = SystemFonts.MessageBoxFont;
+@@ -143,11 +158,13 @@ namespace Desktop.UI.Forms
+             _searchResults.ItemSelectionChanged += (sender, arguments) => UpdateSelectedSongIds();
+             _add = CreateButton("Add", "添加到下载队列", 9, AddClicked);
+             _queue = CreateListView("Queue", "下载队列", 10, QueueColumns());
++            _queue.ItemSelectionChanged += (sender, arguments) => UpdateActionMenuState();
+             _cancel = CreateButton("Cancel", "取消任务", 11, CancelClicked);
+             _retry = CreateButton("Retry", "重试任务", 12, RetryClicked);
+             _refresh = CreateButton("Refresh", "刷新队列", 13, RefreshClicked);
++            _openFolder = CreateButton("OpenFolder", "打开所在文件夹", 14, OpenFolderClicked);
+             _status = CreateStatus();
+-            _status.TabIndex = 14;
++            _status.TabIndex = 15;
+ 
+             Label baseUrlLabel = CreateLabel("引擎地址");
+             Label tokenLabel = CreateLabel("访问令牌");
+@@ -172,7 +189,8 @@ namespace Desktop.UI.Forms
+             _layout.Controls.Add(_cancel, 0, 14);
+             _layout.Controls.Add(_retry, 1, 14);
+             _layout.Controls.Add(_refresh, 2, 14);
+-            AddRow(_layout, _status, 15, 3);
++            _layout.Controls.Add(_openFolder, 0, 15);
++            AddRow(_layout, _status, 16, 3);
+ 
+             ShowSearchView();
+ 
+@@ -191,7 +209,11 @@ namespace Desktop.UI.Forms
+             _searchTimer.Tick += SearchTimerTick;
+ 
+             EngineClientFactoryForTests = (baseUrl, token) => new EngineClient(baseUrl, token);
+-            _presenter = new MainPresenter(engineClient, this);
++            _presenter = new MainPresenter(
++                engineClient,
++                this,
++                _settings.DownloadDirectory,
++                _launchFolder);
+             _presenter.SearchLimitPerSource = settings.LimitPerSource;
+             SearchRequested += PresenterSearch;
+             CancelSearchRequested += PresenterCancelSearch;
+@@ -199,6 +221,7 @@ namespace Desktop.UI.Forms
+             RefreshQueueRequested += PresenterRefresh;
+             CancelRequested += PresenterCancel;
+             RetryRequested += PresenterRetry;
++            OpenFolderRequested += PresenterOpenFolder;
+             UpstreamCheckRequested += PresenterUpstreamCheck;
+             DiagnosticsRequested += PresenterDiagnostics;
+             Load += async (sender, arguments) =>
+@@ -525,6 +548,7 @@ namespace Desktop.UI.Forms
+                         item.SubItems.Add(task.Status.ToString());
+                         item.SubItems.Add(FormatProgress(task));
+                         item.SubItems.Add(FormatMegabytes(task.DownloadedBytes));
++                        item.SubItems.Add(FormatQueuePath(task));
+                         item.SubItems.Add(task.ErrorMessage ?? task.ErrorCode ?? string.Empty);
+                         item.Name = task.TaskId;
+                         item.Tag = task;
+@@ -544,6 +568,8 @@ namespace Desktop.UI.Forms
+             {
+                 _queue.EndUpdate();
+             }
++
++            UpdateActionMenuState();
+         }
+ 
+         public IReadOnlyList<string> GetSelectedSourceIds()
+@@ -579,6 +605,16 @@ namespace Desktop.UI.Forms
+             return ids;
+         }
+ 
++        public DownloadTask GetSelectedDownloadTask()
++        {
++            if (_queue.SelectedItems.Count == 0)
++            {
++                return null;
++            }
++
++            return _queue.SelectedItems[0].Tag as DownloadTask;
++        }
++
+         public string GetSelectedTaskId()
+         {
+             if (_queue.SelectedItems.Count == 0)
+@@ -608,6 +644,7 @@ namespace Desktop.UI.Forms
+             RefreshQueueRequested -= PresenterRefresh;
+             CancelRequested -= PresenterCancel;
+             RetryRequested -= PresenterRetry;
++            OpenFolderRequested -= PresenterOpenFolder;
+             UpstreamCheckRequested -= PresenterUpstreamCheck;
+             base.OnFormClosed(arguments);
+         }
+@@ -618,7 +655,7 @@ namespace Desktop.UI.Forms
+             layout.Name = "Layout";
+             layout.Dock = DockStyle.Fill;
+             layout.ColumnCount = 3;
+-            layout.RowCount = 16;
++            layout.RowCount = 17;
+             layout.Padding = new Padding(12);
+             layout.TabStop = false;
+             layout.TabIndex = 100;
+@@ -737,7 +774,7 @@ namespace Desktop.UI.Forms
+ 
+         private static string[] QueueColumns()
+         {
+-            return new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" };
++            return new[] { "标题", "音源", "状态", "进度", "已下载", "保存路径", "失败原因" };
+         }
+ 
+         private static void AddRow(TableLayoutPanel layout, Control control, int row, int columnSpan, int? height = null)
+@@ -917,6 +954,7 @@ namespace Desktop.UI.Forms
+             _add.Visible = true;
+             _cancel.Visible = false;
+             _retry.Visible = false;
++            _openFolder.Visible = false;
+             _refresh.Visible = false;
+             _searchViewMenu.Checked = true;
+             _queueViewMenu.Checked = false;
+@@ -939,6 +977,7 @@ namespace Desktop.UI.Forms
+             _cancel.Visible = true;
+             _retry.Visible = true;
+             _refresh.Visible = true;
++            _openFolder.Visible = true;
+             _searchViewMenu.Checked = false;
+             _queueViewMenu.Checked = true;
+             UpdateActionMenuState();
+@@ -1113,6 +1152,19 @@ namespace Desktop.UI.Forms
+             await RunPresenterOperation(() => _presenter.CancelSelectedAsync()).ConfigureAwait(true);
+         }
+ 
++        private void OpenFolderClicked(object sender, EventArgs arguments)
++        {
++            OpenFolderRequested?.Invoke(sender, arguments);
++        }
++
++        private void PresenterOpenFolder(object sender, EventArgs arguments)
++        {
++            if (_presenter != null)
++            {
++                _presenter.OpenSelectedFolder();
++            }
++        }
++
+         private void RetryClicked(object sender, EventArgs arguments)
+         {
+             RetryRequested?.Invoke(sender, arguments);
+@@ -1178,7 +1230,11 @@ namespace Desktop.UI.Forms
+             MainPresenter candidate = null;
+             try
+             {
+-                candidate = new MainPresenter(EngineClientFactoryForTests(baseUrl, token), this);
++                candidate = new MainPresenter(
++                    EngineClientFactoryForTests(baseUrl, token),
++                    this,
++                    _settings.DownloadDirectory,
++                    _launchFolder);
+                 candidate.SearchLimitPerSource = _presenter.SearchLimitPerSource;
+                 await candidate.InitializeAsync().ConfigureAwait(true);
+                 if (string.IsNullOrEmpty(ErrorTextValue) && _status.Text == "Connected")
+@@ -1273,6 +1329,7 @@ namespace Desktop.UI.Forms
+             _refreshMenu.Enabled = queueActionsEnabled;
+             _cancelMenu.Enabled = queueActionsEnabled;
+             _retryMenu.Enabled = queueActionsEnabled;
++            _openFolder.Enabled = queueActionsEnabled && IsSelectedCompletedDownload();
+         }
+ 
+         private void SetStatus(string text, Color color)
+@@ -1338,6 +1395,28 @@ namespace Desktop.UI.Forms
+             }
+         }
+ 
++        private bool IsSelectedCompletedDownload()
++        {
++            DownloadTask task = GetSelectedDownloadTask();
++            return task != null
++                && task.Status == TaskStatus.Completed
++                && task.FileAvailable
++                && !string.IsNullOrWhiteSpace(task.FilePath);
++        }
++
++        private static string FormatQueuePath(DownloadTask task)
++        {
++            if (task == null
++                || task.Status != TaskStatus.Completed
++                || !task.FileAvailable
++                || string.IsNullOrWhiteSpace(task.FilePath))
++            {
++                return "—";
++            }
++
++            return task.FilePath;
++        }
++
+         private static string FormatProgress(DownloadTask task)
+         {
+             if (task == null
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs
+index 33a242b..e8f69f8 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/IMainView.cs
+@@ -12,6 +12,7 @@ namespace Desktop.UI.Presentation
+         event EventHandler RefreshQueueRequested;
+         event EventHandler CancelRequested;
+         event EventHandler RetryRequested;
++        event EventHandler OpenFolderRequested;
+         event EventHandler UpstreamCheckRequested;
+         event EventHandler DiagnosticsRequested;
+ 
+@@ -33,6 +34,7 @@ namespace Desktop.UI.Presentation
+         IReadOnlyList<string> GetSelectedSourceIds();
+         IReadOnlyList<string> GetSelectedSongIds();
+         string GetSelectedTaskId();
++        DownloadTask GetSelectedDownloadTask();
+     }
+ 
+     public sealed class SourceProgressItem
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+index 3247a31..6dbf055 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+@@ -1,12 +1,15 @@
+ ﻿using System;
+ using System.Collections.Generic;
+ using System.Globalization;
++using System.IO;
+ using System.Linq;
+ using System.Net.Http;
++using System.Diagnostics;
+ using System.Threading;
+ using System.Threading.Tasks;
+ using Desktop.ApiClient;
+ using Desktop.Models;
++using TaskStatus = Desktop.Models.TaskStatus;
+ 
+ namespace Desktop.UI.Presentation
+ {
+@@ -15,6 +18,8 @@ namespace Desktop.UI.Presentation
+         private readonly IEngineClient _engineClient;
+         private readonly IMainView _view;
+         private readonly List<SourceInfo> _enabledSources = new List<SourceInfo>();
++        private readonly string _downloadRoot;
++        private readonly Action<string> _launchFolder;
+         private int _operationInProgress;
+         private int _pollInProgress;
+         private int _searchPollInProgress;
+@@ -28,6 +33,15 @@ namespace Desktop.UI.Presentation
+         public int SearchLimitPerSource { get; set; } = 5;
+ 
+         public MainPresenter(IEngineClient engineClient, IMainView view)
++            : this(engineClient, view, null, null)
++        {
++        }
++
++        public MainPresenter(
++            IEngineClient engineClient,
++            IMainView view,
++            string downloadRoot,
++            Action<string> launchFolder)
+         {
+             if (engineClient == null)
+             {
+@@ -41,6 +55,8 @@ namespace Desktop.UI.Presentation
+ 
+             _engineClient = engineClient;
+             _view = view;
++            _downloadRoot = downloadRoot ?? string.Empty;
++            _launchFolder = launchFolder ?? ExplorerFolderLauncher.OpenFolderAndSelectFile;
+         }
+ 
+         public async Task InitializeAsync()
+@@ -445,6 +461,70 @@ namespace Desktop.UI.Presentation
+             }
+         }
+ 
++        public bool OpenSelectedFolder()
++        {
++            DownloadTask task = _view.GetSelectedDownloadTask();
++            if (task == null || task.Status != TaskStatus.Completed)
++            {
++                _view.ErrorText = "请先选择已完成的下载任务。";
++                return false;
++            }
++
++            string resolvedRoot;
++            string resolvedFilePath;
++            string folderPath;
++            try
++            {
++                resolvedRoot = Path.GetFullPath(_downloadRoot);
++                resolvedFilePath = Path.GetFullPath(task.FilePath ?? string.Empty);
++                folderPath = Path.GetDirectoryName(resolvedFilePath);
++            }
++            catch (Exception)
++            {
++                ShowOpenFolderError();
++                return false;
++            }
++
++            if (string.IsNullOrWhiteSpace(folderPath)
++                || !IsInsideDownloadRoot(folderPath, resolvedRoot)
++                || !File.Exists(resolvedFilePath))
++            {
++                ShowOpenFolderError();
++                return false;
++            }
++
++            _view.ErrorText = string.Empty;
++            try
++            {
++                _launchFolder(resolvedFilePath);
++            }
++            catch (Exception)
++            {
++                ShowOpenFolderError();
++                return false;
++            }
++
++            _view.StatusText = "已打开所在文件夹。";
++            return true;
++        }
++
++        private void ShowOpenFolderError()
++        {
++            _view.ErrorText = "无法打开所在文件夹。请确认下载已完成且文件仍位于下载目录中。";
++        }
++
++        private static bool IsInsideDownloadRoot(string path, string downloadRoot)
++        {
++            string normalizedRoot = downloadRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
++            if (string.IsNullOrWhiteSpace(normalizedRoot) || string.IsNullOrWhiteSpace(path))
++            {
++                return false;
++            }
++
++            string rootBoundary = normalizedRoot + Path.DirectorySeparatorChar;
++            return string.Equals(path, normalizedRoot, StringComparison.OrdinalIgnoreCase)
++                || path.StartsWith(rootBoundary, StringComparison.OrdinalIgnoreCase);
++        }
+         public async Task PollTickAsync()
+         {
+             if (!_view.QueueVisible)
+@@ -980,4 +1060,20 @@ namespace Desktop.UI.Presentation
+             _view.ErrorText = DescribeError(exception);
+         }
+     }
++
++    internal static class ExplorerFolderLauncher
++    {
++        public static void OpenFolderAndSelectFile(string filePath)
++        {
++            using (Process process = Process.Start(
++                new ProcessStartInfo
++                {
++                    FileName = "explorer.exe",
++                    Arguments = "/select,\"" + filePath + "\"",
++                    UseShellExecute = true
++                }))
++            {
++            }
++        }
++    }
+ }
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs
+index d32b410..da1a17c 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeMainView.cs
+@@ -11,6 +11,7 @@ public sealed class FakeMainView : IMainView
+     public event EventHandler RefreshQueueRequested;
+     public event EventHandler CancelRequested;
+     public event EventHandler RetryRequested;
++    public event EventHandler OpenFolderRequested;
+     public event EventHandler UpstreamCheckRequested;
+     public event EventHandler DiagnosticsRequested;
+ 
+@@ -41,6 +42,7 @@ public sealed class FakeMainView : IMainView
+     public IList<string> SelectedSourceIds { get; set; } = new List<string>();
+     public IList<string> SelectedSongIds { get; set; } = new List<string>();
+     public string SelectedTaskId { get; set; }
++    public DownloadTask SelectedDownloadTask { get; set; }
+ 
+     public void SetIsBusy(bool isBusy)
+     {
+@@ -113,6 +115,16 @@ public sealed class FakeMainView : IMainView
+         return SelectedTaskId;
+     }
+ 
++    public DownloadTask GetSelectedDownloadTask()
++    {
++        return SelectedDownloadTask;
++    }
++
++    public void RaiseOpenFolderRequested()
++    {
++        OpenFolderRequested?.Invoke(this, EventArgs.Empty);
++    }
++
+     public void RaiseSearchRequested()
+     {
+         SearchRequested?.Invoke(this, EventArgs.Empty);
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs
+index 053a7f6..cbd3569 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/KeyboardWorkflowTests.cs
+@@ -72,7 +72,7 @@ namespace Desktop.Presentation.Tests
+                 {
+                     Assert.False(item.Enabled);
+                 }
+-                foreach (string name in new[] { "Connect", "Search", "Add", "Refresh", "Cancel", "Retry" })
++                foreach (string name in new[] { "Connect", "Search", "Add", "Refresh", "Cancel", "Retry", "OpenFolder" })
+                 {
+                     Assert.False(form.Controls.Find(name, true).Single().Enabled);
+                 }
+@@ -198,7 +198,7 @@ namespace Desktop.Presentation.Tests
+             MainForm form = CreateForm();
+             try
+             {
+-                string[] names = { "BaseUrl", "Token", "Connect", "Keyword", "Sources", "Search", "CancelSearch", "SourceProgress", "SearchResults", "Add", "Queue", "Cancel", "Retry", "Refresh", "Status" };
++                string[] names = { "BaseUrl", "Token", "Connect", "Keyword", "Sources", "Search", "CancelSearch", "SourceProgress", "SearchResults", "Add", "Queue", "Cancel", "Retry", "Refresh", "OpenFolder", "Status" };
+                 for (int index = 0; index < names.Length; index++)
+                 {
+                     Control control = form.Controls.Find(names[index], true).Single();
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+index e0b8dc9..1325e98 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+@@ -40,6 +40,7 @@ namespace Desktop.Presentation.Tests
+                 Button cancel = Find<Button>(form, "Cancel");
+                 Button retry = Find<Button>(form, "Retry");
+                 Button refresh = Find<Button>(form, "Refresh");
++                Button openFolder = Find<Button>(form, "OpenFolder");
+                 Label status = Find<Label>(form, "Status");
+ 
+                 Assert.Equal("引擎地址", baseUrl.AccessibleName);
+@@ -56,6 +57,7 @@ namespace Desktop.Presentation.Tests
+                 Assert.Equal("取消任务", cancel.AccessibleName);
+                 Assert.Equal("重试任务", retry.AccessibleName);
+                 Assert.Equal("刷新队列", refresh.AccessibleName);
++                Assert.Equal("打开所在文件夹", openFolder.AccessibleName);
+                 Assert.Equal("状态", status.AccessibleName);
+ 
+                 Assert.Equal(0, baseUrl.TabIndex);
+@@ -72,7 +74,8 @@ namespace Desktop.Presentation.Tests
+                 Assert.Equal(11, cancel.TabIndex);
+                 Assert.Equal(12, retry.TabIndex);
+                 Assert.Equal(13, refresh.TabIndex);
+-                Assert.Equal(14, status.TabIndex);
++                Assert.Equal(14, openFolder.TabIndex);
++                Assert.Equal(15, status.TabIndex);
+ 
+                 Assert.True(token.TabStop);
+                 Assert.True(token.UseSystemPasswordChar);
+@@ -89,7 +92,7 @@ namespace Desktop.Presentation.Tests
+                     new[] { "标题", "歌手", "专辑", "音源", "音质", "时长" },
+                     ColumnNames(results));
+                 Assert.Equal(
+-                    new[] { "标题", "音源", "状态", "进度", "已下载", "失败原因" },
++                    new[] { "标题", "音源", "状态", "进度", "已下载", "保存路径", "失败原因" },
+                     ColumnNames(queue));
+                 Assert.Equal(View.Details, sourceProgress.View);
+                 Assert.True(sourceProgress.FullRowSelect);
+@@ -1109,6 +1112,62 @@ namespace Desktop.Presentation.Tests
+             }
+         }
+ 
++        [Fact]
++        public void Queue_shows_safe_completed_path_and_open_folder_action_requires_explicit_activation()
++        {
++            string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
++            Directory.CreateDirectory(root);
++            string safePath = Path.Combine(root, "task-1.mp3");
++            File.WriteAllText(safePath, "audio");
++            var launcherPaths = new List<string>();
++            var settings = new AppSettings { DownloadDirectory = root };
++            using (MainForm form = CreateForm(new FakeEngineClient(), settings, launcherPaths.Add))
++            {
++                form.Show();
++                SwitchToQueueView(form);
++                ListView queue = Find<ListView>(form, "Queue");
++                Button openFolder = Find<Button>(form, "OpenFolder");
++                IntPtr queueHandle = queue.Handle;
++
++                Assert.Equal("打开所在文件夹", openFolder.Text);
++                Assert.Equal("打开所在文件夹", openFolder.AccessibleName);
++                Assert.Equal(14, openFolder.TabIndex);
++                Assert.Contains("保存路径", ColumnNames(queue));
++                Assert.False(openFolder.Enabled);
++
++                form.SetTasks(new[]
++                {
++                    new DownloadTask
++                    {
++                        TaskId = "task-1",
++                        Status = TaskStatus.Completed,
++                        FilePath = safePath,
++                        FileAvailable = true
++                    },
++                    new DownloadTask { TaskId = "task-2", Status = TaskStatus.Downloading }
++                });
++
++                Assert.Equal(safePath, queue.Items[0].SubItems[5].Text);
++                Assert.Equal("—", queue.Items[1].SubItems[5].Text);
++                Assert.False(openFolder.Enabled);
++                Assert.Empty(launcherPaths);
++
++                queue.Items[0].Selected = true;
++                Assert.True(openFolder.Enabled);
++                Assert.Empty(launcherPaths);
++                Assert.Same(queue, form.ActiveControl);
++
++                openFolder.PerformClick();
++                Assert.Equal(new[] { safePath }, launcherPaths);
++
++                queue.Items[1].Selected = true;
++                queue.Items[0].Selected = false;
++                Assert.False(openFolder.Enabled);
++                int launchCount = launcherPaths.Count;
++                openFolder.PerformClick();
++                Assert.Equal(launchCount, launcherPaths.Count);
++            }
++        }
+         private static MainPresenter GetPresenter(MainForm form)
+         {
+             FieldInfo field = typeof(MainForm).GetField(
+@@ -1155,6 +1214,17 @@ namespace Desktop.Presentation.Tests
+                 new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")));
+         }
+ 
++        private static MainForm CreateForm(
++            FakeEngineClient client,
++            AppSettings settings,
++            Action<string> launchFolder)
++        {
++            return new MainForm(
++                client,
++                settings,
++                new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")),
++                launchFolder);
++        }
+         private static T Find<T>(Control owner, string name) where T : Control
+         {
+             return owner.Controls.Find(name, true).OfType<T>().Single();
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+index 303a5cc..b6f76cb 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+@@ -1,11 +1,13 @@
+ ﻿using System;
+ using System.Collections.Generic;
++using System.IO;
+ using System.Net.Http;
+ using System.Linq;
+ using System.Threading.Tasks;
+ using Desktop.ApiClient;
+ using Desktop.UI.Presentation;
+ using Desktop.Models;
++using TaskStatus = Desktop.Models.TaskStatus;
+ using Xunit;
+ 
+ public sealed class MainPresenterTests
+@@ -1640,6 +1642,107 @@ public sealed class MainPresenterTests
+         Assert.True(presenter.CanCancelSearch);
+     }
+ 
++    [Fact]
++    public void Open_selected_folder_launches_explorer_only_for_selected_verified_completed_task()
++    {
++        string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
++        Directory.CreateDirectory(root);
++        string filePath = Path.Combine(root, "song.mp3");
++        File.WriteAllText(filePath, "audio");
++        var launcherPaths = new List<string>();
++        var view = new FakeMainView
++        {
++            SelectedDownloadTask = new DownloadTask
++            {
++                TaskId = "task-1",
++                Status = TaskStatus.Completed,
++                FilePath = filePath,
++                FileAvailable = true
++            }
++        };
++        var presenter = new MainPresenter(
++            new FakeEngineClient(),
++            view,
++            root,
++            launcherPaths.Add);
++        bool opened = presenter.OpenSelectedFolder();
++
++        Assert.Equal(string.Empty, view.ErrorText);
++        Assert.True(opened);
++        Assert.Equal(new[] { filePath }, launcherPaths);
++        Assert.Equal(string.Empty, view.ErrorText);
++    }
++
++    [Theory]
++    [InlineData("url", "https://engine.invalid/media/song.mp3")]
++    [InlineData("unc", @"\\unrelated-share\Music\song.mp3")]
++    [InlineData("outside-root", @"..\song.mp3")]
++    [InlineData("missing", "song.mp3")]
++    public void Open_selected_folder_rejects_unsafe_or_missing_paths_without_launching(
++        string caseName,
++        string unsafePath)
++    {
++        string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
++        Directory.CreateDirectory(root);
++        string candidatePath = caseName == "url" || caseName == "unc"
++            ? unsafePath
++            : Path.GetFullPath(Path.Combine(root, unsafePath));
++        var launcherPaths = new List<string>();
++        var view = new FakeMainView
++        {
++            SelectedDownloadTask = new DownloadTask
++            {
++                TaskId = "task-1",
++                Status = TaskStatus.Completed,
++                FilePath = candidatePath,
++                FileAvailable = true
++            }
++        };
++        var presenter = new MainPresenter(
++            new FakeEngineClient(),
++            view,
++            root,
++            launcherPaths.Add);
++
++        bool opened = presenter.OpenSelectedFolder();
++
++        Assert.False(opened);
++        Assert.Empty(launcherPaths);
++        Assert.Equal("无法打开所在文件夹。请确认下载已完成且文件仍位于下载目录中。", view.ErrorText);
++        Assert.DoesNotContain(candidatePath, view.ErrorText, StringComparison.Ordinal);
++    }
++
++    [Fact]
++    public void Open_selected_folder_rejects_non_completed_task_without_launching()
++    {
++        string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
++        Directory.CreateDirectory(root);
++        string filePath = Path.Combine(root, "song.mp3");
++        File.WriteAllText(filePath, "audio");
++        var launcherPaths = new List<string>();
++        var view = new FakeMainView
++        {
++            SelectedDownloadTask = new DownloadTask
++            {
++                TaskId = "task-1",
++                Status = TaskStatus.Downloading,
++                FilePath = filePath,
++                FileAvailable = true
++            }
++        };
++        var presenter = new MainPresenter(
++            new FakeEngineClient(),
++            view,
++            root,
++            launcherPaths.Add);
++
++        bool opened = presenter.OpenSelectedFolder();
++
++        Assert.False(opened);
++        Assert.Empty(launcherPaths);
++        Assert.Equal("请先选择已完成的下载任务。", view.ErrorText);
++    }
++
+     private static void AssertProgress(
+         SourceProgressItem item,
+         string sourceId,
+diff --git a/musicdl-accessible/engine/engine/models.py b/musicdl-accessible/engine/engine/models.py
+index 5ef3c32..5a91003 100644
+--- a/musicdl-accessible/engine/engine/models.py
++++ b/musicdl-accessible/engine/engine/models.py
+@@ -1,4 +1,4 @@
+-﻿from enum import Enum
++from enum import Enum
+ from typing import Any, Optional
+ from pydantic import BaseModel, ConfigDict, Field
+ 
+@@ -108,6 +108,7 @@ class SearchJobSourceStatus(BaseModel):
+     model_config = ConfigDict(frozen=True)
+ 
+     source: str
++    display_name: str = ""
+     status: SearchJobSourceState
+     cancel_requested: bool = False
+     result_count: int = Field(default=0, ge=0)
+diff --git a/musicdl-accessible/engine/engine/musicdl_adapter.py b/musicdl-accessible/engine/engine/musicdl_adapter.py
+index d8aa61b..204f6e9 100644
+--- a/musicdl-accessible/engine/engine/musicdl_adapter.py
++++ b/musicdl-accessible/engine/engine/musicdl_adapter.py
+@@ -18,11 +18,11 @@ DEFAULT_SOURCE_IDS = [
+ ]
+ 
+ SOURCE_DISPLAY_NAMES = {
+-    "MiguMusicClient": "Migu Music",
+-    "NeteaseMusicClient": "NetEase Music",
+-    "QQMusicClient": "QQ Music",
+-    "KuwoMusicClient": "Kuwo Music",
+-    "QianqianMusicClient": "Qianqian Music",
++    "MiguMusicClient": "咪咕音乐",
++    "NeteaseMusicClient": "网易云音乐",
++    "QQMusicClient": "QQ音乐",
++    "KuwoMusicClient": "酷我音乐",
++    "QianqianMusicClient": "千千音乐",
+ }
+ 
+ SOURCE_COOKIE_REQUIREMENTS = {
+diff --git a/musicdl-accessible/engine/engine/search_jobs.py b/musicdl-accessible/engine/engine/search_jobs.py
+index a42d012..2595fc7 100644
+--- a/musicdl-accessible/engine/engine/search_jobs.py
++++ b/musicdl-accessible/engine/engine/search_jobs.py
+@@ -1,4 +1,4 @@
+-﻿from concurrent.futures import ThreadPoolExecutor
++from concurrent.futures import ThreadPoolExecutor
+ import logging
+ import threading
+ from dataclasses import dataclass, field
+@@ -21,6 +21,7 @@ from .models import (
+ @dataclass
+ class _SourceState:
+     source: str
++    display_name: str = ""
+     status: SearchJobSourceState = SearchJobSourceState.queued
+     cancel_requested: bool = False
+     result_count: int = 0
+@@ -65,6 +66,10 @@ class SearchJobManager:
+             for source in source_infos
+             if source.enabled
+         }
++        source_display_names = {
++            source.id: getattr(source, "display_name", source.id)
++            for source in source_infos
++        }
+         valid_sources: list[str] = []
+         unknown: list[str] = []
+ 
+@@ -91,10 +96,14 @@ class SearchJobManager:
+         search_job_id = uuid4().hex
+         job = _JobState(search_job_id=search_job_id, keyword=keyword)
+         for source in valid_sources:
+-            job.sources[source] = _SourceState(source=source)
++            job.sources[source] = _SourceState(
++                source=source,
++                display_name=source_display_names.get(source, source),
++            )
+         for source in unknown:
+             job.sources[source] = _SourceState(
+                 source=source,
++                display_name=source_display_names.get(source, source),
+                 status=SearchJobSourceState.failed,
+                 error_message="Requested source is not enabled.",
+             )
+@@ -192,6 +201,7 @@ class SearchJobManager:
+             sources=[
+                 SearchJobSourceStatus(
+                     source=source_state.source,
++                    display_name=source_state.display_name,
+                     status=source_state.status,
+                     cancel_requested=source_state.cancel_requested,
+                     result_count=source_state.result_count,
+diff --git a/musicdl-accessible/engine/engine/tasks.py b/musicdl-accessible/engine/engine/tasks.py
+index e275d78..901b734 100644
+--- a/musicdl-accessible/engine/engine/tasks.py
++++ b/musicdl-accessible/engine/engine/tasks.py
+@@ -1,4 +1,5 @@
+ import logging
++import shutil
+ import time
+ import uuid
+ from concurrent.futures import ThreadPoolExecutor
+@@ -7,7 +8,7 @@ from pathlib import Path
+ from .adapter import MusicDLAdapterLike, SongRecord
+ from .event_bus import EventBus, time_iso_now
+ from .logging_setup import ENGINE_LOGGER_NAME, log_event
+-from .error_catalog import normalize_failure
++from .error_catalog import ErrorCategory, normalize_failure
+ from .errors import EngineError, EngineErrorCode
+ from .models import DownloadRequest, DownloadTask, TaskStatus
+ 
+@@ -16,6 +17,9 @@ def classify_download_failure(reason: str) -> tuple[str, str]:
+     """Return a stable code and safe action text for a download failure."""
+     return normalize_failure(reason)
+ 
++DOWNLOAD_RESERVE_BYTES = 64 * 1024 * 1024
++
++
+ class TaskManager:
+     def __init__(
+         self,
+@@ -84,6 +88,14 @@ class TaskManager:
+             self._cancel(task)
+             return
+         try:
++            required_bytes = DOWNLOAD_RESERVE_BYTES + (task.total_bytes or 0)
++            free_bytes = shutil.disk_usage(self.download_dir).free
++            if free_bytes < required_bytes:
++                code, message = classify_download_failure(
++                    ErrorCategory.disk_space_low.value
++                )
++                self._fail(task, code, message)
++                return
+             handle = self.adapter.start_download(self.records[task_id], task_id, self.download_dir)
+             self.handles[task_id] = handle
+             if task_id in self.pending_cancels:
+@@ -144,9 +156,10 @@ class TaskManager:
+             if not handle.is_finished():
+                 continue
+             if handle.succeeded():
+-                path = handle.file_path()
++                reported_path = handle.file_path()
++                path = self._safe_completed_path(reported_path)
+                 task.file_path = str(path) if path else None
+-                task.file_available = bool(path and path.exists())
++                task.file_available = path is not None
+                 if task.file_available:
+                     task.status = TaskStatus.completed
+                     task.progress = 100
+@@ -211,9 +224,8 @@ class TaskManager:
+                 EngineErrorCode.file_not_available,
+                 "Completed file is not available.",
+             )
+-        path = Path(task.file_path).resolve()
+-        download_root = self.download_dir.resolve()
+-        if download_root not in path.parents:
++        path = self._safe_completed_path(Path(task.file_path))
++        if path is None:
+             raise EngineError(
+                 EngineErrorCode.file_not_available,
+                 "File is outside the engine download directory.",
+@@ -223,6 +235,18 @@ class TaskManager:
+     def events(self, after_id: int = 0) -> list[dict]:
+         return self.bus.events(after_id=after_id)
+ 
++    def _safe_completed_path(self, path: Path | None) -> Path | None:
++        if path is None:
++            return None
++        try:
++            resolved_path = path.resolve(strict=True)
++            download_root = self.download_dir.resolve()
++        except OSError:
++            return None
++        if download_root not in resolved_path.parents:
++            return None
++        return resolved_path
++
+     def _cancel(self, task: DownloadTask) -> None:
+         self.pending_cancels.discard(task.task_id)
+         task.status = TaskStatus.cancelled
+diff --git a/musicdl-accessible/engine/tests/test_download_failure_messages.py b/musicdl-accessible/engine/tests/test_download_failure_messages.py
+index e26c849..58070a6 100644
+--- a/musicdl-accessible/engine/tests/test_download_failure_messages.py
++++ b/musicdl-accessible/engine/tests/test_download_failure_messages.py
+@@ -1,4 +1,5 @@
+-﻿from pathlib import Path
++import time
++from pathlib import Path
+ 
+ from engine.adapter import SongRecord
+ from engine.models import DownloadRequest, Song
+@@ -26,8 +27,14 @@ class FailingStartAdapter:
+ def test_permission_error_becomes_actionable_directory_message(tmp_path: Path):
+     manager = TaskManager(FailingStartAdapter(), tmp_path)
+     created = manager.create(DownloadRequest(song_id="permission-test"))
+-    manager.poll_once()
+-    task = manager.get(created.task_id)
++    deadline = time.monotonic() + 2
++    while time.monotonic() < deadline:
++        task = manager.get(created.task_id)
++        if task.status.value != "queued":
++            break
++        time.sleep(0.01)
++    else:
++        raise AssertionError("download start did not finish")
+ 
+     assert task.status.value == "failed"
+     assert task.error_code == "download_directory_access_denied"
+diff --git a/musicdl-accessible/engine/tests/test_search_job_manager.py b/musicdl-accessible/engine/tests/test_search_job_manager.py
+index 1834e4b..d5af949 100644
+--- a/musicdl-accessible/engine/tests/test_search_job_manager.py
++++ b/musicdl-accessible/engine/tests/test_search_job_manager.py
+@@ -377,6 +377,7 @@ def test_job_snapshot_fields_are_snake_case():
+     }
+     assert set(status.model_dump()["sources"][0]) == {
+         "source",
++        "display_name",
+         "status",
+         "cancel_requested",
+         "result_count",
+diff --git a/musicdl-accessible/engine/tests/test_task6_source_names_and_downloads.py b/musicdl-accessible/engine/tests/test_task6_source_names_and_downloads.py
+new file mode 100644
+index 0000000..19dc51c
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_task6_source_names_and_downloads.py
+@@ -0,0 +1,166 @@
++import shutil
++from collections import namedtuple
++from pathlib import Path
++
++from fastapi.testclient import TestClient
++
++from engine.app import create_app
++from engine.adapter import FakeMusicDLAdapter
++from engine.models import DownloadRequest, TaskStatus
++from engine.musicdl_adapter import MusicDLAdapter
++from engine.search_jobs import SearchJobManager
++from engine.tasks import TaskManager
++
++
++LOCALIZED_SOURCES = [
++    ("MiguMusicClient", "咪咕音乐"),
++    ("NeteaseMusicClient", "网易云音乐"),
++    ("QQMusicClient", "QQ音乐"),
++    ("KuwoMusicClient", "酷我音乐"),
++    ("QianqianMusicClient", "千千音乐"),
++]
++
++
++class EmptyClient:
++    def search(self, keyword, **kwargs):
++        return {}
++
++
++def real_adapter(tmp_path: Path) -> MusicDLAdapter:
++    return MusicDLAdapter(
++        work_dir=tmp_path,
++        client_factory=lambda source, work_dir, search_size: EmptyClient(),
++    )
++
++
++def test_sources_endpoint_and_job_snapshots_use_localized_display_names(tmp_path):
++    adapter = real_adapter(tmp_path)
++    manager = SearchJobManager(adapter)
++
++    with TestClient(create_app(adapter=adapter, token="token", download_dir=tmp_path / "downloads", search_job_manager=manager)) as client:
++        response = client.get("/sources", headers={"X-Engine-Token": "token"})
++
++        assert response.status_code == 200
++        assert [(item["id"], item["display_name"]) for item in response.json()] == LOCALIZED_SOURCES
++
++        created = manager.start("hello", 1, [source_id for source_id, _ in LOCALIZED_SOURCES])
++        snapshot = manager.get(created.search_job_id)
++        assert [(item.source, item.display_name) for item in snapshot.sources] == LOCALIZED_SOURCES
++
++
++class StartCountingAdapter(FakeMusicDLAdapter):
++    def __init__(self):
++        super().__init__()
++        self.download_starts = 0
++
++    def start_download(self, record, task_id, download_dir):
++        self.download_starts += 1
++        return super().start_download(record, task_id, download_dir)
++
++
++def disk_usage_with_free_bytes(free_bytes):
++    usage = namedtuple("DiskUsage", ["total", "used", "free"])
++    return lambda path: usage(total=free_bytes + 1, used=1, free=free_bytes)
++
++
++def wait_finished(manager, task_id):
++    from time import monotonic, sleep
++
++    deadline = monotonic() + 2
++    while monotonic() < deadline:
++        manager.poll_once()
++        task = manager.get(task_id)
++        if task.status in {TaskStatus.completed, TaskStatus.failed, TaskStatus.cancelled}:
++            return task
++        sleep(0.01)
++    raise AssertionError("task did not finish")
++
++
++def test_known_size_download_requires_expected_size_plus_64_mib(tmp_path, monkeypatch):
++    adapter = StartCountingAdapter()
++    manager = TaskManager(adapter, tmp_path)
++    song = next(iter(adapter.search("hello").response.results.values()))[0]
++    required = song.file_size_bytes + 64 * 1024 * 1024
++    monkeypatch.setattr(shutil, "disk_usage", disk_usage_with_free_bytes(required - 1))
++
++    created = manager.create(DownloadRequest(song_id=song.song_id))
++    task = wait_finished(manager, created.task_id)
++
++    assert task.status is TaskStatus.failed
++    assert task.error_code == "disk_space_low"
++    assert task.error_message == "磁盘空间不足。请清理下载目录所在磁盘。"
++    assert adapter.download_starts == 0
++
++
++def test_unknown_size_download_requires_at_least_64_mib(tmp_path, monkeypatch):
++    adapter = StartCountingAdapter()
++    manager = TaskManager(adapter, tmp_path)
++    song = next(iter(adapter.search("hello").response.results.values()))[0].model_copy(deep=True)
++    song.file_size_bytes = None
++    record = adapter.get_record(song.song_id)
++    record.song = song
++    monkeypatch.setattr(shutil, "disk_usage", disk_usage_with_free_bytes(64 * 1024 * 1024 - 1))
++
++    created = manager.create(DownloadRequest(song_id=song.song_id))
++    task = wait_finished(manager, created.task_id)
++
++    assert task.status is TaskStatus.failed
++    assert task.error_code == "disk_space_low"
++    assert "磁盘空间不足" in task.error_message
++    assert adapter.download_starts == 0
++
++
++class OutsideDownloadHandle:
++    def __init__(self, file_path: Path):
++        self._file_path = file_path
++        self.finished = False
++
++    def poll(self):
++        self._file_path.parent.mkdir(parents=True, exist_ok=True)
++        self._file_path.write_bytes(b"audio")
++        self.finished = True
++
++    def is_finished(self):
++        return self.finished
++
++    def succeeded(self):
++        return True
++
++    def file_path(self):
++        return self._file_path
++
++    def downloaded_bytes(self):
++        return 5
++
++    def total_bytes(self):
++        return 5
++
++    def failure(self):
++        return None
++
++    def cancel(self):
++        pass
++
++
++class OutsidePathAdapter(FakeMusicDLAdapter):
++    def __init__(self, outside_path: Path):
++        super().__init__()
++        self.outside_path = outside_path
++
++    def start_download(self, record, task_id, download_dir):
++        return OutsideDownloadHandle(self.outside_path)
++
++
++def test_completed_task_does_not_expose_path_outside_download_root(tmp_path):
++    outside = tmp_path.parent / "outside" / "song.mp3"
++    adapter = OutsidePathAdapter(outside)
++    manager = TaskManager(adapter, tmp_path / "downloads")
++    song = next(iter(adapter.search("hello").response.results.values()))[0]
++
++    created = manager.create(DownloadRequest(song_id=song.song_id))
++    task = wait_finished(manager, created.task_id)
++
++    assert task.status is TaskStatus.failed
++    assert task.file_path is None
++    assert task.file_available is False
++    assert task.error_code == "file_not_available"

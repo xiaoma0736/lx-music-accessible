@@ -1,4 +1,5 @@
-﻿from pathlib import Path
+import time
+from pathlib import Path
 
 from engine.adapter import SongRecord
 from engine.models import DownloadRequest, Song
@@ -26,8 +27,14 @@ class FailingStartAdapter:
 def test_permission_error_becomes_actionable_directory_message(tmp_path: Path):
     manager = TaskManager(FailingStartAdapter(), tmp_path)
     created = manager.create(DownloadRequest(song_id="permission-test"))
-    manager.poll_once()
-    task = manager.get(created.task_id)
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        task = manager.get(created.task_id)
+        if task.status.value != "queued":
+            break
+        time.sleep(0.01)
+    else:
+        raise AssertionError("download start did not finish")
 
     assert task.status.value == "failed"
     assert task.error_code == "download_directory_access_denied"

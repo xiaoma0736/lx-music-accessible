@@ -72,7 +72,7 @@ namespace Desktop.Presentation.Tests
                 {
                     Assert.False(item.Enabled);
                 }
-                foreach (string name in new[] { "Connect", "Search", "Add", "Refresh", "Cancel", "Retry" })
+                foreach (string name in new[] { "Connect", "Search", "Add", "Refresh", "Cancel", "Retry", "OpenFolder" })
                 {
                     Assert.False(form.Controls.Find(name, true).Single().Enabled);
                 }
@@ -198,7 +198,7 @@ namespace Desktop.Presentation.Tests
             MainForm form = CreateForm();
             try
             {
-                string[] names = { "BaseUrl", "Token", "Connect", "Keyword", "Sources", "Search", "CancelSearch", "SourceProgress", "SearchResults", "Add", "Queue", "Cancel", "Retry", "Refresh", "Status" };
+                string[] names = { "BaseUrl", "Token", "Connect", "Keyword", "Sources", "Search", "CancelSearch", "SourceProgress", "SearchResults", "Add", "Queue", "Cancel", "Retry", "Refresh", "OpenFolder", "Status" };
                 for (int index = 0; index < names.Length; index++)
                 {
                     Control control = form.Controls.Find(names[index], true).Single();

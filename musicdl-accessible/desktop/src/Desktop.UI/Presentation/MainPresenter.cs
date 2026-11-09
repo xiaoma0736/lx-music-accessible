@@ -1,12 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Desktop.ApiClient;
 using Desktop.Models;
+using TaskStatus = Desktop.Models.TaskStatus;
 
 namespace Desktop.UI.Presentation
 {
@@ -15,6 +18,8 @@ namespace Desktop.UI.Presentation
         private readonly IEngineClient _engineClient;
         private readonly IMainView _view;
         private readonly List<SourceInfo> _enabledSources = new List<SourceInfo>();
+        private readonly string _downloadRoot;
+        private readonly Action<string> _launchFolder;
         private int _operationInProgress;
         private int _pollInProgress;
         private int _searchPollInProgress;
@@ -28,6 +33,15 @@ namespace Desktop.UI.Presentation
         public int SearchLimitPerSource { get; set; } = 5;
 
         public MainPresenter(IEngineClient engineClient, IMainView view)
+            : this(engineClient, view, null, null)
+        {
+        }
+
+        public MainPresenter(
+            IEngineClient engineClient,
+            IMainView view,
+            string downloadRoot,
+            Action<string> launchFolder)
         {
             if (engineClient == null)
             {
@@ -41,6 +55,8 @@ namespace Desktop.UI.Presentation
 
             _engineClient = engineClient;
             _view = view;
+            _downloadRoot = downloadRoot ?? string.Empty;
+            _launchFolder = launchFolder ?? ExplorerFolderLauncher.OpenFolderAndSelectFile;
         }
 
         public async Task InitializeAsync()
@@ -445,6 +461,70 @@ namespace Desktop.UI.Presentation
             }
         }
 
+        public bool OpenSelectedFolder()
+        {
+            DownloadTask task = _view.GetSelectedDownloadTask();
+            if (task == null || task.Status != TaskStatus.Completed)
+            {
+                _view.ErrorText = "请先选择已完成的下载任务。";
+                return false;
+            }
+
+            string resolvedRoot;
+            string resolvedFilePath;
+            string folderPath;
+            try
+            {
+                resolvedRoot = Path.GetFullPath(_downloadRoot);
+                resolvedFilePath = Path.GetFullPath(task.FilePath ?? string.Empty);
+                folderPath = Path.GetDirectoryName(resolvedFilePath);
+            }
+            catch (Exception)
+            {
+                ShowOpenFolderError();
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(folderPath)
+                || !IsInsideDownloadRoot(folderPath, resolvedRoot)
+                || !File.Exists(resolvedFilePath))
+            {
+                ShowOpenFolderError();
+                return false;
+            }
+
+            _view.ErrorText = string.Empty;
+            try
+            {
+                _launchFolder(resolvedFilePath);
+            }
+            catch (Exception)
+            {
+                ShowOpenFolderError();
+                return false;
+            }
+
+            _view.StatusText = "已打开所在文件夹。";
+            return true;
+        }
+
+        private void ShowOpenFolderError()
+        {
+            _view.ErrorText = "无法打开所在文件夹。请确认下载已完成且文件仍位于下载目录中。";
+        }
+
+        private static bool IsInsideDownloadRoot(string path, string downloadRoot)
+        {
+            string normalizedRoot = downloadRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.IsNullOrWhiteSpace(normalizedRoot) || string.IsNullOrWhiteSpace(path))
+            {
+                return false;
+            }
+
+            string rootBoundary = normalizedRoot + Path.DirectorySeparatorChar;
+            return string.Equals(path, normalizedRoot, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(rootBoundary, StringComparison.OrdinalIgnoreCase);
+        }
         public async Task PollTickAsync()
         {
             if (!_view.QueueVisible)
@@ -978,6 +1058,22 @@ namespace Desktop.UI.Presentation
         private void ShowError(Exception exception)
         {
             _view.ErrorText = DescribeError(exception);
+        }
+    }
+
+    internal static class ExplorerFolderLauncher
+    {
+        public static void OpenFolderAndSelectFile(string filePath)
+        {
+            using (Process process = Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "/select,\"" + filePath + "\"",
+                    UseShellExecute = true
+                }))
+            {
+            }
         }
     }
 }

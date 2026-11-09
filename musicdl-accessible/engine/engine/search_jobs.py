@@ -1,4 +1,4 @@
-﻿from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -21,6 +21,7 @@ from .models import (
 @dataclass
 class _SourceState:
     source: str
+    display_name: str = ""
     status: SearchJobSourceState = SearchJobSourceState.queued
     cancel_requested: bool = False
     result_count: int = 0
@@ -65,6 +66,10 @@ class SearchJobManager:
             for source in source_infos
             if source.enabled
         }
+        source_display_names = {
+            source.id: getattr(source, "display_name", source.id)
+            for source in source_infos
+        }
         valid_sources: list[str] = []
         unknown: list[str] = []
 
@@ -91,10 +96,14 @@ class SearchJobManager:
         search_job_id = uuid4().hex
         job = _JobState(search_job_id=search_job_id, keyword=keyword)
         for source in valid_sources:
-            job.sources[source] = _SourceState(source=source)
+            job.sources[source] = _SourceState(
+                source=source,
+                display_name=source_display_names.get(source, source),
+            )
         for source in unknown:
             job.sources[source] = _SourceState(
                 source=source,
+                display_name=source_display_names.get(source, source),
                 status=SearchJobSourceState.failed,
                 error_message="Requested source is not enabled.",
             )
@@ -192,6 +201,7 @@ class SearchJobManager:
             sources=[
                 SearchJobSourceStatus(
                     source=source_state.source,
+                    display_name=source_state.display_name,
                     status=source_state.status,
                     cancel_requested=source_state.cancel_requested,
                     result_count=source_state.result_count,

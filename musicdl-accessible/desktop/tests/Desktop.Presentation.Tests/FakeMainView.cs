@@ -11,6 +11,7 @@ public sealed class FakeMainView : IMainView
     public event EventHandler RefreshQueueRequested;
     public event EventHandler CancelRequested;
     public event EventHandler RetryRequested;
+    public event EventHandler OpenFolderRequested;
     public event EventHandler UpstreamCheckRequested;
     public event EventHandler DiagnosticsRequested;
 
@@ -41,6 +42,7 @@ public sealed class FakeMainView : IMainView
     public IList<string> SelectedSourceIds { get; set; } = new List<string>();
     public IList<string> SelectedSongIds { get; set; } = new List<string>();
     public string SelectedTaskId { get; set; }
+    public DownloadTask SelectedDownloadTask { get; set; }
 
     public void SetIsBusy(bool isBusy)
     {
@@ -111,6 +113,16 @@ public sealed class FakeMainView : IMainView
     public string GetSelectedTaskId()
     {
         return SelectedTaskId;
+    }
+
+    public DownloadTask GetSelectedDownloadTask()
+    {
+        return SelectedDownloadTask;
+    }
+
+    public void RaiseOpenFolderRequested()
+    {
+        OpenFolderRequested?.Invoke(this, EventArgs.Empty);
     }
 
     public void RaiseSearchRequested()

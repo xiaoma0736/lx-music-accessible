@@ -1,4 +1,5 @@
 import logging
+import shutil
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +8,7 @@ from pathlib import Path
 from .adapter import MusicDLAdapterLike, SongRecord
 from .event_bus import EventBus, time_iso_now
 from .logging_setup import ENGINE_LOGGER_NAME, log_event
-from .error_catalog import normalize_failure
+from .error_catalog import ErrorCategory, normalize_failure
 from .errors import EngineError, EngineErrorCode
 from .models import DownloadRequest, DownloadTask, TaskStatus
 
@@ -15,6 +16,9 @@ from .models import DownloadRequest, DownloadTask, TaskStatus
 def classify_download_failure(reason: str) -> tuple[str, str]:
     """Return a stable code and safe action text for a download failure."""
     return normalize_failure(reason)
+
+DOWNLOAD_RESERVE_BYTES = 64 * 1024 * 1024
+
 
 class TaskManager:
     def __init__(
@@ -84,6 +88,14 @@ class TaskManager:
             self._cancel(task)
             return
         try:
+            required_bytes = DOWNLOAD_RESERVE_BYTES + (task.total_bytes or 0)
+            free_bytes = shutil.disk_usage(self.download_dir).free
+            if free_bytes < required_bytes:
+                code, message = classify_download_failure(
+                    ErrorCategory.disk_space_low.value
+                )
+                self._fail(task, code, message)
+                return
             handle = self.adapter.start_download(self.records[task_id], task_id, self.download_dir)
             self.handles[task_id] = handle
             if task_id in self.pending_cancels:
@@ -144,9 +156,10 @@ class TaskManager:
             if not handle.is_finished():
                 continue
             if handle.succeeded():
-                path = handle.file_path()
+                reported_path = handle.file_path()
+                path = self._safe_completed_path(reported_path)
                 task.file_path = str(path) if path else None
-                task.file_available = bool(path and path.exists())
+                task.file_available = path is not None
                 if task.file_available:
                     task.status = TaskStatus.completed
                     task.progress = 100
@@ -211,9 +224,8 @@ class TaskManager:
                 EngineErrorCode.file_not_available,
                 "Completed file is not available.",
             )
-        path = Path(task.file_path).resolve()
-        download_root = self.download_dir.resolve()
-        if download_root not in path.parents:
+        path = self._safe_completed_path(Path(task.file_path))
+        if path is None:
             raise EngineError(
                 EngineErrorCode.file_not_available,
                 "File is outside the engine download directory.",
@@ -222,6 +234,18 @@ class TaskManager:
 
     def events(self, after_id: int = 0) -> list[dict]:
         return self.bus.events(after_id=after_id)
+
+    def _safe_completed_path(self, path: Path | None) -> Path | None:
+        if path is None:
+            return None
+        try:
+            resolved_path = path.resolve(strict=True)
+            download_root = self.download_dir.resolve()
+        except OSError:
+            return None
+        if download_root not in resolved_path.parents:
+            return None
+        return resolved_path
 
     def _cancel(self, task: DownloadTask) -> None:
         self.pending_cancels.discard(task.task_id)

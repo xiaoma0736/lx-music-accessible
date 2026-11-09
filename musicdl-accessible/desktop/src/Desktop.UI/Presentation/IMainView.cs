@@ -12,6 +12,7 @@ namespace Desktop.UI.Presentation
         event EventHandler RefreshQueueRequested;
         event EventHandler CancelRequested;
         event EventHandler RetryRequested;
+        event EventHandler OpenFolderRequested;
         event EventHandler UpstreamCheckRequested;
         event EventHandler DiagnosticsRequested;
 
@@ -33,6 +34,7 @@ namespace Desktop.UI.Presentation
         IReadOnlyList<string> GetSelectedSourceIds();
         IReadOnlyList<string> GetSelectedSongIds();
         string GetSelectedTaskId();
+        DownloadTask GetSelectedDownloadTask();
     }
 
     public sealed class SourceProgressItem

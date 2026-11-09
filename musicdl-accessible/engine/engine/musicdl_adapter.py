@@ -18,11 +18,11 @@ DEFAULT_SOURCE_IDS = [
 ]
 
 SOURCE_DISPLAY_NAMES = {
-    "MiguMusicClient": "Migu Music",
-    "NeteaseMusicClient": "NetEase Music",
-    "QQMusicClient": "QQ Music",
-    "KuwoMusicClient": "Kuwo Music",
-    "QianqianMusicClient": "Qianqian Music",
+    "MiguMusicClient": "咪咕音乐",
+    "NeteaseMusicClient": "网易云音乐",
+    "QQMusicClient": "QQ音乐",
+    "KuwoMusicClient": "酷我音乐",
+    "QianqianMusicClient": "千千音乐",
 }
 
 SOURCE_COOKIE_REQUIREMENTS = {

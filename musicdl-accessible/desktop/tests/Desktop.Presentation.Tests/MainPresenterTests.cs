@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Linq;
 using System.Threading.Tasks;
 using Desktop.ApiClient;
 using Desktop.UI.Presentation;
 using Desktop.Models;
+using TaskStatus = Desktop.Models.TaskStatus;
 using Xunit;
 
 public sealed class MainPresenterTests
@@ -1638,6 +1640,107 @@ public sealed class MainPresenterTests
         Assert.Equal(0, client.CancelSearchJobCalls);
         Assert.True(presenter.IsSearchRunning);
         Assert.True(presenter.CanCancelSearch);
+    }
+
+    [Fact]
+    public void Open_selected_folder_launches_explorer_only_for_selected_verified_completed_task()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string filePath = Path.Combine(root, "song.mp3");
+        File.WriteAllText(filePath, "audio");
+        var launcherPaths = new List<string>();
+        var view = new FakeMainView
+        {
+            SelectedDownloadTask = new DownloadTask
+            {
+                TaskId = "task-1",
+                Status = TaskStatus.Completed,
+                FilePath = filePath,
+                FileAvailable = true
+            }
+        };
+        var presenter = new MainPresenter(
+            new FakeEngineClient(),
+            view,
+            root,
+            launcherPaths.Add);
+        bool opened = presenter.OpenSelectedFolder();
+
+        Assert.Equal(string.Empty, view.ErrorText);
+        Assert.True(opened);
+        Assert.Equal(new[] { filePath }, launcherPaths);
+        Assert.Equal(string.Empty, view.ErrorText);
+    }
+
+    [Theory]
+    [InlineData("url", "https://engine.invalid/media/song.mp3")]
+    [InlineData("unc", @"\\unrelated-share\Music\song.mp3")]
+    [InlineData("outside-root", @"..\song.mp3")]
+    [InlineData("missing", "song.mp3")]
+    public void Open_selected_folder_rejects_unsafe_or_missing_paths_without_launching(
+        string caseName,
+        string unsafePath)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string candidatePath = caseName == "url" || caseName == "unc"
+            ? unsafePath
+            : Path.GetFullPath(Path.Combine(root, unsafePath));
+        var launcherPaths = new List<string>();
+        var view = new FakeMainView
+        {
+            SelectedDownloadTask = new DownloadTask
+            {
+                TaskId = "task-1",
+                Status = TaskStatus.Completed,
+                FilePath = candidatePath,
+                FileAvailable = true
+            }
+        };
+        var presenter = new MainPresenter(
+            new FakeEngineClient(),
+            view,
+            root,
+            launcherPaths.Add);
+
+        bool opened = presenter.OpenSelectedFolder();
+
+        Assert.False(opened);
+        Assert.Empty(launcherPaths);
+        Assert.Equal("无法打开所在文件夹。请确认下载已完成且文件仍位于下载目录中。", view.ErrorText);
+        Assert.DoesNotContain(candidatePath, view.ErrorText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Open_selected_folder_rejects_non_completed_task_without_launching()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string filePath = Path.Combine(root, "song.mp3");
+        File.WriteAllText(filePath, "audio");
+        var launcherPaths = new List<string>();
+        var view = new FakeMainView
+        {
+            SelectedDownloadTask = new DownloadTask
+            {
+                TaskId = "task-1",
+                Status = TaskStatus.Downloading,
+                FilePath = filePath,
+                FileAvailable = true
+            }
+        };
+        var presenter = new MainPresenter(
+            new FakeEngineClient(),
+            view,
+            root,
+            launcherPaths.Add);
+
+        bool opened = presenter.OpenSelectedFolder();
+
+        Assert.False(opened);
+        Assert.Empty(launcherPaths);
+        Assert.Equal("请先选择已完成的下载任务。", view.ErrorText);
     }
 
     private static void AssertProgress(
