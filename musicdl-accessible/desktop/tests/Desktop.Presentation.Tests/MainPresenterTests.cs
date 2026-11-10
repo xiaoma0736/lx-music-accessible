@@ -1781,6 +1781,117 @@ public sealed class MainPresenterTests
     }
 
     [Fact]
+    public async Task UpdateProxy_reports_exact_restart_required_status_and_forwards_configuration()
+    {
+        const string username = "SYNTHETIC-PROXY-USER-7309";
+        const string password = "SYNTHETIC-PROXY-PASSWORD-7310";
+        var client = new FakeEngineClient();
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+        var proxy = new ProxyConfiguration
+        {
+            Mode = "http",
+            Host = "proxy.example.invalid",
+            Port = 8080,
+            Username = username,
+            Password = password
+        };
+
+        bool saved = await presenter.UpdateProxyAsync(proxy);
+
+        Assert.True(saved);
+        Assert.Equal(1, client.UpdateProxyCalls);
+        Assert.Same(proxy, client.ProxyRequests.Single());
+        Assert.Equal("\u4ee3\u7406\u8bbe\u7f6e\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002", view.StatusText);
+        Assert.Equal(string.Empty, view.ErrorText);
+        Assert.DoesNotContain(username, view.StatusText, StringComparison.Ordinal);
+        Assert.DoesNotContain(password, view.StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateProxy_failure_uses_safe_error_and_does_not_expose_configuration()
+    {
+        const string host = "proxy.example.invalid";
+        const string username = "SYNTHETIC-PROXY-USER-7311";
+        const string password = "SYNTHETIC-PROXY-PASSWORD-7312";
+        var client = new FakeEngineClient
+        {
+            UpdateProxyException = new EngineApiException(
+                "engine echoed " + host + username + password,
+                "unauthorized",
+                401)
+        };
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        bool saved = await presenter.UpdateProxyAsync(new ProxyConfiguration
+        {
+            Mode = "socks5",
+            Host = host,
+            Port = 1080,
+            Username = username,
+            Password = password
+        });
+
+        Assert.False(saved);
+        Assert.Equal("\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e\u5931\u8d25\uff1a\u53d1\u751f\u672a\u5206\u7c7b\u9519\u8bef\u3002\u8bf7\u91cd\u8bd5\uff1b\u5982\u679c\u6301\u7eed\u5931\u8d25\uff0c\u8bf7\u67e5\u770b\u8bca\u65ad\u4fe1\u606f\u3002", view.ErrorText);
+        Assert.DoesNotContain(host, view.ErrorText, StringComparison.Ordinal);
+        Assert.DoesNotContain(username, view.ErrorText, StringComparison.Ordinal);
+        Assert.DoesNotContain(password, view.ErrorText, StringComparison.Ordinal);
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
+    public async Task UpdateProxy_failure_does_not_expose_encoded_userinfo_to_presenter_surfaces()
+    {
+        const string username = "user@example";
+        const string password = "p@ssword";
+        const string httpUrl = "http://user%40example:p%40ssword@example.invalid:8080";
+        const string socksUrl = "socks5://user%40example:p%40ssword@example.invalid:1080";
+        var client = new FakeEngineClient
+        {
+            UpdateProxyException = new EngineApiException(
+                "engine echoed " + httpUrl + " and " + socksUrl,
+                "invalid_request",
+                409)
+        };
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        bool saved = await presenter.UpdateProxyAsync(new ProxyConfiguration
+        {
+            Mode = "http",
+            Host = "example.invalid",
+            Port = 8080,
+            Username = username,
+            Password = password
+        });
+
+        Assert.False(saved);
+        string[] forbiddenValues =
+        {
+            httpUrl,
+            socksUrl,
+            username,
+            password,
+            "user%40example",
+            "p%40ssword",
+            "user%40",
+            "%40example",
+            "p%40",
+            "%40ssword"
+        };
+        Assert.All(
+            forbiddenValues,
+            value =>
+            {
+                Assert.DoesNotContain(value, view.ErrorText, StringComparison.Ordinal);
+                Assert.DoesNotContain(value, view.StatusText, StringComparison.Ordinal);
+            });
+        Assert.False(view.IsBusy);
+    }
+
+    [Fact]
     public async Task UpdateSourceCookies_failure_uses_safe_error_and_does_not_expose_cookie()
     {
         string cookie = "SYNTHETIC-COOKIE-7305";

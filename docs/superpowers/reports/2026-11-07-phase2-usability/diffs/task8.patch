@@ -1,0 +1,2460 @@
+diff --git a/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs b/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
+index dec24cc..5f21a44 100644
+--- a/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
++++ b/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
+@@ -67,6 +67,20 @@ namespace Desktop.ApiClient
+                 SelectSensitiveCookieValues(requestCookies));
+         }
+ 
++        public Task UpdateProxyAsync(
++            ProxyConfiguration proxy,
++            CancellationToken cancellationToken)
++        {
++            ProxyConfiguration requestProxy = proxy == null
++                ? ProxyConfiguration.None()
++                : proxy.ToNormalized();
++            return PutWithoutResponseBodyAsync(
++                "runtime/proxy",
++                requestProxy,
++                cancellationToken,
++                SelectSensitiveProxyValues(requestProxy));
++        }
++
+         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
+         {
+             return PostAsync<DownloadTask>(
+@@ -185,6 +199,44 @@ namespace Desktop.ApiClient
+             }
+         }
+ 
++        private static IEnumerable<string> SelectSensitiveProxyValues(ProxyConfiguration proxy)
++        {
++            string username = proxy.Username ?? string.Empty;
++            string password = proxy.Password ?? string.Empty;
++            string encodedUsername = Uri.EscapeDataString(username);
++            string encodedPassword = Uri.EscapeDataString(password);
++            string encodedUserinfo = BuildProxyUserinfo(encodedUsername, encodedPassword);
++            string rawUserinfo = BuildProxyUserinfo(username, password);
++            string authority = proxy.Host + ":" + proxy.Port.ToString(
++                System.Globalization.CultureInfo.InvariantCulture);
++
++            if (encodedUserinfo.Length > 0)
++            {
++                yield return proxy.Mode + "://" + encodedUserinfo + "@" + authority;
++                yield return proxy.Mode + "://" + rawUserinfo + "@" + authority;
++            }
++
++            yield return proxy.Mode + "://" + authority;
++            yield return encodedUsername;
++            yield return encodedPassword;
++            yield return Uri.UnescapeDataString(username);
++            yield return Uri.UnescapeDataString(password);
++            yield return username;
++            yield return password;
++            yield return proxy.Host;
++            yield return proxy.Mode + "://";
++        }
++
++        private static string BuildProxyUserinfo(string username, string password)
++        {
++            if (username.Length == 0 && password.Length == 0)
++            {
++                return string.Empty;
++            }
++
++            return username + ":" + password;
++        }
++
+         private static IEnumerable<string> SelectSensitiveCookieValues(
+             IReadOnlyDictionary<string, string> cookies)
+         {
+diff --git a/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs b/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
+index a806e09..289f24e 100644
+--- a/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
++++ b/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
+@@ -36,5 +36,9 @@ namespace Desktop.ApiClient
+         Task UpdateSourceCookiesAsync(
+             IReadOnlyDictionary<string, string> cookies,
+             CancellationToken cancellationToken);
++
++        Task UpdateProxyAsync(
++            ProxyConfiguration proxy,
++            CancellationToken cancellationToken);
+     }
+ }
+diff --git a/musicdl-accessible/desktop/src/Desktop.Models/ProxyConfiguration.cs b/musicdl-accessible/desktop/src/Desktop.Models/ProxyConfiguration.cs
+new file mode 100644
+index 0000000..07693f2
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.Models/ProxyConfiguration.cs
+@@ -0,0 +1,86 @@
++using System;
++using System.Globalization;
++using Newtonsoft.Json;
++
++namespace Desktop.Models
++{
++    public sealed class ProxyConfiguration
++    {
++        public const string NoneMode = "none";
++        public const string HttpMode = "http";
++        public const string Socks5Mode = "socks5";
++
++        [JsonProperty("mode")]
++        public string Mode { get; set; } = NoneMode;
++
++        [JsonProperty("host")]
++        public string Host { get; set; } = string.Empty;
++
++        [JsonProperty("port")]
++        public int Port { get; set; }
++
++        [JsonProperty("username")]
++        public string Username { get; set; } = string.Empty;
++
++        [JsonProperty("password")]
++        public string Password { get; set; } = string.Empty;
++
++        [JsonIgnore]
++        public bool IsValid
++        {
++            get
++            {
++                if (string.Equals(Mode, NoneMode, StringComparison.Ordinal))
++                {
++                    return true;
++                }
++
++                return (string.Equals(Mode, HttpMode, StringComparison.Ordinal)
++                        || string.Equals(Mode, Socks5Mode, StringComparison.Ordinal))
++                    && !string.IsNullOrWhiteSpace(Host)
++                    && Port >= 1
++                    && Port <= 65535;
++            }
++        }
++
++        public static bool IsPortTextValid(string portText)
++        {
++            int port;
++            return !string.IsNullOrEmpty(portText)
++                && int.TryParse(
++                    portText,
++                    NumberStyles.None,
++                    CultureInfo.InvariantCulture,
++                    out port)
++                && port >= 1
++                && port <= 65535;
++        }
++
++        public ProxyConfiguration ToNormalized()
++        {
++            if (!IsValid)
++            {
++                throw new InvalidOperationException("Invalid proxy configuration.");
++            }
++
++            if (string.Equals(Mode, NoneMode, StringComparison.Ordinal))
++            {
++                return None();
++            }
++
++            return new ProxyConfiguration
++            {
++                Mode = Mode,
++                Host = (Host ?? string.Empty).Trim(),
++                Port = Port,
++                Username = (Username ?? string.Empty).Trim(),
++                Password = Password ?? string.Empty
++            };
++        }
++
++        public static ProxyConfiguration None()
++        {
++            return new ProxyConfiguration();
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+index 525afb8..97ee78c 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+@@ -53,6 +53,7 @@ namespace Desktop.UI.Forms
+         private readonly ToolStripMenuItem _upstreamCheckMenu;
+         private readonly ToolStripMenuItem _diagnosticsMenu;
+         private readonly ToolStripMenuItem _sourceCookiesMenu;
++        private readonly ToolStripMenuItem _proxySettingsMenu;
+ 
+         private MainPresenter _presenter;
+         private readonly Action<string> _launchFolder;
+@@ -138,7 +139,8 @@ namespace Desktop.UI.Forms
+                 out _retryMenu,
+                 out _upstreamCheckMenu,
+                 out _diagnosticsMenu,
+-                out _sourceCookiesMenu);
++                out _sourceCookiesMenu,
++                out _proxySettingsMenu);
+             Controls.Add(_mainMenu);
+             MainMenuStrip = _mainMenu;
+ 
+@@ -237,7 +239,7 @@ namespace Desktop.UI.Forms
+                     && _status.Text == "Connected";
+                 if (initializedSuccessfully)
+                 {
+-                    await SendPersistedSourceCookiesAsync(_presenter).ConfigureAwait(true);
++                    await SendPersistedRuntimeSettingsAsync(_presenter).ConfigureAwait(true);
+                 }
+ 
+                 if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
+@@ -812,7 +814,8 @@ namespace Desktop.UI.Forms
+             out ToolStripMenuItem retry,
+             out ToolStripMenuItem upstreamCheck,
+             out ToolStripMenuItem diagnostics,
+-            out ToolStripMenuItem sourceCookies)
++            out ToolStripMenuItem sourceCookies,
++            out ToolStripMenuItem proxySettings)
+         {
+             MenuStrip menu = new MenuStrip();
+             menu.Name = "主菜单";
+@@ -889,6 +892,13 @@ namespace Desktop.UI.Forms
+                 SourceCookieClicked);
+             sourceCookiesMenuItem.AccessibleName = "Cookie 设置";
+             toolsMenu.DropDownItems.Add(sourceCookiesMenuItem);
++            ToolStripMenuItem proxySettingsMenuItem = CreateMenuItem(
++                "ProxySettings",
++                "\u4ee3\u7406\u8bbe\u7f6e",
++                null,
++                ProxySettingsClicked);
++            proxySettingsMenuItem.AccessibleName = "\u4ee3\u7406\u8bbe\u7f6e";
++            toolsMenu.DropDownItems.Add(proxySettingsMenuItem);
+             toolsMenu.DropDownItems.Add(diagnosticsMenuItem);
+             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
+             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
+@@ -904,6 +914,7 @@ namespace Desktop.UI.Forms
+             upstreamCheck = upstreamMenuItem;
+             diagnostics = diagnosticsMenuItem;
+             sourceCookies = sourceCookiesMenuItem;
++            proxySettings = proxySettingsMenuItem;
+             return menu;
+         }
+ 
+@@ -1022,6 +1033,22 @@ namespace Desktop.UI.Forms
+             }
+         }
+ 
++        private void ProxySettingsClicked(object sender, EventArgs arguments)
++        {
++            using (ProxySettingsForm dialog = new ProxySettingsForm(
++                _settings,
++                _settingsStore,
++                new ProtectedSettings(),
++                proxy => _presenter.UpdateProxyAsync(proxy)))
++            {
++                dialog.ShowDialog(this);
++                if (!string.IsNullOrEmpty(dialog.ResultMessage))
++                {
++                    StatusText = dialog.ResultMessage;
++                }
++            }
++        }
++
+         private void DiagnosticsClicked(object sender, EventArgs arguments)
+         {
+             DiagnosticsRequested?.Invoke(sender, arguments);
+@@ -1275,7 +1302,7 @@ namespace Desktop.UI.Forms
+                     && _status.Text == "Connected";
+                 if (initializedSuccessfully)
+                 {
+-                    await SendPersistedSourceCookiesAsync(candidate).ConfigureAwait(true);
++                    await SendPersistedRuntimeSettingsAsync(candidate).ConfigureAwait(true);
+                 }
+ 
+                 if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
+@@ -1297,6 +1324,29 @@ namespace Desktop.UI.Forms
+             get { return _status.ForeColor == Color.Firebrick ? _status.Text : string.Empty; }
+         }
+ 
++        private async Task SendPersistedRuntimeSettingsAsync(MainPresenter presenter)
++        {
++            await SendPersistedSourceCookiesAsync(presenter).ConfigureAwait(true);
++            if (!string.IsNullOrEmpty(ErrorTextValue))
++            {
++                return;
++            }
++
++            await SendPersistedProxyAsync(presenter).ConfigureAwait(true);
++        }
++
++        private async Task SendPersistedProxyAsync(MainPresenter presenter)
++        {
++            if (presenter == null || string.IsNullOrWhiteSpace(_settings.EncryptedProxyConfiguration))
++            {
++                return;
++            }
++
++            ProxyConfiguration proxy = new ProtectedSettings()
++                .UnprotectProxyConfiguration(_settings.EncryptedProxyConfiguration);
++            await presenter.UpdateProxyAsync(proxy, false).ConfigureAwait(true);
++        }
++
+         private async Task SendPersistedSourceCookiesAsync(MainPresenter presenter)
+         {
+             if (presenter == null || string.IsNullOrWhiteSpace(_settings.EncryptedSourceCookies))
+@@ -1322,6 +1372,7 @@ namespace Desktop.UI.Forms
+                 DownloadDirectory = _settings.DownloadDirectory,
+                 LimitPerSource = _presenter.SearchLimitPerSource,
+                 EncryptedSourceCookies = _settings.EncryptedSourceCookies,
++                EncryptedProxyConfiguration = _settings.EncryptedProxyConfiguration,
+                 WindowWidth = Width,
+                 WindowHeight = Height
+             };
+@@ -1376,6 +1427,7 @@ namespace Desktop.UI.Forms
+             _upstreamCheckMenu.Enabled = !_isBusy;
+             _diagnosticsMenu.Enabled = !_isBusy;
+             _sourceCookiesMenu.Enabled = !_isBusy;
++            _proxySettingsMenu.Enabled = !_isBusy;
+             bool searchCancellationEnabled = _presenter != null
+                 && _presenter.CanCancelSearch
+                 && _search.Visible;
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/ProxySettingsForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/ProxySettingsForm.cs
+new file mode 100644
+index 0000000..7e5e8a7
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/ProxySettingsForm.cs
+@@ -0,0 +1,412 @@
++using System;
++using System.Drawing;
++using System.Threading.Tasks;
++using System.Windows.Forms;
++using System.Windows.Forms.Automation;
++using Desktop.Models;
++using Desktop.UI.Security;
++using Desktop.UI.Settings;
++
++namespace Desktop.UI.Forms
++{
++    public sealed class ProxySettingsForm : Form
++    {
++        private readonly AppSettings _settings;
++        private readonly AppSettingsStore _settingsStore;
++        private readonly ProtectedSettings _protectedSettings;
++        private readonly Func<ProxyConfiguration, Task<bool>> _updateProxy;
++        private readonly ComboBox _modeInput;
++        private readonly TextBox _hostInput;
++        private readonly TextBox _portInput;
++        private readonly TextBox _usernameInput;
++        private readonly TextBox _passwordInput;
++        private readonly Label _messageLabel;
++        private readonly Button _saveButton;
++        private readonly Button _clearButton;
++        private readonly Button _closeButton;
++        private bool _transferInProgress;
++
++        public string ResultMessage { get; private set; }
++
++        public ProxySettingsForm(
++            AppSettings settings,
++            AppSettingsStore settingsStore,
++            ProtectedSettings protectedSettings,
++            Func<ProxyConfiguration, Task<bool>> updateProxy)
++        {
++            if (settings == null)
++            {
++                throw new ArgumentNullException(nameof(settings));
++            }
++
++            if (settingsStore == null)
++            {
++                throw new ArgumentNullException(nameof(settingsStore));
++            }
++
++            if (protectedSettings == null)
++            {
++                throw new ArgumentNullException(nameof(protectedSettings));
++            }
++
++            if (updateProxy == null)
++            {
++                throw new ArgumentNullException(nameof(updateProxy));
++            }
++
++            _settings = settings;
++            _settingsStore = settingsStore;
++            _protectedSettings = protectedSettings;
++            _updateProxy = updateProxy;
++            ProxyConfiguration existing = _protectedSettings
++                .UnprotectProxyConfiguration(settings.EncryptedProxyConfiguration);
++
++            Text = "\u4ee3\u7406\u8bbe\u7f6e";
++            AccessibleName = "\u4ee3\u7406\u8bbe\u7f6e";
++            FormBorderStyle = FormBorderStyle.FixedDialog;
++            MaximizeBox = false;
++            MinimizeBox = false;
++            ShowInTaskbar = false;
++            StartPosition = FormStartPosition.CenterParent;
++            Font = SystemFonts.MessageBoxFont;
++            AutoScaleMode = AutoScaleMode.Dpi;
++            ClientSize = new Size(560, 330);
++
++            TableLayoutPanel layout = new TableLayoutPanel
++            {
++                Name = "ProxyLayout",
++                Dock = DockStyle.Fill,
++                ColumnCount = 2,
++                RowCount = 7,
++                Padding = new Padding(12),
++                TabStop = false
++            };
++            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
++            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
++            for (int index = 0; index < 6; index++)
++            {
++                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++            }
++            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
++
++            _modeInput = new ComboBox
++            {
++                Name = "ProxyMode",
++                AccessibleName = "\u4ee3\u7406\u7c7b\u578b",
++                DropDownStyle = ComboBoxStyle.DropDownList,
++                TabIndex = 1,
++                Width = 130
++            };
++            _modeInput.Items.Add("\u65e0");
++            _modeInput.Items.Add("HTTP");
++            _modeInput.Items.Add("SOCKS5");
++            _modeInput.SelectedIndex = GetModeIndex(existing.Mode);
++            _modeInput.SelectedIndexChanged += (sender, arguments) => UpdateEnabledState();
++
++            _hostInput = new TextBox
++            {
++                Name = "ProxyHost",
++                AccessibleName = "\u4ee3\u7406\u4e3b\u673a",
++                Text = existing.Host,
++                TabIndex = 2,
++                Dock = DockStyle.Fill
++            };
++
++            _portInput = new TextBox
++            {
++                Name = "ProxyPort",
++                AccessibleName = "\u4ee3\u7406\u7aef\u53e3",
++                Text = existing.Port > 0
++                    ? existing.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)
++                    : string.Empty,
++                TabIndex = 3,
++                Width = 100
++            };
++
++            _usernameInput = new TextBox
++            {
++                Name = "ProxyUsername",
++                AccessibleName = "\u4ee3\u7406\u7528\u6237\u540d",
++                Text = existing.Username,
++                TabIndex = 4,
++                Dock = DockStyle.Fill
++            };
++
++            _passwordInput = new TextBox
++            {
++                Name = "ProxyPassword",
++                AccessibleName = "\u4ee3\u7406\u5bc6\u7801",
++                Text = existing.Password,
++                UseSystemPasswordChar = true,
++                TabIndex = 5,
++                Dock = DockStyle.Fill
++            };
++
++            Label explanation = new Label
++            {
++                Name = "ProxyExplanation",
++                AccessibleName = "\u4ee3\u7406\u8bbe\u7f6e\u8bf4\u660e",
++                Text = "\u4ee3\u7406\u503c\u4f1a\u5728\u672c\u8ba1\u7b97\u673a\u4e0a\u52a0\u5bc6\u4fdd\u5b58\uff0c\u5e76\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002",
++                AutoSize = true,
++                MaximumSize = new Size(420, 0),
++                TabIndex = 9,
++                TabStop = false
++            };
++
++            _messageLabel = new Label
++            {
++                Name = "ProxyMessage",
++                AccessibleName = "\u4ee3\u7406\u8bbe\u7f6e\u6d88\u606f",
++                Text = string.Empty,
++                AutoSize = true,
++                MaximumSize = new Size(520, 0),
++                TabIndex = 10,
++                TabStop = false
++            };
++
++            _saveButton = new Button
++            {
++                Name = "SaveProxy",
++                Text = "\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e",
++                AccessibleName = "\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e",
++                AutoSize = true,
++                TabIndex = 6
++            };
++            _saveButton.Click += async (sender, arguments) => await SaveAsync(false).ConfigureAwait(true);
++
++            _clearButton = new Button
++            {
++                Name = "ClearProxy",
++                Text = "\u6e05\u9664\u4ee3\u7406\u8bbe\u7f6e",
++                AccessibleName = "\u6e05\u9664\u4ee3\u7406\u8bbe\u7f6e",
++                AutoSize = true,
++                TabIndex = 7
++            };
++            _clearButton.Click += async (sender, arguments) => await SaveAsync(true).ConfigureAwait(true);
++
++            _closeButton = new Button
++            {
++                Name = "CloseProxy",
++                Text = "\u5173\u95ed",
++                AccessibleName = "\u5173\u95ed",
++                AutoSize = true,
++                TabIndex = 8
++            };
++            _closeButton.Click += (sender, arguments) =>
++            {
++                DialogResult = DialogResult.Cancel;
++                Close();
++            };
++
++            FlowLayoutPanel buttons = new FlowLayoutPanel
++            {
++                Name = "ProxyButtonPanel",
++                AutoSize = true,
++                WrapContents = false,
++                TabStop = false
++            };
++            buttons.Controls.Add(_saveButton);
++            buttons.Controls.Add(_clearButton);
++            buttons.Controls.Add(_closeButton);
++
++            AddInputRow(layout, 0, "ProxyModeLabel", "\u4ee3\u7406\u7c7b\u578b", _modeInput);
++            AddInputRow(layout, 1, "ProxyHostLabel", "\u4ee3\u7406\u4e3b\u673a", _hostInput);
++            AddInputRow(layout, 2, "ProxyPortLabel", "\u4ee3\u7406\u7aef\u53e3", _portInput);
++            AddInputRow(layout, 3, "ProxyUsernameLabel", "\u7528\u6237\u540d\uff08\u53ef\u9009\uff09", _usernameInput);
++            AddInputRow(layout, 4, "ProxyPasswordLabel", "\u5bc6\u7801\uff08\u53ef\u9009\uff09", _passwordInput);
++            layout.Controls.Add(explanation, 1, 5);
++            layout.Controls.Add(_messageLabel, 0, 6);
++            layout.SetColumnSpan(_messageLabel, 2);
++            layout.Controls.Add(buttons, 0, 6);
++            layout.SetColumnSpan(buttons, 2);
++
++            Controls.Add(layout);
++            UpdateEnabledState();
++            ActiveControl = _modeInput;
++        }
++
++        private static void AddInputRow(
++            TableLayoutPanel layout,
++            int row,
++            string labelName,
++            string text,
++            Control input)
++        {
++            var label = new AccessibleLabel
++            {
++                Name = labelName,
++                Text = text,
++                AccessibleName = text,
++                UseMnemonic = false,
++                AutoSize = true,
++                TabIndex = input.TabIndex,
++                TabStop = false,
++                AssociatedControl = input
++            };
++            layout.Controls.Add(label, 0, row);
++            layout.Controls.Add(input, 1, row);
++        }
++
++        private static int GetModeIndex(string mode)
++        {
++            if (string.Equals(mode, ProxyConfiguration.HttpMode, StringComparison.Ordinal))
++            {
++                return 1;
++            }
++
++            if (string.Equals(mode, ProxyConfiguration.Socks5Mode, StringComparison.Ordinal))
++            {
++                return 2;
++            }
++
++            return 0;
++        }
++
++        private static string GetMode(ComboBox modeInput)
++        {
++            if (modeInput.SelectedIndex == 1)
++            {
++                return ProxyConfiguration.HttpMode;
++            }
++
++            if (modeInput.SelectedIndex == 2)
++            {
++                return ProxyConfiguration.Socks5Mode;
++            }
++
++            return ProxyConfiguration.NoneMode;
++        }
++
++        private void UpdateEnabledState()
++        {
++            bool enabled = _modeInput.SelectedIndex != 0;
++            _hostInput.Enabled = enabled;
++            _portInput.Enabled = enabled;
++            _usernameInput.Enabled = enabled;
++            _passwordInput.Enabled = enabled;
++        }
++
++        private async Task SaveAsync(bool clear)
++        {
++            if (_transferInProgress)
++            {
++                return;
++            }
++
++            _transferInProgress = true;
++            Control focusTarget = null;
++            try
++            {
++                ProxyConfiguration proxy = clear
++                    ? ProxyConfiguration.None()
++                    : BuildConfiguration();
++                if (proxy == null || !proxy.IsValid)
++                {
++                    Report("\u8bf7\u8f93\u5165\u6709\u6548\u7684\u4ee3\u7406\u4e3b\u673a\u548c\u7aef\u53e3\uff081\u201365535\uff09\u3002");
++                    focusTarget = _hostInput;
++                    return;
++                }
++
++                bool transferred;
++                try
++                {
++                    transferred = await _updateProxy(proxy).ConfigureAwait(true);
++                }
++                catch (Exception)
++                {
++                    transferred = false;
++                }
++
++                if (!transferred)
++                {
++                    Report("\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5\u3002");
++                    focusTarget = _saveButton;
++                    return;
++                }
++
++                string originalEncryptedValue = _settings.EncryptedProxyConfiguration;
++                _settings.EncryptedProxyConfiguration = proxy.Mode == ProxyConfiguration.NoneMode
++                    ? string.Empty
++                    : _protectedSettings.ProtectProxyConfiguration(proxy);
++                try
++                {
++                    _settingsStore.Save(_settings);
++                }
++                catch (Exception)
++                {
++                    _settings.EncryptedProxyConfiguration = originalEncryptedValue;
++                    Report("\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5\u3002");
++                    focusTarget = _saveButton;
++                    return;
++                }
++
++                if (proxy.Mode == ProxyConfiguration.NoneMode)
++                {
++                    ClearFields();
++                }
++
++                Report("\u4ee3\u7406\u8bbe\u7f6e\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002");
++                focusTarget = clear ? _clearButton : _saveButton;
++            }
++            finally
++            {
++                _transferInProgress = false;
++                if (focusTarget != null)
++                {
++                    focusTarget.Focus();
++                }
++            }
++        }
++
++        private ProxyConfiguration BuildConfiguration()
++        {
++            if (GetMode(_modeInput) == ProxyConfiguration.NoneMode)
++            {
++                return ProxyConfiguration.None();
++            }
++
++            if (!ProxyConfiguration.IsPortTextValid(_portInput.Text))
++            {
++                return null;
++            }
++
++            return new ProxyConfiguration
++            {
++                Mode = GetMode(_modeInput),
++                Host = _hostInput.Text,
++                Port = int.Parse(
++                    _portInput.Text,
++                    System.Globalization.NumberStyles.None,
++                    System.Globalization.CultureInfo.InvariantCulture),
++                Username = _usernameInput.Text,
++                Password = _passwordInput.Text
++            };
++        }
++
++        private void ClearFields()
++        {
++            _modeInput.SelectedIndex = 0;
++            _hostInput.Text = string.Empty;
++            _portInput.Text = string.Empty;
++            _usernameInput.Text = string.Empty;
++            _passwordInput.Text = string.Empty;
++        }
++
++        private void Report(string message)
++        {
++            ResultMessage = message;
++            _messageLabel.Text = message;
++            try
++            {
++                _messageLabel.AccessibilityObject.RaiseAutomationNotification(
++                    AutomationNotificationKind.Other,
++                    AutomationNotificationProcessing.ImportantMostRecent,
++                    message);
++            }
++            catch (Exception)
++            {
++                _messageLabel.Refresh();
++            }
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+index f27d150..f6f2761 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+@@ -621,6 +621,43 @@ namespace Desktop.UI.Presentation
+             }
+         }
+ 
++        public Task<bool> UpdateProxyAsync(ProxyConfiguration proxy)
++        {
++            return UpdateProxyAsync(proxy, true);
++        }
++
++        internal async Task<bool> UpdateProxyAsync(ProxyConfiguration proxy, bool announceStatus)
++        {
++            if (!BeginOperation())
++            {
++                return false;
++            }
++
++            try
++            {
++                ProxyConfiguration requestProxy = proxy == null
++                    ? ProxyConfiguration.None()
++                    : proxy;
++                await _engineClient
++                    .UpdateProxyAsync(requestProxy, CancellationToken.None)
++                    .ConfigureAwait(true);
++                if (announceStatus)
++                {
++                    _view.StatusText = "\u4ee3\u7406\u8bbe\u7f6e\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002";
++                }
++                return true;
++            }
++            catch (Exception exception)
++            {
++                _view.ErrorText = "\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e\u5931\u8d25\uff1a" + DescribeError(exception);
++                return false;
++            }
++            finally
++            {
++                EndOperation();
++            }
++        }
++
+         public async Task LoadDiagnosticsAsync()
+         {
+             if (!BeginOperation())
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs b/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs
+index e76f9b9..d86680c 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs
+@@ -2,6 +2,7 @@ using System;
+ using System.Collections.Generic;
+ using System.Security.Cryptography;
+ using System.Text;
++using Desktop.Models;
+ using Newtonsoft.Json;
+ 
+ namespace Desktop.UI.Security
+@@ -56,6 +57,49 @@ namespace Desktop.UI.Security
+             return Convert.ToBase64String(protectedBytes);
+         }
+ 
++        public string ProtectProxyConfiguration(ProxyConfiguration configuration)
++        {
++            if (configuration == null || !configuration.IsValid)
++            {
++                throw new ArgumentException("The proxy configuration is invalid.", nameof(configuration));
++            }
++
++            ProxyConfiguration normalized = configuration.ToNormalized();
++            string json = JsonConvert.SerializeObject(
++                normalized,
++                Formatting.None,
++                new JsonSerializerSettings { Culture = System.Globalization.CultureInfo.InvariantCulture });
++            byte[] protectedBytes = _protect(Encoding.UTF8.GetBytes(json));
++            return Convert.ToBase64String(protectedBytes);
++        }
++
++        public ProxyConfiguration UnprotectProxyConfiguration(string encryptedValue)
++        {
++            if (string.IsNullOrWhiteSpace(encryptedValue))
++            {
++                return ProxyConfiguration.None();
++            }
++
++            try
++            {
++                byte[] encryptedBytes = Convert.FromBase64String(encryptedValue);
++                byte[] jsonBytes = _unprotect(encryptedBytes);
++                string json = Encoding.UTF8.GetString(jsonBytes);
++                ProxyConfiguration configuration = JsonConvert.DeserializeObject<ProxyConfiguration>(json);
++                if (configuration == null || !configuration.IsValid)
++                {
++                    return ProxyConfiguration.None();
++                }
++
++                return configuration.ToNormalized();
++            }
++            catch (Exception)
++            {
++                // Corrupt, incompatible, or non-Current-user payloads must never break settings or UI startup.
++                return ProxyConfiguration.None();
++            }
++        }
++
+         public IReadOnlyDictionary<string, string> Unprotect(string encryptedValue)
+         {
+             if (string.IsNullOrWhiteSpace(encryptedValue))
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs b/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs
+index 1135552..0cb1f7f 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs
+@@ -20,6 +20,7 @@ namespace Desktop.UI.Settings
+             LimitPerSource = 5;
+             SelectedSourceIds = new List<string>();
+             EncryptedSourceCookies = string.Empty;
++            EncryptedProxyConfiguration = string.Empty;
+             WindowWidth = 1100;
+             WindowHeight = 760;
+         }
+@@ -38,6 +39,8 @@ namespace Desktop.UI.Settings
+ 
+         public string EncryptedSourceCookies { get; set; }
+ 
++        public string EncryptedProxyConfiguration { get; set; }
++
+         public int WindowHeight { get; set; }
+     }
+ 
+@@ -175,6 +178,11 @@ namespace Desktop.UI.Settings
+                 result.EncryptedSourceCookies = string.Empty;
+             }
+ 
++            if (result.EncryptedProxyConfiguration == null)
++            {
++                result.EncryptedProxyConfiguration = string.Empty;
++            }
++
+             if (result.SelectedSourceIds == null)
+             {
+                 result.SelectedSourceIds = new List<string>();
+diff --git a/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs b/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
+index 1c22972..488d085 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
+@@ -702,6 +702,128 @@ namespace Desktop.ApiClient.Tests
+             Assert.DoesNotContain(cookie, exception.Message, StringComparison.Ordinal);
+         }
+ 
++        [Fact]
++        public async Task UpdateProxyAsyncSendsAuthenticatedSnakeCaseConfigurationWithoutResponsePayload()
++        {
++            string sentBody = null;
++            var handler = new FakeHttpHandler
++            {
++                Responder = request =>
++                {
++                    sentBody = request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
++                    return new HttpResponseMessage(HttpStatusCode.NoContent);
++                }
++            };
++            var client = new EngineClient(BaseUrl, Token, handler);
++
++            await client.UpdateProxyAsync(
++                new ProxyConfiguration
++                {
++                    Mode = "socks5",
++                    Host = "proxy.example.invalid",
++                    Port = 1080,
++                    Username = "SYNTHETIC-PROXY-USER-7305",
++                    Password = "SYNTHETIC-PROXY-PASSWORD-7306"
++                },
++                CancellationToken.None);
++
++            Assert.Equal(HttpMethod.Put, handler.LastRequest.Method);
++            Assert.Equal("runtime/proxy", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
++            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
++            Assert.Equal(
++                "{\"mode\":\"socks5\",\"host\":\"proxy.example.invalid\",\"port\":1080,\"username\":\"SYNTHETIC-PROXY-USER-7305\",\"password\":\"SYNTHETIC-PROXY-PASSWORD-7306\"}",
++                sentBody);
++        }
++
++        [Fact]
++        public async Task UpdateProxyAsyncSanitizesAllConfigurationValuesEchoedByNonconformingError()
++        {
++            const string host = "proxy.example.invalid";
++            const string username = "SYNTHETIC-PROXY-USER-7307";
++            const string password = "SYNTHETIC-PROXY-PASSWORD-7308";
++            string body = "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"engine echoed "
++                + host + " " + username + " " + password
++                + " socks5://" + username + ":" + password + "@" + host + ":1080\"}}";
++            var handler = new FakeHttpHandler
++            {
++                Responder = request => new HttpResponseMessage(HttpStatusCode.Conflict)
++                {
++                    Content = new StringContent(body, Encoding.UTF8, "application/json")
++                }
++            };
++            var client = new EngineClient(BaseUrl, Token, handler);
++
++            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
++                () => client.UpdateProxyAsync(
++                    new ProxyConfiguration
++                    {
++                        Mode = "socks5",
++                        Host = host,
++                        Port = 1080,
++                        Username = username,
++                        Password = password
++                    },
++                    CancellationToken.None));
++
++            Assert.Equal("invalid_request", exception.Code);
++            Assert.DoesNotContain(host, exception.Message, StringComparison.Ordinal);
++            Assert.DoesNotContain(username, exception.Message, StringComparison.Ordinal);
++            Assert.DoesNotContain(password, exception.Message, StringComparison.Ordinal);
++            Assert.DoesNotContain("socks5://", exception.Message, StringComparison.Ordinal);
++        }
++
++        [Fact]
++        public async Task UpdateProxyAsyncRedactsPercentEncodedAndPlainUserinfoFromNonconformingError()
++        {
++            const string host = "example.invalid";
++            const string username = "user@example";
++            const string password = "p@ssword";
++            const string httpUrl = "http://user%40example:p%40ssword@example.invalid:8080";
++            const string socksUrl = "socks5://user%40example:p%40ssword@example.invalid:1080";
++            string body = "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"engine echoed "
++                + httpUrl + " and " + socksUrl
++                + " with plain " + username + " " + password + "\"}}";
++            var handler = new FakeHttpHandler
++            {
++                Responder = request => new HttpResponseMessage(HttpStatusCode.Conflict)
++                {
++                    Content = new StringContent(body, Encoding.UTF8, "application/json")
++                }
++            };
++            var client = new EngineClient(BaseUrl, Token, handler);
++
++            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
++                () => client.UpdateProxyAsync(
++                    new ProxyConfiguration
++                    {
++                        Mode = "http",
++                        Host = host,
++                        Port = 8080,
++                        Username = username,
++                        Password = password
++                    },
++                    CancellationToken.None));
++
++            Assert.Equal("invalid_request", exception.Code);
++            Assert.Contains("engine echoed", exception.Message, StringComparison.Ordinal);
++            string[] forbiddenValues =
++            {
++                httpUrl,
++                socksUrl,
++                username,
++                password,
++                "user%40example",
++                "p%40ssword",
++                "user%40",
++                "%40example",
++                "p%40",
++                "%40ssword"
++            };
++            Assert.All(
++                forbiddenValues,
++                value => Assert.DoesNotContain(value, exception.Message, StringComparison.Ordinal));
++        }
++
+         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
+         {
+             return new FakeHttpHandler
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
+index 7e88c69..3783006 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
+@@ -62,6 +62,10 @@ public sealed class FakeEngineClient : IEngineClient
+     public Exception UpdateSourceCookiesException { get; set; }
+     public int UpdateSourceCookieCalls { get; private set; }
+ 
++    public IList<ProxyConfiguration> ProxyRequests { get; } = new List<ProxyConfiguration>();
++    public Exception UpdateProxyException { get; set; }
++    public int UpdateProxyCalls { get; private set; }
++
+     public int StartSearchJobCalls { get; private set; }
+     public int GetSearchJobCalls { get; private set; }
+     public int CancelSearchJobCalls { get; private set; }
+@@ -96,6 +100,20 @@ public sealed class FakeEngineClient : IEngineClient
+         return Task.FromResult(0);
+     }
+ 
++    public Task UpdateProxyAsync(
++        ProxyConfiguration proxy,
++        CancellationToken cancellationToken)
++    {
++        UpdateProxyCalls++;
++        ProxyRequests.Add(proxy);
++        if (UpdateProxyException != null)
++        {
++            return Task.FromException(UpdateProxyException);
++        }
++
++        return Task.FromResult(0);
++    }
++
+     public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
+     {
+         HealthCalls++;
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+index 1d67d48..ae470be 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+@@ -30,6 +30,7 @@ namespace Desktop.Presentation.Tests
+                 TextBox baseUrl = Find<TextBox>(form, "BaseUrl");
+                 TextBox token = Find<TextBox>(form, "Token");
+                 Button connect = Find<Button>(form, "Connect");
++
+                 TextBox keyword = Find<TextBox>(form, "Keyword");
+                 CheckedListBox sources = Find<CheckedListBox>(form, "Sources");
+                 Button search = Find<Button>(form, "Search");
+@@ -117,10 +118,10 @@ namespace Desktop.Presentation.Tests
+                     .First(item => item.Text == "工具(&T)");
+                 ToolStripMenuItem[] toolsItems = toolsMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
+                 Assert.Equal(
+-                    new[] { "CheckUpstream", "SourceCookies", "Diagnostics" },
++                    new[] { "CheckUpstream", "SourceCookies", "ProxySettings", "Diagnostics" },
+                     toolsItems.Select(item => item.Name).ToArray());
+                 Assert.Equal(
+-                    new[] { "检查上游更新", "Cookie 设置", "引擎诊断" },
++                    new[] { "检查上游更新", "Cookie 设置", "代理设置", "引擎诊断" },
+                     toolsItems.Select(item => item.Text).ToArray());
+                 Assert.Equal(
+                     toolsItems.Select(item => item.Text).ToArray(),
+@@ -354,6 +355,145 @@ namespace Desktop.Presentation.Tests
+             }
+         }
+ 
++        [Fact]
++        public void Startup_transfers_persisted_proxy_without_announcing_configuration()
++        {
++            string settingsPath = CreateCookieSettingsPath();
++            try
++            {
++                var protection = new ProtectedSettings();
++                var client = new FakeEngineClient
++                {
++                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
++                    SourcesResult = new[] { new SourceInfo { Id = "MiguMusicClient", Enabled = true } }
++                };
++                var settings = new AppSettings
++                {
++                    EncryptedProxyConfiguration = protection.ProtectProxyConfiguration(
++                        new ProxyConfiguration
++                        {
++                            Mode = "socks5",
++                            Host = "proxy.example.invalid",
++                            Port = 1080,
++                            Username = "SYNTHETIC-PROXY-USER-7315",
++                            Password = "SYNTHETIC-PROXY-PASSWORD-7316"
++                        })
++                };
++                using (MainForm form = new MainForm(client, settings, new AppSettingsStore(settingsPath)))
++                {
++                    form.Show();
++                    PumpUntil(() => client.UpdateProxyCalls == 1 && form.QueueTimerForTests.Enabled);
++
++                    ProxyConfiguration request = Assert.Single(client.ProxyRequests);
++                    Assert.Equal("socks5", request.Mode);
++                    Assert.Equal("proxy.example.invalid", request.Host);
++                    Assert.Equal(1080, request.Port);
++                    Assert.Equal("SYNTHETIC-PROXY-USER-7315", request.Username);
++                    Assert.Equal("SYNTHETIC-PROXY-PASSWORD-7316", request.Password);
++                    Assert.DoesNotContain("proxy.example.invalid", form.StatusTextForTests, StringComparison.Ordinal);
++                    Assert.DoesNotContain("SYNTHETIC-PROXY-USER-7315", form.StatusTextForTests, StringComparison.Ordinal);
++                    Assert.DoesNotContain("SYNTHETIC-PROXY-PASSWORD-7316", form.StatusTextForTests, StringComparison.Ordinal);
++                }
++            }
++            finally
++            {
++                DeleteSettingsRoot(settingsPath);
++            }
++        }
++
++        [Fact]
++        public async Task Proxy_settings_menu_tracks_busy_state_and_restores_predictable_focus()
++        {
++            var client = new FakeEngineClient
++            {
++                HealthResult = new EngineInfo { EngineVersion = "1.0" },
++                SourcesResult = new[] { new SourceInfo { Id = "MiguMusicClient", Enabled = true } }
++            };
++            MainForm form = CreateForm(client);
++            try
++            {
++                form.Show();
++                PumpUntil(() => form.QueueTimerForTests.Enabled);
++                ToolStripMenuItem proxyMenu = form.MainMenuForTests.Items
++                    .OfType<ToolStripMenuItem>()
++                    .Single(item => item.Text == "工具(&T)")
++                    .DropDownItems.OfType<ToolStripMenuItem>()
++                    .Single(item => item.Name == "ProxySettings");
++                ToolStripMenuItem cookieMenu = form.MainMenuForTests.Items
++                    .OfType<ToolStripMenuItem>()
++                    .Single(item => item.Text == "工具(&T)")
++                    .DropDownItems.OfType<ToolStripMenuItem>()
++                    .Single(item => item.Name == "SourceCookies");
++                Find<TextBox>(form, "Token").Text = "engine-token";
++                TextBox keyword = Find<TextBox>(form, "Keyword");
++                Assert.True(keyword.Focus());
++                Assert.Same(keyword, form.ActiveControl);
++
++                form.EngineClientFactoryForTests = (baseUrl, token) => client;
++                client.HealthGate = new TaskCompletionSource<EngineInfo>();
++                Task operation = form.ConnectionTestForTestsAsync();
++                PumpUntil(() => !cookieMenu.Enabled);
++
++                Assert.False(proxyMenu.Enabled);
++                Assert.Same(keyword, form.ActiveControl);
++
++                client.HealthGate.SetResult(client.HealthResult);
++                PumpUntil(() => proxyMenu.Enabled && cookieMenu.Enabled);
++                await operation;
++
++                Assert.True(proxyMenu.Enabled);
++                Assert.True(cookieMenu.Enabled);
++                Assert.Same(keyword, form.ActiveControl);
++            }
++            finally
++            {
++                form.Dispose();
++            }
++        }
++
++        [Fact]
++        public async Task Reconnect_preserves_and_transfers_encrypted_proxy()
++        {
++            string settingsPath = CreateCookieSettingsPath();
++            try
++            {
++                var protection = new ProtectedSettings();
++                var settings = new AppSettings
++                {
++                    EncryptedProxyConfiguration = protection.ProtectProxyConfiguration(
++                        new ProxyConfiguration { Mode = "http", Host = "proxy.example.invalid", Port = 8080 })
++                };
++                var candidate = new FakeEngineClient
++                {
++                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
++                    SourcesResult = new[] { new SourceInfo { Id = "MiguMusicClient", Enabled = true } }
++                };
++                using (MainForm form = new MainForm(
++                    new FakeEngineClient(),
++                    settings,
++                    new AppSettingsStore(settingsPath)))
++                {
++                    form.EngineClientFactoryForTests = (baseUrl, token) => candidate;
++                    Find<TextBox>(form, "BaseUrl").Text = "http://127.0.0.1:9999/";
++                    Find<TextBox>(form, "Token").Text = "engine-token";
++
++                    await form.ConnectionTestForTestsAsync();
++
++                    ProxyConfiguration request = Assert.Single(candidate.ProxyRequests);
++                    Assert.Equal("http", request.Mode);
++                    Assert.True(File.Exists(settingsPath));
++                    string persisted = File.ReadAllText(settingsPath);
++                    Assert.Contains("EncryptedProxyConfiguration", persisted, StringComparison.Ordinal);
++                    Assert.DoesNotContain("proxy.example.invalid", persisted, StringComparison.Ordinal);
++                    Assert.DoesNotContain("proxy.example.invalid", form.StatusTextForTests, StringComparison.Ordinal);
++                }
++            }
++            finally
++            {
++                DeleteSettingsRoot(settingsPath);
++            }
++        }
++
+         [Fact]
+         public async Task Reconnect_preserves_and_transfers_encrypted_source_cookies()
+         {
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+index 5760dad..4da48d5 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+@@ -1780,6 +1780,117 @@ public sealed class MainPresenterTests
+         Assert.Equal(string.Empty, view.ErrorText);
+     }
+ 
++    [Fact]
++    public async Task UpdateProxy_reports_exact_restart_required_status_and_forwards_configuration()
++    {
++        const string username = "SYNTHETIC-PROXY-USER-7309";
++        const string password = "SYNTHETIC-PROXY-PASSWORD-7310";
++        var client = new FakeEngineClient();
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++        var proxy = new ProxyConfiguration
++        {
++            Mode = "http",
++            Host = "proxy.example.invalid",
++            Port = 8080,
++            Username = username,
++            Password = password
++        };
++
++        bool saved = await presenter.UpdateProxyAsync(proxy);
++
++        Assert.True(saved);
++        Assert.Equal(1, client.UpdateProxyCalls);
++        Assert.Same(proxy, client.ProxyRequests.Single());
++        Assert.Equal("\u4ee3\u7406\u8bbe\u7f6e\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002", view.StatusText);
++        Assert.Equal(string.Empty, view.ErrorText);
++        Assert.DoesNotContain(username, view.StatusText, StringComparison.Ordinal);
++        Assert.DoesNotContain(password, view.StatusText, StringComparison.Ordinal);
++    }
++
++    [Fact]
++    public async Task UpdateProxy_failure_uses_safe_error_and_does_not_expose_configuration()
++    {
++        const string host = "proxy.example.invalid";
++        const string username = "SYNTHETIC-PROXY-USER-7311";
++        const string password = "SYNTHETIC-PROXY-PASSWORD-7312";
++        var client = new FakeEngineClient
++        {
++            UpdateProxyException = new EngineApiException(
++                "engine echoed " + host + username + password,
++                "unauthorized",
++                401)
++        };
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        bool saved = await presenter.UpdateProxyAsync(new ProxyConfiguration
++        {
++            Mode = "socks5",
++            Host = host,
++            Port = 1080,
++            Username = username,
++            Password = password
++        });
++
++        Assert.False(saved);
++        Assert.Equal("\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e\u5931\u8d25\uff1a\u53d1\u751f\u672a\u5206\u7c7b\u9519\u8bef\u3002\u8bf7\u91cd\u8bd5\uff1b\u5982\u679c\u6301\u7eed\u5931\u8d25\uff0c\u8bf7\u67e5\u770b\u8bca\u65ad\u4fe1\u606f\u3002", view.ErrorText);
++        Assert.DoesNotContain(host, view.ErrorText, StringComparison.Ordinal);
++        Assert.DoesNotContain(username, view.ErrorText, StringComparison.Ordinal);
++        Assert.DoesNotContain(password, view.ErrorText, StringComparison.Ordinal);
++        Assert.False(view.IsBusy);
++    }
++
++    [Fact]
++    public async Task UpdateProxy_failure_does_not_expose_encoded_userinfo_to_presenter_surfaces()
++    {
++        const string username = "user@example";
++        const string password = "p@ssword";
++        const string httpUrl = "http://user%40example:p%40ssword@example.invalid:8080";
++        const string socksUrl = "socks5://user%40example:p%40ssword@example.invalid:1080";
++        var client = new FakeEngineClient
++        {
++            UpdateProxyException = new EngineApiException(
++                "engine echoed " + httpUrl + " and " + socksUrl,
++                "invalid_request",
++                409)
++        };
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        bool saved = await presenter.UpdateProxyAsync(new ProxyConfiguration
++        {
++            Mode = "http",
++            Host = "example.invalid",
++            Port = 8080,
++            Username = username,
++            Password = password
++        });
++
++        Assert.False(saved);
++        string[] forbiddenValues =
++        {
++            httpUrl,
++            socksUrl,
++            username,
++            password,
++            "user%40example",
++            "p%40ssword",
++            "user%40",
++            "%40example",
++            "p%40",
++            "%40ssword"
++        };
++        Assert.All(
++            forbiddenValues,
++            value =>
++            {
++                Assert.DoesNotContain(value, view.ErrorText, StringComparison.Ordinal);
++                Assert.DoesNotContain(value, view.StatusText, StringComparison.Ordinal);
++            });
++        Assert.False(view.IsBusy);
++    }
++
+     [Fact]
+     public async Task UpdateSourceCookies_failure_uses_safe_error_and_does_not_expose_cookie()
+     {
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProxySettingsFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProxySettingsFormTests.cs
+new file mode 100644
+index 0000000..7c71db0
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProxySettingsFormTests.cs
+@@ -0,0 +1,400 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Threading.Tasks;
++using System.Windows.Forms;
++using Desktop.Models;
++using Desktop.UI.Forms;
++using Desktop.UI.Security;
++using Desktop.UI.Settings;
++using Xunit;
++
++public sealed class ProxySettingsFormTests
++{
++    private const string SyntheticHost = "proxy.example.invalid";
++    private const string SyntheticUsername = "SYNTHETIC-PROXY-USER-7313";
++    private const string SyntheticPassword = "SYNTHETIC-PROXY-PASSWORD-7314";
++    private const string RestartMessage = "\u4ee3\u7406\u8bbe\u7f6e\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002";
++
++    [Fact]
++    public void Dialog_maps_accessible_mode_values_and_loads_encrypted_configuration()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var protection = new ProtectedSettings();
++            var settings = new AppSettings
++            {
++                EncryptedProxyConfiguration = protection.ProtectProxyConfiguration(
++                    new ProxyConfiguration
++                    {
++                        Mode = "socks5",
++                        Host = SyntheticHost,
++                        Port = 1080,
++                        Username = SyntheticUsername,
++                        Password = SyntheticPassword
++                    })
++            };
++            using (ProxySettingsForm form = CreateForm(path, settings, proxy => Task.FromResult(true)))
++            {
++                form.Show();
++                ComboBox mode = Find<ComboBox>(form, "ProxyMode");
++                TextBox host = Find<TextBox>(form, "ProxyHost");
++                TextBox port = Find<TextBox>(form, "ProxyPort");
++                TextBox username = Find<TextBox>(form, "ProxyUsername");
++                TextBox password = Find<TextBox>(form, "ProxyPassword");
++
++                Assert.Equal(new[] { "\u65e0", "HTTP", "SOCKS5" }, mode.Items.OfType<string>().ToArray());
++                Assert.Equal(2, mode.SelectedIndex);
++                Assert.Equal(SyntheticHost, host.Text);
++                Assert.Equal("1080", port.Text);
++                Assert.Equal(SyntheticUsername, username.Text);
++                Assert.Equal(SyntheticPassword, password.Text);
++                Assert.True(password.UseSystemPasswordChar);
++                Assert.Contains("\u52a0\u5bc6", Find<Label>(form, "ProxyExplanation").Text, StringComparison.Ordinal);
++                Assert.Contains("\u91cd\u542f", Find<Label>(form, "ProxyExplanation").Text, StringComparison.Ordinal);
++                Assert.True(form is Form && ((Form)form).AccessibleName == "\u4ee3\u7406\u8bbe\u7f6e");
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Save_maps_modes_sends_once_persists_encrypted_and_reports_restart()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var requests = new List<ProxyConfiguration>();
++            AppSettings settings = new AppSettings();
++            ProxySettingsForm form = CreateForm(path, settings, proxy =>
++            {
++                requests.Add(proxy);
++                return Task.FromResult(true);
++            });
++            using (form)
++            {
++                form.Show();
++                Find<ComboBox>(form, "ProxyMode").SelectedIndex = 1;
++                Find<TextBox>(form, "ProxyHost").Text = SyntheticHost;
++                Find<TextBox>(form, "ProxyPort").Text = "8080";
++                Find<TextBox>(form, "ProxyUsername").Text = SyntheticUsername;
++                Find<TextBox>(form, "ProxyPassword").Text = SyntheticPassword;
++                Find<Button>(form, "SaveProxy").PerformClick();
++                PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                ProxyConfiguration request = Assert.Single(requests);
++                Assert.Equal("http", request.Mode);
++                Assert.Equal(SyntheticHost, request.Host);
++                Assert.Equal(8080, request.Port);
++                Assert.Equal(SyntheticUsername, request.Username);
++                Assert.Equal(SyntheticPassword, request.Password);
++                Assert.Equal(RestartMessage, form.ResultMessage);
++                Assert.NotEqual(SyntheticUsername, settings.EncryptedProxyConfiguration, StringComparer.Ordinal);
++                Assert.NotEqual(SyntheticPassword, settings.EncryptedProxyConfiguration, StringComparer.Ordinal);
++                string persisted = File.ReadAllText(path);
++                Assert.Contains("EncryptedProxyConfiguration", persisted, StringComparison.Ordinal);
++                Assert.DoesNotContain(SyntheticUsername, persisted, StringComparison.Ordinal);
++                Assert.DoesNotContain(SyntheticPassword, persisted, StringComparison.Ordinal);
++                Assert.Same(Find<Button>(form, "SaveProxy"), form.ActiveControl);
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Theory]
++    [InlineData("missing-host")]
++    [InlineData("missing-port")]
++    [InlineData("bad-port")]
++    public void Invalid_save_is_announced_privately_without_transfer_or_persistence(string caseName)
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var requests = new List<ProxyConfiguration>();
++            AppSettings settings = new AppSettings { EncryptedProxyConfiguration = "existing-encrypted-bytes" };
++            using (ProxySettingsForm form = CreateForm(path, settings, proxy =>
++            {
++                requests.Add(proxy);
++                return Task.FromResult(true);
++            }))
++            {
++                form.Show();
++                var mode = Find<ComboBox>(form, "ProxyMode");
++                mode.SelectedIndex = 1;
++                Find<TextBox>(form, "ProxyHost").Text = caseName == "missing-host" ? string.Empty : SyntheticHost;
++                Find<TextBox>(form, "ProxyPort").Text =
++                    caseName == "missing-port" ? string.Empty :
++                    caseName == "bad-port" ? "70000" : "8080";
++                Find<Button>(form, "SaveProxy").PerformClick();
++                PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                Assert.Empty(requests);
++                Assert.Equal("existing-encrypted-bytes", settings.EncryptedProxyConfiguration);
++                Assert.False(File.Exists(path));
++                Assert.Contains("\u8bf7\u8f93\u5165\u6709\u6548\u7684\u4ee3\u7406\u4e3b\u673a\u548c\u7aef\u53e3", form.ResultMessage, StringComparison.Ordinal);
++                Assert.DoesNotContain(SyntheticHost, form.ResultMessage, StringComparison.Ordinal);
++                Assert.Same(Find<TextBox>(form, "ProxyHost"), form.ActiveControl);
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Clear_explicitly_sends_none_clears_persistence_and_reports_restart()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var requests = new List<ProxyConfiguration>();
++            var protection = new ProtectedSettings();
++            var settings = new AppSettings
++            {
++                EncryptedProxyConfiguration = protection.ProtectProxyConfiguration(
++                    new ProxyConfiguration { Mode = "http", Host = SyntheticHost, Port = 8080 })
++            };
++            using (ProxySettingsForm form = CreateForm(path, settings, proxy =>
++            {
++                requests.Add(proxy);
++                return Task.FromResult(true);
++            }))
++            {
++                form.Show();
++                Find<Button>(form, "ClearProxy").PerformClick();
++                PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                ProxyConfiguration request = Assert.Single(requests);
++                Assert.Equal("none", request.Mode);
++                Assert.Equal(string.Empty, settings.EncryptedProxyConfiguration);
++                Assert.Equal(0, Find<ComboBox>(form, "ProxyMode").SelectedIndex);
++                Assert.Equal(string.Empty, Find<TextBox>(form, "ProxyHost").Text);
++                Assert.Equal(string.Empty, Find<TextBox>(form, "ProxyPort").Text);
++                Assert.Equal(RestartMessage, form.ResultMessage);
++                Assert.Same(Find<Button>(form, "ClearProxy"), form.ActiveControl);
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Saving_none_clears_even_when_disabled_fields_contain_stale_values()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var requests = new List<ProxyConfiguration>();
++            var settings = new AppSettings
++            {
++                EncryptedProxyConfiguration = "existing-encrypted-bytes"
++            };
++            using (ProxySettingsForm form = CreateForm(path, settings, proxy =>
++            {
++                requests.Add(proxy);
++                return Task.FromResult(true);
++            }))
++            {
++                form.Show();
++                Find<ComboBox>(form, "ProxyMode").SelectedIndex = 1;
++                Find<TextBox>(form, "ProxyHost").Text = SyntheticHost;
++                Find<TextBox>(form, "ProxyPort").Text = "70000";
++                Find<ComboBox>(form, "ProxyMode").SelectedIndex = 0;
++                Find<Button>(form, "SaveProxy").PerformClick();
++                PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                ProxyConfiguration request = Assert.Single(requests);
++                Assert.Equal("none", request.Mode);
++                Assert.Equal(string.Empty, settings.EncryptedProxyConfiguration);
++                Assert.Equal(RestartMessage, form.ResultMessage);
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Mode_selection_and_close_do_not_transfer_or_steal_focus()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var requests = new List<ProxyConfiguration>();
++            using (ProxySettingsForm form = CreateForm(path, proxy =>
++            {
++                requests.Add(proxy);
++                return Task.FromResult(true);
++            }))
++            {
++                form.Show();
++                Control expectedFocus = form.ActiveControl;
++                Find<ComboBox>(form, "ProxyMode").SelectedIndex = 1;
++                Find<ComboBox>(form, "ProxyMode").SelectedIndex = 2;
++                Assert.Empty(requests);
++                Assert.Same(expectedFocus, form.ActiveControl);
++                Find<Button>(form, "CloseProxy").PerformClick();
++
++                Assert.Empty(requests);
++                Assert.Equal(DialogResult.Cancel, form.DialogResult);
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Controls_have_associated_names_and_logical_tab_order_without_container_tab_stops()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            using (ProxySettingsForm form = CreateForm(path, proxy => Task.FromResult(true)))
++            {
++                form.Show();
++                Assert.IsType<AccessibleLabel>(Find<Control>(form, "ProxyModeLabel"));
++                Assert.IsType<AccessibleLabel>(Find<Control>(form, "ProxyHostLabel"));
++                Assert.IsType<AccessibleLabel>(Find<Control>(form, "ProxyPortLabel"));
++                Assert.IsType<AccessibleLabel>(Find<Control>(form, "ProxyUsernameLabel"));
++                Assert.IsType<AccessibleLabel>(Find<Control>(form, "ProxyPasswordLabel"));
++                var modeLabel = (AccessibleLabel)Find<Control>(form, "ProxyModeLabel");
++                var hostLabel = (AccessibleLabel)Find<Control>(form, "ProxyHostLabel");
++                var portLabel = (AccessibleLabel)Find<Control>(form, "ProxyPortLabel");
++                var usernameLabel = (AccessibleLabel)Find<Control>(form, "ProxyUsernameLabel");
++                var passwordLabel = (AccessibleLabel)Find<Control>(form, "ProxyPasswordLabel");
++                Assert.Same(Find<ComboBox>(form, "ProxyMode"), modeLabel.AssociatedControl);
++                Assert.Same(Find<TextBox>(form, "ProxyHost"), hostLabel.AssociatedControl);
++                Assert.Same(Find<TextBox>(form, "ProxyPort"), portLabel.AssociatedControl);
++                Assert.Same(Find<TextBox>(form, "ProxyUsername"), usernameLabel.AssociatedControl);
++                Assert.Same(Find<TextBox>(form, "ProxyPassword"), passwordLabel.AssociatedControl);
++                Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7, 8 }, Descendants(form)
++                    .Where(control => control.TabStop)
++                    .Select(control => control.TabIndex)
++                    .OrderBy(index => index)
++                    .ToArray());
++                Assert.All(
++                    form.Controls.Find("ProxyLayout", true).OfType<Control>()
++                        .Where(control => control is TableLayoutPanel || control is FlowLayoutPanel || control is Label),
++                    control => Assert.False(control.TabStop));
++
++                ComboBox mode = Find<ComboBox>(form, "ProxyMode");
++                mode.SelectedIndex = 0;
++                TextBox host = Find<TextBox>(form, "ProxyHost");
++                host.Text = SyntheticHost;
++                Assert.False(host.Enabled);
++                Assert.Equal(SyntheticHost, host.Text);
++            }
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Main_tools_menu_exposes_proxy_command_without_shortcut()
++    {
++        using (MainForm form = CreateMainForm())
++        {
++            ToolStripMenuItem toolsMenu = form.ShortcutMenuForTests
++                .Items
++                .OfType<ToolStripMenuItem>()
++                .Single(menu => menu.Text == "\u5de5\u5177(&T)");
++            ToolStripMenuItem item = toolsMenu.DropDownItems
++                .OfType<ToolStripMenuItem>()
++                .Single(menuItem => menuItem.Name == "ProxySettings");
++
++            Assert.Equal("\u4ee3\u7406\u8bbe\u7f6e", item.Text);
++            Assert.Equal("\u4ee3\u7406\u8bbe\u7f6e", item.AccessibleName);
++            Assert.Equal(Keys.None, item.ShortcutKeys);
++        }
++    }
++
++    private static ProxySettingsForm CreateForm(
++        string path,
++        Func<ProxyConfiguration, Task<bool>> transfer)
++    {
++        return CreateForm(path, new AppSettings(), transfer);
++    }
++
++    private static ProxySettingsForm CreateForm(
++        string path,
++        AppSettings settings,
++        Func<ProxyConfiguration, Task<bool>> transfer)
++    {
++        return new ProxySettingsForm(
++            settings,
++            new AppSettingsStore(path),
++            new ProtectedSettings(),
++            transfer);
++    }
++
++    private static MainForm CreateMainForm()
++    {
++        return new MainForm(
++            new FakeEngineClient(),
++            new AppSettings(),
++            new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-proxy-settings.json")));
++    }
++
++    private static void PumpWinForms(Func<bool> done)
++    {
++        DateTime deadline = DateTime.UtcNow.AddSeconds(2);
++        while (!done() && DateTime.UtcNow < deadline)
++        {
++            Application.DoEvents();
++            System.Threading.Thread.Sleep(10);
++        }
++
++        Assert.True(done());
++    }
++
++    private static IEnumerable<Control> Descendants(Control control)
++    {
++        foreach (Control child in control.Controls)
++        {
++            yield return child;
++            foreach (Control descendant in Descendants(child))
++            {
++                yield return descendant;
++            }
++        }
++    }
++
++    private static T Find<T>(Control owner, string name) where T : Control
++    {
++        return owner.Controls.Find(name, true).OfType<T>().Single();
++    }
++
++    private static string CreateSettingsPath()
++    {
++        return Path.Combine(
++            Path.GetTempPath(),
++            "MusicDLAccessibleTests",
++            Guid.NewGuid().ToString("N"),
++            "settings.json");
++    }
++
++    private static void DeleteRoot(string path)
++    {
++        string root = Path.GetDirectoryName(path);
++        if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
++        {
++            Directory.Delete(root, true);
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProxySettingsTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProxySettingsTests.cs
+new file mode 100644
+index 0000000..0ae5cce
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProxySettingsTests.cs
+@@ -0,0 +1,196 @@
++﻿using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Text;
++using Desktop.Models;
++using Desktop.UI.Security;
++using Desktop.UI.Settings;
++using Newtonsoft.Json;
++using Xunit;
++
++public sealed class ProxySettingsTests
++{
++    private const string SyntheticUsername = "SYNTHETIC-PROXY-USER-7301";
++    private const string SyntheticPassword = "SYNTHETIC-PROXY-PASSWORD-7302";
++
++    [Theory]
++    [InlineData("none", "", 0, true)]
++    [InlineData("http", "127.0.0.1", 8080, true)]
++    [InlineData("socks5", "127.0.0.1", 1080, true)]
++    [InlineData("ftp", "127.0.0.1", 8080, false)]
++    [InlineData("http", "", 8080, false)]
++    [InlineData("http", " ", 8080, false)]
++    [InlineData("http", "proxy.example", 0, false)]
++    [InlineData("http", "proxy.example", 65536, false)]
++    [InlineData("http", "proxy.example", -1, false)]
++    public void Validation_accepts_supported_modes_and_valid_ports_only(
++        string mode,
++        string host,
++        int port,
++        bool expected)
++    {
++        var configuration = new ProxyConfiguration
++        {
++            Mode = mode,
++            Host = host,
++            Port = port,
++            Username = SyntheticUsername,
++            Password = SyntheticPassword
++        };
++
++        Assert.Equal(expected, configuration.IsValid);
++    }
++
++    [Fact]
++    public void Port_must_be_an_integer_in_the_dialog_contract()
++    {
++        Assert.False(ProxyConfiguration.IsPortTextValid(null));
++        Assert.False(ProxyConfiguration.IsPortTextValid(""));
++        Assert.False(ProxyConfiguration.IsPortTextValid(" 8080 "));
++        Assert.False(ProxyConfiguration.IsPortTextValid("8080.5"));
++        Assert.False(ProxyConfiguration.IsPortTextValid("eighty"));
++        Assert.True(ProxyConfiguration.IsPortTextValid("1"));
++        Assert.True(ProxyConfiguration.IsPortTextValid("65535"));
++    }
++
++    [Fact]
++    public void Protected_settings_round_trip_proxy_fields_with_current_user_dpapi()
++    {
++        var protectedSettings = new ProtectedSettings();
++        var configuration = CreateValidConfiguration();
++
++        string encrypted = protectedSettings.ProtectProxyConfiguration(configuration);
++        ProxyConfiguration decrypted = protectedSettings.UnprotectProxyConfiguration(encrypted);
++
++        Assert.NotEqual(SyntheticUsername, encrypted, StringComparer.Ordinal);
++        Assert.NotEqual(SyntheticPassword, encrypted, StringComparer.Ordinal);
++        Assert.Equal(configuration.Mode, decrypted.Mode);
++        Assert.Equal(configuration.Host, decrypted.Host);
++        Assert.Equal(configuration.Port, decrypted.Port);
++        Assert.Equal(configuration.Username, decrypted.Username);
++        Assert.Equal(configuration.Password, decrypted.Password);
++    }
++
++    [Theory]
++    [InlineData("not-valid-base64!")]
++    [InlineData("eyJtb2RlIjoiaHR0cCIsImhvc3QiOiJwcm94eS5leGFtcGxlIiwicG9ydCI6ODA4MH0=")]
++    public void Corrupt_or_malformed_proxy_payload_falls_back_to_none(string encrypted)
++    {
++        ProtectedSettings protectedSettings = new ProtectedSettings(
++            bytes => bytes,
++            bytes => { throw new InvalidOperationException("synthetic corrupt payload"); });
++
++        ProxyConfiguration result = protectedSettings.UnprotectProxyConfiguration(encrypted);
++
++        Assert.Equal("none", result.Mode);
++        Assert.Equal(string.Empty, result.Host);
++        Assert.Equal(0, result.Port);
++        Assert.Equal(string.Empty, result.Username);
++        Assert.Equal(string.Empty, result.Password);
++    }
++
++    [Fact]
++    public void Protect_proxy_uses_utf8_snake_case_json_and_rejects_invalid_without_secret_output()
++    {
++        string plaintext = null;
++        ProtectedSettings protectedSettings = new ProtectedSettings(
++            bytes =>
++            {
++                plaintext = Encoding.UTF8.GetString(bytes);
++                return bytes;
++            },
++            bytes => bytes);
++
++        protectedSettings.ProtectProxyConfiguration(CreateValidConfiguration());
++        Assert.Equal(
++            "{\"mode\":\"socks5\",\"host\":\"proxy.example.invalid\",\"port\":1080,\"username\":\"SYNTHETIC-PROXY-USER-7301\",\"password\":\"SYNTHETIC-PROXY-PASSWORD-7302\"}",
++            plaintext);
++
++        var invalid = new ProxyConfiguration { Mode = "ftp", Host = "proxy.example.invalid", Port = 8080 };
++        Exception exception = Record.Exception(() => protectedSettings.ProtectProxyConfiguration(invalid));
++
++        Assert.IsType<ArgumentException>(exception);
++        Assert.DoesNotContain(SyntheticUsername, exception.Message, StringComparison.Ordinal);
++        Assert.DoesNotContain(SyntheticPassword, exception.Message, StringComparison.Ordinal);
++    }
++
++    [Fact]
++    public void Settings_persist_only_the_encrypted_proxy_configuration()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            var protectedSettings = new ProtectedSettings();
++            var settings = new AppSettings
++            {
++                EncryptedProxyConfiguration = protectedSettings.ProtectProxyConfiguration(CreateValidConfiguration())
++            };
++            var store = new AppSettingsStore(path);
++            store.Save(settings);
++
++            string persisted = File.ReadAllText(path);
++            AppSettings loaded = store.Load();
++
++            Assert.Contains("EncryptedProxyConfiguration", persisted, StringComparison.Ordinal);
++            Assert.DoesNotContain(SyntheticUsername, persisted, StringComparison.Ordinal);
++            Assert.DoesNotContain(SyntheticPassword, persisted, StringComparison.Ordinal);
++            Assert.Equal(settings.EncryptedProxyConfiguration, loaded.EncryptedProxyConfiguration);
++            var decrypted = new ProtectedSettings().UnprotectProxyConfiguration(loaded.EncryptedProxyConfiguration);
++            Assert.Equal(SyntheticUsername, decrypted.Username);
++            Assert.Equal(SyntheticPassword, decrypted.Password);
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void Settings_normalize_missing_proxy_configuration_to_empty()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            Directory.CreateDirectory(Path.GetDirectoryName(path));
++            File.WriteAllText(path, "{}");
++            AppSettings settings = new AppSettingsStore(path).Load();
++
++            Assert.Equal(string.Empty, settings.EncryptedProxyConfiguration);
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    private static ProxyConfiguration CreateValidConfiguration()
++    {
++        return new ProxyConfiguration
++        {
++            Mode = "socks5",
++            Host = "proxy.example.invalid",
++            Port = 1080,
++            Username = SyntheticUsername,
++            Password = SyntheticPassword
++        };
++    }
++
++    private static string CreateSettingsPath()
++    {
++        return Path.Combine(
++            Path.GetTempPath(),
++            "MusicDLAccessibleTests",
++            Guid.NewGuid().ToString("N"),
++            "settings.json");
++    }
++
++    private static void DeleteRoot(string path)
++    {
++        string root = Path.GetDirectoryName(path);
++        if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
++        {
++            Directory.Delete(root, true);
++        }
++    }
++}
+diff --git a/musicdl-accessible/engine/engine/adapter.py b/musicdl-accessible/engine/engine/adapter.py
+index c6eb82e..f9059db 100644
+--- a/musicdl-accessible/engine/engine/adapter.py
++++ b/musicdl-accessible/engine/engine/adapter.py
+@@ -34,6 +34,7 @@ class DownloadHandle(Protocol):
+ class MusicDLAdapterLike(Protocol):
+     def sources(self) -> list[SourceInfo]: ...
+     def update_source_cookies(self, cookies: dict[str, str]) -> None: ...
++    def update_proxy(self, proxy: object | None) -> None: ...
+     def search(
+         self,
+         keyword: str,
+@@ -99,6 +100,7 @@ class FakeMusicDLAdapter:
+     def __init__(self) -> None:
+         self.records: dict[str, SongRecord] = {}
+         self.source_cookies: dict[str, str] = {}
++        self.proxy: object | None = None
+ 
+     def sources(self) -> list[SourceInfo]:
+         return [
+@@ -109,6 +111,9 @@ class FakeMusicDLAdapter:
+     def update_source_cookies(self, cookies: dict[str, str]) -> None:
+         self.source_cookies = dict(cookies)
+ 
++    def update_proxy(self, proxy: object | None) -> None:
++        self.proxy = proxy
++
+     def search(
+         self,
+         keyword: str,
+diff --git a/musicdl-accessible/engine/engine/app.py b/musicdl-accessible/engine/engine/app.py
+index 9193bba..7de9c18 100644
+--- a/musicdl-accessible/engine/engine/app.py
++++ b/musicdl-accessible/engine/engine/app.py
+@@ -13,6 +13,7 @@ from .diagnostics import DiagnosticsInfo, build_diagnostics
+ from .error_catalog import ErrorCategory, normalize_failure
+ from .logging_setup import DEFAULT_LOG_FILE, configure_logging, log_event
+ from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
++from .musicdl_adapter import parse_proxy_configuration
+ from .errors import EngineError, EngineErrorCode
+ from .models import (
+     DownloadRequest,
+@@ -79,6 +80,7 @@ def create_app(
+     )
+     if search_job_manager is None:
+         search_job_manager = SearchJobManager(selected_adapter, event_logger=logger)
++    runtime_proxy_configured = False
+     settings = EngineSettings(
+         enabled_sources=[source.id for source in selected_adapter.sources()],
+         download_dir=str(root_download_dir),
+@@ -168,6 +170,7 @@ def create_app(
+             started_at=diagnostics_started_at,
+             log_directory=DEFAULT_LOG_FILE.parent,
+             log_file_path=DEFAULT_LOG_FILE,
++            proxy_configured=runtime_proxy_configured,
+         )
+         log_event(
+             logger,
+@@ -266,6 +269,32 @@ def create_app(
+         )
+         return Response(status_code=204)
+ 
++    @app.put("/runtime/proxy", status_code=204)
++    async def update_proxy(
++        request: Request,
++        _: None = Depends(authorized),
++    ) -> Response:
++        nonlocal runtime_proxy_configured
++        try:
++            body = await request.json()
++            proxy = parse_proxy_configuration(body)
++        except Exception:
++            raise EngineError(
++                EngineErrorCode.invalid_request,
++                "Proxy request format is invalid.",
++            )
++
++        selected_adapter.update_proxy(proxy)
++        runtime_proxy_configured = proxy is not None
++        log_event(
++            logger,
++            "runtime.proxy_updated",
++            component="runtime",
++            action="replace-proxy",
++            proxy_configured=runtime_proxy_configured,
++        )
++        return Response(status_code=204)
++
+     @app.post("/search")
+     def search(request: SearchRequest, _: None = Depends(authorized)):
+         requested_sources, unknown_sources = resolve_search_sources(request.sources)
+diff --git a/musicdl-accessible/engine/engine/diagnostics.py b/musicdl-accessible/engine/engine/diagnostics.py
+index 50ac1cf..c5d8d1f 100644
+--- a/musicdl-accessible/engine/engine/diagnostics.py
++++ b/musicdl-accessible/engine/engine/diagnostics.py
+@@ -65,6 +65,7 @@ def build_diagnostics(
+     monotonic: Callable[[], float] = time.monotonic,
+     log_directory: Path | None = None,
+     log_file_path: Path | None = None,
++    proxy_configured: bool = False,
+ ) -> DiagnosticsInfo:
+     current = monotonic() if now is None else now
+     started = monotonic() if started_at is None else started_at
+@@ -91,7 +92,7 @@ def build_diagnostics(
+         upstream_locked_version=str(lock.get("stable_version", "")),
+         source_count=len(source_metadata),
+         cookie_source_count=sum(1 for source in source_metadata if source.requires_cookie),
+-        proxy_configured=False,
++        proxy_configured=bool(proxy_configured),
+         log_directory=str(selected_log_directory),
+         log_file_path=str(selected_log_file),
+     )
+diff --git a/musicdl-accessible/engine/engine/musicdl_adapter.py b/musicdl-accessible/engine/engine/musicdl_adapter.py
+index d528b03..864ec2b 100644
+--- a/musicdl-accessible/engine/engine/musicdl_adapter.py
++++ b/musicdl-accessible/engine/engine/musicdl_adapter.py
+@@ -1,4 +1,5 @@
+ import threading
++from urllib.parse import quote
+ from concurrent.futures import ThreadPoolExecutor
+ from dataclasses import dataclass
+ from pathlib import Path
+@@ -30,6 +31,68 @@ SOURCE_COOKIE_REQUIREMENTS = {
+ }
+ 
+ 
++@dataclass(frozen=True)
++class ProxyConfiguration:
++    mode: str
++    host: str
++    port: int
++    username: str = ""
++    password: str = ""
++
++    @classmethod
++    def none(cls) -> "ProxyConfiguration | None":
++        return None
++
++
++def parse_proxy_configuration(body: object) -> ProxyConfiguration | None:
++    if not isinstance(body, dict):
++        raise ValueError("invalid proxy request")
++
++    allowed_fields = {"mode", "host", "port", "username", "password"}
++    if not set(body).issubset(allowed_fields) or "mode" not in body:
++        raise ValueError("invalid proxy request")
++
++    mode = body["mode"]
++    if mode == "none":
++        return None
++
++    if mode not in {"http", "socks5"}:
++        raise ValueError("invalid proxy mode")
++
++    host = body.get("host", "")
++    port = body.get("port")
++    username = body.get("username", "")
++    password = body.get("password", "")
++    if (
++        not isinstance(host, str)
++        or not host.strip()
++        or isinstance(port, bool)
++        or not isinstance(port, int)
++        or port < 1
++        or port > 65535
++        or not isinstance(username, str)
++        or not isinstance(password, str)
++    ):
++        raise ValueError("invalid proxy fields")
++
++    return ProxyConfiguration(
++        mode=mode,
++        host=host.strip(),
++        port=port,
++        username=username.strip(),
++        password=password,
++    )
++
++
++def build_proxy_url(proxy: ProxyConfiguration) -> str:
++    credentials = ""
++    if proxy.username or proxy.password:
++        encoded_username = quote(proxy.username, safe="")
++        encoded_password = quote(proxy.password, safe="")
++        credentials = f"{encoded_username}:{encoded_password}@"
++    return f"{proxy.mode}://{credentials}{proxy.host}:{proxy.port}"
++
++
+ @dataclass
+ class SourceSearchOutcome:
+     source: str
+@@ -79,11 +142,20 @@ def build_musicdl_client(
+     work_dir: Path,
+     search_size: int,
+     cookie: str | None = None,
++    proxy: ProxyConfiguration | None = None,
+ ) -> Any:
+-    from musicdl.musicdl import MusicClient
++    from musicdl import musicdl as musicdl_module
++
++    request_overrides: dict[str, dict[str, object]] = {}
++    if proxy is not None:
++        proxy_url = build_proxy_url(proxy)
++        request_overrides[source] = {
++            "proxies": {"http": proxy_url, "https": proxy_url}
++        }
+ 
+-    return MusicClient(
++    return musicdl_module.MusicClient(
+         music_sources=[source],
++        requests_overrides=request_overrides,
+         init_music_clients_cfg={
+             source: {
+                 "work_dir": str(work_dir / "search"),
+@@ -115,6 +187,7 @@ class MusicDLAdapter:
+         self._clients: dict[str, tuple[int, Any]] = {}
+         self._clients_lock = threading.Lock()
+         self._source_cookies: dict[str, str] = {}
++        self._proxy: ProxyConfiguration | None = None
+ 
+     def update_source_cookies(self, cookies: dict[str, str]) -> None:
+         normalized = {
+@@ -128,6 +201,16 @@ class MusicDLAdapter:
+                 self._clients.pop(source, None)
+             self._source_cookies = normalized
+ 
++    def update_proxy(self, proxy: ProxyConfiguration | None) -> None:
++        with self._clients_lock:
++            self._clients.clear()
++            self._proxy = proxy
++
++    @property
++    def proxy_configured(self) -> bool:
++        with self._clients_lock:
++            return self._proxy is not None
++
+     def sources(self) -> list[SourceInfo]:
+         return [
+             SourceInfo(
+@@ -146,15 +229,12 @@ class MusicDLAdapter:
+                 return cached[1]
+ 
+             cookie = self._source_cookies.get(source)
+-            if cookie is None:
+-                client = self.client_factory(source, self.work_dir, limit_per_source)
+-            else:
+-                client = self.client_factory(
+-                    source,
+-                    self.work_dir,
+-                    limit_per_source,
+-                    cookie=cookie,
+-                )
++            options: dict[str, object] = {}
++            if cookie is not None:
++                options["cookie"] = cookie
++            if self._proxy is not None:
++                options["proxy"] = self._proxy
++            client = self.client_factory(source, self.work_dir, limit_per_source, **options)
+             self._clients[source] = (limit_per_source, client)
+             return client
+ 
+diff --git a/musicdl-accessible/engine/pyproject.toml b/musicdl-accessible/engine/pyproject.toml
+index ef12967..ef49299 100644
+--- a/musicdl-accessible/engine/pyproject.toml
++++ b/musicdl-accessible/engine/pyproject.toml
+@@ -11,7 +11,8 @@ dependencies = [
+   "fastapi>=0.115,<1",
+   "uvicorn[standard]>=0.32,<1",
+   "pydantic>=2.8,<3",
+-  "httpx>=0.27,<1"
++  "httpx>=0.27,<1",
++  "PySocks>=1.7,<2"
+ ]
+ 
+ [project.optional-dependencies]
+diff --git a/musicdl-accessible/engine/tests/test_proxy_runtime.py b/musicdl-accessible/engine/tests/test_proxy_runtime.py
+new file mode 100644
+index 0000000..e59b0db
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_proxy_runtime.py
+@@ -0,0 +1,231 @@
++﻿from fastapi.testclient import TestClient
++
++from engine.app import create_app
++from engine.models import SourceInfo, SearchResponse
++from engine.musicdl_adapter import MusicDLAdapter, ProxyConfiguration, build_proxy_url
++from test_event_logging import make_logger
++
++AUTH = {"X-Engine-Token": "test-token"}
++SYNTHETIC_HOST = "proxy.example.invalid"
++SYNTHETIC_USERNAME = "SYNTHETIC-PROXY-USER-7303"
++SYNTHETIC_PASSWORD = "SYNTHETIC-PROXY-PASSWORD-7304"
++
++
++class ProxyAdapter:
++    def __init__(self):
++        self.proxy = None
++
++    def sources(self):
++        return [SourceInfo(id="MiguMusicClient", display_name="咪咕音乐", enabled=True)]
++
++    def update_proxy(self, proxy):
++        self.proxy = proxy
++
++    def search(self, keyword, limit_per_source=5, sources=None):
++        del keyword, limit_per_source, sources
++        return SearchResponse(keyword="", results={}, failures=[])
++
++    def get_record(self, song_id):
++        raise KeyError(song_id)
++
++    def start_download(self, record, task_id, download_dir):
++        raise NotImplementedError
++
++
++def make_client(tmp_path, adapter, event_logger=None):
++    app = create_app(
++        adapter=adapter,
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++        event_logger=event_logger,
++    )
++    return TestClient(app)
++
++
++def valid_body(mode="http", host=SYNTHETIC_HOST, port=8080):
++    return {
++        "mode": mode,
++        "host": host,
++        "port": port,
++        "username": SYNTHETIC_USERNAME,
++        "password": SYNTHETIC_PASSWORD,
++    }
++
++
++def test_proxy_route_requires_authentication_without_echoing_credentials(tmp_path):
++    with make_client(tmp_path, ProxyAdapter()) as client:
++        response = client.put("/runtime/proxy", json=valid_body())
++
++    assert response.status_code == 401
++    assert SYNTHETIC_USERNAME not in response.text
++    assert SYNTHETIC_PASSWORD not in response.text
++
++
++def test_proxy_route_accepts_configuration_without_echoing_it_and_reports_boolean_only(tmp_path):
++    adapter = ProxyAdapter()
++    with make_client(tmp_path, adapter) as client:
++        response = client.put("/runtime/proxy", headers=AUTH, json=valid_body("socks5", port=1080))
++        diagnostics = client.get("/diagnostics", headers=AUTH).json()
++
++    assert response.status_code == 204
++    assert response.text == ""
++    assert adapter.proxy is not None
++    assert adapter.proxy.mode == "socks5"
++    assert adapter.proxy.host == SYNTHETIC_HOST
++    assert adapter.proxy.port == 1080
++    assert adapter.proxy.username == SYNTHETIC_USERNAME
++    assert adapter.proxy.password == SYNTHETIC_PASSWORD
++    assert diagnostics["proxy_configured"] is True
++    assert set(diagnostics) == {
++        "engine_version", "api_version", "musicdl_version", "python_version",
++        "python_executable", "platform", "engine_pid", "engine_uptime_seconds",
++        "engine_root", "download_directory", "download_directory_writable",
++        "search_work_directory", "search_work_directory_writable", "upstream_project",
++        "upstream_locked_version", "source_count", "cookie_source_count",
++        "proxy_configured", "log_directory", "log_file_path",
++    }
++    for value in [SYNTHETIC_HOST, SYNTHETIC_USERNAME, SYNTHETIC_PASSWORD, "1080"]:
++        assert value not in str(diagnostics)
++
++
++def test_proxy_route_none_clears_memory_state_without_echoing_previous_values(tmp_path):
++    adapter = ProxyAdapter()
++    with make_client(tmp_path, adapter) as client:
++        client.put("/runtime/proxy", headers=AUTH, json=valid_body())
++        response = client.put("/runtime/proxy", headers=AUTH, json={"mode": "none"})
++        diagnostics = client.get("/diagnostics", headers=AUTH).json()
++
++    assert response.status_code == 204
++    assert response.text == ""
++    assert adapter.proxy is None
++    assert diagnostics["proxy_configured"] is False
++
++
++def test_proxy_route_rejects_invalid_contracts_without_echoing_credentials(tmp_path):
++    adapter = ProxyAdapter()
++    invalid_bodies = [
++        {"mode": "ftp", "host": SYNTHETIC_HOST, "port": 8080},
++        {"mode": "http", "host": "", "port": 8080},
++        {"mode": "socks5", "host": SYNTHETIC_HOST, "port": 0},
++        {"mode": "socks5", "host": SYNTHETIC_HOST, "port": 65536},
++        {"mode": "socks5", "host": SYNTHETIC_HOST, "port": True},
++        {"mode": "socks5", "host": SYNTHETIC_HOST, "port": "1080"},
++        {"mode": "http", "host": SYNTHETIC_HOST, "port": 8080, "unexpected": "value"},
++    ]
++    with make_client(tmp_path, adapter) as client:
++        responses = [
++            client.put("/runtime/proxy", headers=AUTH, json=body)
++            for body in invalid_bodies
++        ]
++
++    assert [response.status_code for response in responses] == [422] * len(responses)
++    assert all(response.json()["detail"]["code"] == "invalid_request" for response in responses)
++    assert all(
++        SYNTHETIC_HOST not in response.text
++        and SYNTHETIC_USERNAME not in response.text
++        and SYNTHETIC_PASSWORD not in response.text
++        for response in responses
++    )
++    assert adapter.proxy is None
++
++
++def test_proxy_update_logs_boolean_only(tmp_path):
++    logger, handler = make_logger("musicdl.test.proxy.runtime")
++    with make_client(tmp_path, ProxyAdapter(), event_logger=logger) as client:
++        client.put("/runtime/proxy", headers=AUTH, json=valid_body())
++
++    event = next(record for record in handler.records if record.event == "runtime.proxy_updated")
++    assert event.proxy_configured is True
++    rendered = handler.text()
++    assert SYNTHETIC_HOST not in rendered
++    assert SYNTHETIC_USERNAME not in rendered
++    assert SYNTHETIC_PASSWORD not in rendered
++    assert "http://" not in rendered
++    assert "socks5://" not in rendered
++
++
++class EmptyClient:
++    source = "NeteaseMusicClient"
++
++    def search(self, keyword, **kwargs):
++        return {self.source: []}
++
++
++def test_adapter_invalidates_cached_clients_and_passes_proxy_to_factory(tmp_path):
++    clients = []
++    proxy_kwargs = []
++
++    def factory(source, work_dir, search_size, **kwargs):
++        client = EmptyClient()
++        clients.append(client)
++        proxy_kwargs.append(kwargs.get("proxy"))
++        return client
++
++    adapter = MusicDLAdapter(
++        enabled_sources=["NeteaseMusicClient"],
++        work_dir=tmp_path,
++        client_factory=factory,
++    )
++    adapter.search("first")
++    adapter.search("second")
++    proxy = ProxyConfiguration(
++        mode="http",
++        host=SYNTHETIC_HOST,
++        port=8080,
++        username=SYNTHETIC_USERNAME,
++        password=SYNTHETIC_PASSWORD,
++    )
++    adapter.update_proxy(proxy)
++    adapter.search("third")
++
++    assert len(clients) == 2
++    assert proxy_kwargs == [None, proxy]
++    assert adapter.proxy_configured is True
++
++
++def test_adapter_can_clear_proxy_and_proxy_url_encodes_credentials_safely():
++    proxy = ProxyConfiguration(
++        mode="socks5",
++        host=SYNTHETIC_HOST,
++        port=1080,
++        username="user@example",
++        password="p@ss:word/+=",
++    )
++    url = build_proxy_url(proxy)
++    cleared = MusicDLAdapter()
++    cleared.update_proxy(ProxyConfiguration.none())
++
++    assert url == "socks5://user%40example:p%40ss%3Aword%2F%2B%3D@proxy.example.invalid:1080"
++    assert cleared.proxy_configured is False
++
++
++def test_build_musicdl_client_boundary_supplies_http_and_https_request_proxies(tmp_path, monkeypatch):
++    captured = {}
++
++    class CapturingMusicClient:
++        def __init__(self, **kwargs):
++            captured.update(kwargs)
++
++    import engine.musicdl_adapter as adapter_module
++
++    monkeypatch.setattr(
++        "musicdl.musicdl.MusicClient",
++        CapturingMusicClient,
++    )
++    proxy = ProxyConfiguration(mode="http", host=SYNTHETIC_HOST, port=8080)
++    adapter_module.build_musicdl_client(
++        "MiguMusicClient",
++        tmp_path,
++        5,
++        proxy=proxy,
++    )
++
++    overrides = captured["requests_overrides"]["MiguMusicClient"]
++    assert overrides["proxies"]["http"] == "http://proxy.example.invalid:8080"
++    assert overrides["proxies"]["https"] == "http://proxy.example.invalid:8080"
++
++
++def test_socks5_requests_dependency_is_available_for_configured_proxy_urls():
++    import socks
++
++    assert socks.PROXY_TYPE_SOCKS5 > 0

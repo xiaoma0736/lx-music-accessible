@@ -34,6 +34,7 @@ class DownloadHandle(Protocol):
 class MusicDLAdapterLike(Protocol):
     def sources(self) -> list[SourceInfo]: ...
     def update_source_cookies(self, cookies: dict[str, str]) -> None: ...
+    def update_proxy(self, proxy: object | None) -> None: ...
     def search(
         self,
         keyword: str,
@@ -99,6 +100,7 @@ class FakeMusicDLAdapter:
     def __init__(self) -> None:
         self.records: dict[str, SongRecord] = {}
         self.source_cookies: dict[str, str] = {}
+        self.proxy: object | None = None
 
     def sources(self) -> list[SourceInfo]:
         return [
@@ -108,6 +110,9 @@ class FakeMusicDLAdapter:
 
     def update_source_cookies(self, cookies: dict[str, str]) -> None:
         self.source_cookies = dict(cookies)
+
+    def update_proxy(self, proxy: object | None) -> None:
+        self.proxy = proxy
 
     def search(
         self,

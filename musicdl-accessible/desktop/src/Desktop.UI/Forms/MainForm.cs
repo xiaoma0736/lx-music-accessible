@@ -53,6 +53,7 @@ namespace Desktop.UI.Forms
         private readonly ToolStripMenuItem _upstreamCheckMenu;
         private readonly ToolStripMenuItem _diagnosticsMenu;
         private readonly ToolStripMenuItem _sourceCookiesMenu;
+        private readonly ToolStripMenuItem _proxySettingsMenu;
 
         private MainPresenter _presenter;
         private readonly Action<string> _launchFolder;
@@ -138,7 +139,8 @@ namespace Desktop.UI.Forms
                 out _retryMenu,
                 out _upstreamCheckMenu,
                 out _diagnosticsMenu,
-                out _sourceCookiesMenu);
+                out _sourceCookiesMenu,
+                out _proxySettingsMenu);
             Controls.Add(_mainMenu);
             MainMenuStrip = _mainMenu;
 
@@ -237,7 +239,7 @@ namespace Desktop.UI.Forms
                     && _status.Text == "Connected";
                 if (initializedSuccessfully)
                 {
-                    await SendPersistedSourceCookiesAsync(_presenter).ConfigureAwait(true);
+                    await SendPersistedRuntimeSettingsAsync(_presenter).ConfigureAwait(true);
                 }
 
                 if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
@@ -812,7 +814,8 @@ namespace Desktop.UI.Forms
             out ToolStripMenuItem retry,
             out ToolStripMenuItem upstreamCheck,
             out ToolStripMenuItem diagnostics,
-            out ToolStripMenuItem sourceCookies)
+            out ToolStripMenuItem sourceCookies,
+            out ToolStripMenuItem proxySettings)
         {
             MenuStrip menu = new MenuStrip();
             menu.Name = "主菜单";
@@ -889,6 +892,13 @@ namespace Desktop.UI.Forms
                 SourceCookieClicked);
             sourceCookiesMenuItem.AccessibleName = "Cookie 设置";
             toolsMenu.DropDownItems.Add(sourceCookiesMenuItem);
+            ToolStripMenuItem proxySettingsMenuItem = CreateMenuItem(
+                "ProxySettings",
+                "\u4ee3\u7406\u8bbe\u7f6e",
+                null,
+                ProxySettingsClicked);
+            proxySettingsMenuItem.AccessibleName = "\u4ee3\u7406\u8bbe\u7f6e";
+            toolsMenu.DropDownItems.Add(proxySettingsMenuItem);
             toolsMenu.DropDownItems.Add(diagnosticsMenuItem);
             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
@@ -904,6 +914,7 @@ namespace Desktop.UI.Forms
             upstreamCheck = upstreamMenuItem;
             diagnostics = diagnosticsMenuItem;
             sourceCookies = sourceCookiesMenuItem;
+            proxySettings = proxySettingsMenuItem;
             return menu;
         }
 
@@ -1013,6 +1024,22 @@ namespace Desktop.UI.Forms
                 _settingsStore,
                 new ProtectedSettings(),
                 cookies => _presenter.UpdateSourceCookiesAsync(cookies)))
+            {
+                dialog.ShowDialog(this);
+                if (!string.IsNullOrEmpty(dialog.ResultMessage))
+                {
+                    StatusText = dialog.ResultMessage;
+                }
+            }
+        }
+
+        private void ProxySettingsClicked(object sender, EventArgs arguments)
+        {
+            using (ProxySettingsForm dialog = new ProxySettingsForm(
+                _settings,
+                _settingsStore,
+                new ProtectedSettings(),
+                proxy => _presenter.UpdateProxyAsync(proxy)))
             {
                 dialog.ShowDialog(this);
                 if (!string.IsNullOrEmpty(dialog.ResultMessage))
@@ -1275,7 +1302,7 @@ namespace Desktop.UI.Forms
                     && _status.Text == "Connected";
                 if (initializedSuccessfully)
                 {
-                    await SendPersistedSourceCookiesAsync(candidate).ConfigureAwait(true);
+                    await SendPersistedRuntimeSettingsAsync(candidate).ConfigureAwait(true);
                 }
 
                 if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
@@ -1295,6 +1322,29 @@ namespace Desktop.UI.Forms
         private string ErrorTextValue
         {
             get { return _status.ForeColor == Color.Firebrick ? _status.Text : string.Empty; }
+        }
+
+        private async Task SendPersistedRuntimeSettingsAsync(MainPresenter presenter)
+        {
+            await SendPersistedSourceCookiesAsync(presenter).ConfigureAwait(true);
+            if (!string.IsNullOrEmpty(ErrorTextValue))
+            {
+                return;
+            }
+
+            await SendPersistedProxyAsync(presenter).ConfigureAwait(true);
+        }
+
+        private async Task SendPersistedProxyAsync(MainPresenter presenter)
+        {
+            if (presenter == null || string.IsNullOrWhiteSpace(_settings.EncryptedProxyConfiguration))
+            {
+                return;
+            }
+
+            ProxyConfiguration proxy = new ProtectedSettings()
+                .UnprotectProxyConfiguration(_settings.EncryptedProxyConfiguration);
+            await presenter.UpdateProxyAsync(proxy, false).ConfigureAwait(true);
         }
 
         private async Task SendPersistedSourceCookiesAsync(MainPresenter presenter)
@@ -1322,6 +1372,7 @@ namespace Desktop.UI.Forms
                 DownloadDirectory = _settings.DownloadDirectory,
                 LimitPerSource = _presenter.SearchLimitPerSource,
                 EncryptedSourceCookies = _settings.EncryptedSourceCookies,
+                EncryptedProxyConfiguration = _settings.EncryptedProxyConfiguration,
                 WindowWidth = Width,
                 WindowHeight = Height
             };
@@ -1376,6 +1427,7 @@ namespace Desktop.UI.Forms
             _upstreamCheckMenu.Enabled = !_isBusy;
             _diagnosticsMenu.Enabled = !_isBusy;
             _sourceCookiesMenu.Enabled = !_isBusy;
+            _proxySettingsMenu.Enabled = !_isBusy;
             bool searchCancellationEnabled = _presenter != null
                 && _presenter.CanCancelSearch
                 && _search.Visible;

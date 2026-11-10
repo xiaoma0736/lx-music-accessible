@@ -62,6 +62,10 @@ public sealed class FakeEngineClient : IEngineClient
     public Exception UpdateSourceCookiesException { get; set; }
     public int UpdateSourceCookieCalls { get; private set; }
 
+    public IList<ProxyConfiguration> ProxyRequests { get; } = new List<ProxyConfiguration>();
+    public Exception UpdateProxyException { get; set; }
+    public int UpdateProxyCalls { get; private set; }
+
     public int StartSearchJobCalls { get; private set; }
     public int GetSearchJobCalls { get; private set; }
     public int CancelSearchJobCalls { get; private set; }
@@ -91,6 +95,20 @@ public sealed class FakeEngineClient : IEngineClient
         if (UpdateSourceCookiesException != null)
         {
             return Task.FromException(UpdateSourceCookiesException);
+        }
+
+        return Task.FromResult(0);
+    }
+
+    public Task UpdateProxyAsync(
+        ProxyConfiguration proxy,
+        CancellationToken cancellationToken)
+    {
+        UpdateProxyCalls++;
+        ProxyRequests.Add(proxy);
+        if (UpdateProxyException != null)
+        {
+            return Task.FromException(UpdateProxyException);
         }
 
         return Task.FromResult(0);

@@ -702,6 +702,128 @@ namespace Desktop.ApiClient.Tests
             Assert.DoesNotContain(cookie, exception.Message, StringComparison.Ordinal);
         }
 
+        [Fact]
+        public async Task UpdateProxyAsyncSendsAuthenticatedSnakeCaseConfigurationWithoutResponsePayload()
+        {
+            string sentBody = null;
+            var handler = new FakeHttpHandler
+            {
+                Responder = request =>
+                {
+                    sentBody = request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            await client.UpdateProxyAsync(
+                new ProxyConfiguration
+                {
+                    Mode = "socks5",
+                    Host = "proxy.example.invalid",
+                    Port = 1080,
+                    Username = "SYNTHETIC-PROXY-USER-7305",
+                    Password = "SYNTHETIC-PROXY-PASSWORD-7306"
+                },
+                CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Put, handler.LastRequest.Method);
+            Assert.Equal("runtime/proxy", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal(
+                "{\"mode\":\"socks5\",\"host\":\"proxy.example.invalid\",\"port\":1080,\"username\":\"SYNTHETIC-PROXY-USER-7305\",\"password\":\"SYNTHETIC-PROXY-PASSWORD-7306\"}",
+                sentBody);
+        }
+
+        [Fact]
+        public async Task UpdateProxyAsyncSanitizesAllConfigurationValuesEchoedByNonconformingError()
+        {
+            const string host = "proxy.example.invalid";
+            const string username = "SYNTHETIC-PROXY-USER-7307";
+            const string password = "SYNTHETIC-PROXY-PASSWORD-7308";
+            string body = "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"engine echoed "
+                + host + " " + username + " " + password
+                + " socks5://" + username + ":" + password + "@" + host + ":1080\"}}";
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.UpdateProxyAsync(
+                    new ProxyConfiguration
+                    {
+                        Mode = "socks5",
+                        Host = host,
+                        Port = 1080,
+                        Username = username,
+                        Password = password
+                    },
+                    CancellationToken.None));
+
+            Assert.Equal("invalid_request", exception.Code);
+            Assert.DoesNotContain(host, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(username, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(password, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("socks5://", exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task UpdateProxyAsyncRedactsPercentEncodedAndPlainUserinfoFromNonconformingError()
+        {
+            const string host = "example.invalid";
+            const string username = "user@example";
+            const string password = "p@ssword";
+            const string httpUrl = "http://user%40example:p%40ssword@example.invalid:8080";
+            const string socksUrl = "socks5://user%40example:p%40ssword@example.invalid:1080";
+            string body = "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"engine echoed "
+                + httpUrl + " and " + socksUrl
+                + " with plain " + username + " " + password + "\"}}";
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            EngineApiException exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.UpdateProxyAsync(
+                    new ProxyConfiguration
+                    {
+                        Mode = "http",
+                        Host = host,
+                        Port = 8080,
+                        Username = username,
+                        Password = password
+                    },
+                    CancellationToken.None));
+
+            Assert.Equal("invalid_request", exception.Code);
+            Assert.Contains("engine echoed", exception.Message, StringComparison.Ordinal);
+            string[] forbiddenValues =
+            {
+                httpUrl,
+                socksUrl,
+                username,
+                password,
+                "user%40example",
+                "p%40ssword",
+                "user%40",
+                "%40example",
+                "p%40",
+                "%40ssword"
+            };
+            Assert.All(
+                forbiddenValues,
+                value => Assert.DoesNotContain(value, exception.Message, StringComparison.Ordinal));
+        }
+
         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
         {
             return new FakeHttpHandler

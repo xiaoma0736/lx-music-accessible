@@ -36,5 +36,9 @@ namespace Desktop.ApiClient
         Task UpdateSourceCookiesAsync(
             IReadOnlyDictionary<string, string> cookies,
             CancellationToken cancellationToken);
+
+        Task UpdateProxyAsync(
+            ProxyConfiguration proxy,
+            CancellationToken cancellationToken);
     }
 }

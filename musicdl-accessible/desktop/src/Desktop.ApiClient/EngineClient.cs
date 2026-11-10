@@ -67,6 +67,20 @@ namespace Desktop.ApiClient
                 SelectSensitiveCookieValues(requestCookies));
         }
 
+        public Task UpdateProxyAsync(
+            ProxyConfiguration proxy,
+            CancellationToken cancellationToken)
+        {
+            ProxyConfiguration requestProxy = proxy == null
+                ? ProxyConfiguration.None()
+                : proxy.ToNormalized();
+            return PutWithoutResponseBodyAsync(
+                "runtime/proxy",
+                requestProxy,
+                cancellationToken,
+                SelectSensitiveProxyValues(requestProxy));
+        }
+
         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
         {
             return PostAsync<DownloadTask>(
@@ -183,6 +197,44 @@ namespace Desktop.ApiClient
                         RedactSensitiveValues(body, sensitiveValues));
                 }
             }
+        }
+
+        private static IEnumerable<string> SelectSensitiveProxyValues(ProxyConfiguration proxy)
+        {
+            string username = proxy.Username ?? string.Empty;
+            string password = proxy.Password ?? string.Empty;
+            string encodedUsername = Uri.EscapeDataString(username);
+            string encodedPassword = Uri.EscapeDataString(password);
+            string encodedUserinfo = BuildProxyUserinfo(encodedUsername, encodedPassword);
+            string rawUserinfo = BuildProxyUserinfo(username, password);
+            string authority = proxy.Host + ":" + proxy.Port.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+
+            if (encodedUserinfo.Length > 0)
+            {
+                yield return proxy.Mode + "://" + encodedUserinfo + "@" + authority;
+                yield return proxy.Mode + "://" + rawUserinfo + "@" + authority;
+            }
+
+            yield return proxy.Mode + "://" + authority;
+            yield return encodedUsername;
+            yield return encodedPassword;
+            yield return Uri.UnescapeDataString(username);
+            yield return Uri.UnescapeDataString(password);
+            yield return username;
+            yield return password;
+            yield return proxy.Host;
+            yield return proxy.Mode + "://";
+        }
+
+        private static string BuildProxyUserinfo(string username, string password)
+        {
+            if (username.Length == 0 && password.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            return username + ":" + password;
         }
 
         private static IEnumerable<string> SelectSensitiveCookieValues(

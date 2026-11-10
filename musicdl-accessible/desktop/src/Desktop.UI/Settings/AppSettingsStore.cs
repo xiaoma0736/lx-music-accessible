@@ -20,6 +20,7 @@ namespace Desktop.UI.Settings
             LimitPerSource = 5;
             SelectedSourceIds = new List<string>();
             EncryptedSourceCookies = string.Empty;
+            EncryptedProxyConfiguration = string.Empty;
             WindowWidth = 1100;
             WindowHeight = 760;
         }
@@ -37,6 +38,8 @@ namespace Desktop.UI.Settings
         public int LimitPerSource { get; set; }
 
         public string EncryptedSourceCookies { get; set; }
+
+        public string EncryptedProxyConfiguration { get; set; }
 
         public int WindowHeight { get; set; }
     }
@@ -173,6 +176,11 @@ namespace Desktop.UI.Settings
             if (result.EncryptedSourceCookies == null)
             {
                 result.EncryptedSourceCookies = string.Empty;
+            }
+
+            if (result.EncryptedProxyConfiguration == null)
+            {
+                result.EncryptedProxyConfiguration = string.Empty;
             }
 
             if (result.SelectedSourceIds == null)

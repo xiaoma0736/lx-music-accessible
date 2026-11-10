@@ -1,4 +1,5 @@
 import threading
+from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,68 @@ SOURCE_DISPLAY_NAMES = {
 SOURCE_COOKIE_REQUIREMENTS = {
     "QQMusicClient": True,
 }
+
+
+@dataclass(frozen=True)
+class ProxyConfiguration:
+    mode: str
+    host: str
+    port: int
+    username: str = ""
+    password: str = ""
+
+    @classmethod
+    def none(cls) -> "ProxyConfiguration | None":
+        return None
+
+
+def parse_proxy_configuration(body: object) -> ProxyConfiguration | None:
+    if not isinstance(body, dict):
+        raise ValueError("invalid proxy request")
+
+    allowed_fields = {"mode", "host", "port", "username", "password"}
+    if not set(body).issubset(allowed_fields) or "mode" not in body:
+        raise ValueError("invalid proxy request")
+
+    mode = body["mode"]
+    if mode == "none":
+        return None
+
+    if mode not in {"http", "socks5"}:
+        raise ValueError("invalid proxy mode")
+
+    host = body.get("host", "")
+    port = body.get("port")
+    username = body.get("username", "")
+    password = body.get("password", "")
+    if (
+        not isinstance(host, str)
+        or not host.strip()
+        or isinstance(port, bool)
+        or not isinstance(port, int)
+        or port < 1
+        or port > 65535
+        or not isinstance(username, str)
+        or not isinstance(password, str)
+    ):
+        raise ValueError("invalid proxy fields")
+
+    return ProxyConfiguration(
+        mode=mode,
+        host=host.strip(),
+        port=port,
+        username=username.strip(),
+        password=password,
+    )
+
+
+def build_proxy_url(proxy: ProxyConfiguration) -> str:
+    credentials = ""
+    if proxy.username or proxy.password:
+        encoded_username = quote(proxy.username, safe="")
+        encoded_password = quote(proxy.password, safe="")
+        credentials = f"{encoded_username}:{encoded_password}@"
+    return f"{proxy.mode}://{credentials}{proxy.host}:{proxy.port}"
 
 
 @dataclass
@@ -79,11 +142,20 @@ def build_musicdl_client(
     work_dir: Path,
     search_size: int,
     cookie: str | None = None,
+    proxy: ProxyConfiguration | None = None,
 ) -> Any:
-    from musicdl.musicdl import MusicClient
+    from musicdl import musicdl as musicdl_module
 
-    return MusicClient(
+    request_overrides: dict[str, dict[str, object]] = {}
+    if proxy is not None:
+        proxy_url = build_proxy_url(proxy)
+        request_overrides[source] = {
+            "proxies": {"http": proxy_url, "https": proxy_url}
+        }
+
+    return musicdl_module.MusicClient(
         music_sources=[source],
+        requests_overrides=request_overrides,
         init_music_clients_cfg={
             source: {
                 "work_dir": str(work_dir / "search"),
@@ -115,6 +187,7 @@ class MusicDLAdapter:
         self._clients: dict[str, tuple[int, Any]] = {}
         self._clients_lock = threading.Lock()
         self._source_cookies: dict[str, str] = {}
+        self._proxy: ProxyConfiguration | None = None
 
     def update_source_cookies(self, cookies: dict[str, str]) -> None:
         normalized = {
@@ -127,6 +200,16 @@ class MusicDLAdapter:
             for source in affected_sources:
                 self._clients.pop(source, None)
             self._source_cookies = normalized
+
+    def update_proxy(self, proxy: ProxyConfiguration | None) -> None:
+        with self._clients_lock:
+            self._clients.clear()
+            self._proxy = proxy
+
+    @property
+    def proxy_configured(self) -> bool:
+        with self._clients_lock:
+            return self._proxy is not None
 
     def sources(self) -> list[SourceInfo]:
         return [
@@ -146,15 +229,12 @@ class MusicDLAdapter:
                 return cached[1]
 
             cookie = self._source_cookies.get(source)
-            if cookie is None:
-                client = self.client_factory(source, self.work_dir, limit_per_source)
-            else:
-                client = self.client_factory(
-                    source,
-                    self.work_dir,
-                    limit_per_source,
-                    cookie=cookie,
-                )
+            options: dict[str, object] = {}
+            if cookie is not None:
+                options["cookie"] = cookie
+            if self._proxy is not None:
+                options["proxy"] = self._proxy
+            client = self.client_factory(source, self.work_dir, limit_per_source, **options)
             self._clients[source] = (limit_per_source, client)
             return client
 

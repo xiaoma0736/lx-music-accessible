@@ -65,6 +65,7 @@ def build_diagnostics(
     monotonic: Callable[[], float] = time.monotonic,
     log_directory: Path | None = None,
     log_file_path: Path | None = None,
+    proxy_configured: bool = False,
 ) -> DiagnosticsInfo:
     current = monotonic() if now is None else now
     started = monotonic() if started_at is None else started_at
@@ -91,7 +92,7 @@ def build_diagnostics(
         upstream_locked_version=str(lock.get("stable_version", "")),
         source_count=len(source_metadata),
         cookie_source_count=sum(1 for source in source_metadata if source.requires_cookie),
-        proxy_configured=False,
+        proxy_configured=bool(proxy_configured),
         log_directory=str(selected_log_directory),
         log_file_path=str(selected_log_file),
     )

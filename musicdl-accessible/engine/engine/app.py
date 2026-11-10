@@ -13,6 +13,7 @@ from .diagnostics import DiagnosticsInfo, build_diagnostics
 from .error_catalog import ErrorCategory, normalize_failure
 from .logging_setup import DEFAULT_LOG_FILE, configure_logging, log_event
 from .adapter import FakeMusicDLAdapter, MusicDLAdapterLike
+from .musicdl_adapter import parse_proxy_configuration
 from .errors import EngineError, EngineErrorCode
 from .models import (
     DownloadRequest,
@@ -79,6 +80,7 @@ def create_app(
     )
     if search_job_manager is None:
         search_job_manager = SearchJobManager(selected_adapter, event_logger=logger)
+    runtime_proxy_configured = False
     settings = EngineSettings(
         enabled_sources=[source.id for source in selected_adapter.sources()],
         download_dir=str(root_download_dir),
@@ -168,6 +170,7 @@ def create_app(
             started_at=diagnostics_started_at,
             log_directory=DEFAULT_LOG_FILE.parent,
             log_file_path=DEFAULT_LOG_FILE,
+            proxy_configured=runtime_proxy_configured,
         )
         log_event(
             logger,
@@ -263,6 +266,32 @@ def create_app(
             component="runtime",
             action="replace-source-cookies",
             cookie_source_count=len(cookies),
+        )
+        return Response(status_code=204)
+
+    @app.put("/runtime/proxy", status_code=204)
+    async def update_proxy(
+        request: Request,
+        _: None = Depends(authorized),
+    ) -> Response:
+        nonlocal runtime_proxy_configured
+        try:
+            body = await request.json()
+            proxy = parse_proxy_configuration(body)
+        except Exception:
+            raise EngineError(
+                EngineErrorCode.invalid_request,
+                "Proxy request format is invalid.",
+            )
+
+        selected_adapter.update_proxy(proxy)
+        runtime_proxy_configured = proxy is not None
+        log_event(
+            logger,
+            "runtime.proxy_updated",
+            component="runtime",
+            action="replace-proxy",
+            proxy_configured=runtime_proxy_configured,
         )
         return Response(status_code=204)
 

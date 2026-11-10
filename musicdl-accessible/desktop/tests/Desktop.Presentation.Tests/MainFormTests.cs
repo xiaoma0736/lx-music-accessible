@@ -30,6 +30,7 @@ namespace Desktop.Presentation.Tests
                 TextBox baseUrl = Find<TextBox>(form, "BaseUrl");
                 TextBox token = Find<TextBox>(form, "Token");
                 Button connect = Find<Button>(form, "Connect");
+
                 TextBox keyword = Find<TextBox>(form, "Keyword");
                 CheckedListBox sources = Find<CheckedListBox>(form, "Sources");
                 Button search = Find<Button>(form, "Search");
@@ -117,10 +118,10 @@ namespace Desktop.Presentation.Tests
                     .First(item => item.Text == "工具(&T)");
                 ToolStripMenuItem[] toolsItems = toolsMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
                 Assert.Equal(
-                    new[] { "CheckUpstream", "SourceCookies", "Diagnostics" },
+                    new[] { "CheckUpstream", "SourceCookies", "ProxySettings", "Diagnostics" },
                     toolsItems.Select(item => item.Name).ToArray());
                 Assert.Equal(
-                    new[] { "检查上游更新", "Cookie 设置", "引擎诊断" },
+                    new[] { "检查上游更新", "Cookie 设置", "代理设置", "引擎诊断" },
                     toolsItems.Select(item => item.Text).ToArray());
                 Assert.Equal(
                     toolsItems.Select(item => item.Text).ToArray(),
@@ -346,6 +347,145 @@ namespace Desktop.Presentation.Tests
                     Assert.Equal(cookie, Assert.Single(request).Value);
                     Assert.DoesNotContain(cookie, form.StatusTextForTests, StringComparison.Ordinal);
                     Assert.True(form.QueueTimerForTests.Enabled);
+                }
+            }
+            finally
+            {
+                DeleteSettingsRoot(settingsPath);
+            }
+        }
+
+        [Fact]
+        public void Startup_transfers_persisted_proxy_without_announcing_configuration()
+        {
+            string settingsPath = CreateCookieSettingsPath();
+            try
+            {
+                var protection = new ProtectedSettings();
+                var client = new FakeEngineClient
+                {
+                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                    SourcesResult = new[] { new SourceInfo { Id = "MiguMusicClient", Enabled = true } }
+                };
+                var settings = new AppSettings
+                {
+                    EncryptedProxyConfiguration = protection.ProtectProxyConfiguration(
+                        new ProxyConfiguration
+                        {
+                            Mode = "socks5",
+                            Host = "proxy.example.invalid",
+                            Port = 1080,
+                            Username = "SYNTHETIC-PROXY-USER-7315",
+                            Password = "SYNTHETIC-PROXY-PASSWORD-7316"
+                        })
+                };
+                using (MainForm form = new MainForm(client, settings, new AppSettingsStore(settingsPath)))
+                {
+                    form.Show();
+                    PumpUntil(() => client.UpdateProxyCalls == 1 && form.QueueTimerForTests.Enabled);
+
+                    ProxyConfiguration request = Assert.Single(client.ProxyRequests);
+                    Assert.Equal("socks5", request.Mode);
+                    Assert.Equal("proxy.example.invalid", request.Host);
+                    Assert.Equal(1080, request.Port);
+                    Assert.Equal("SYNTHETIC-PROXY-USER-7315", request.Username);
+                    Assert.Equal("SYNTHETIC-PROXY-PASSWORD-7316", request.Password);
+                    Assert.DoesNotContain("proxy.example.invalid", form.StatusTextForTests, StringComparison.Ordinal);
+                    Assert.DoesNotContain("SYNTHETIC-PROXY-USER-7315", form.StatusTextForTests, StringComparison.Ordinal);
+                    Assert.DoesNotContain("SYNTHETIC-PROXY-PASSWORD-7316", form.StatusTextForTests, StringComparison.Ordinal);
+                }
+            }
+            finally
+            {
+                DeleteSettingsRoot(settingsPath);
+            }
+        }
+
+        [Fact]
+        public async Task Proxy_settings_menu_tracks_busy_state_and_restores_predictable_focus()
+        {
+            var client = new FakeEngineClient
+            {
+                HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                SourcesResult = new[] { new SourceInfo { Id = "MiguMusicClient", Enabled = true } }
+            };
+            MainForm form = CreateForm(client);
+            try
+            {
+                form.Show();
+                PumpUntil(() => form.QueueTimerForTests.Enabled);
+                ToolStripMenuItem proxyMenu = form.MainMenuForTests.Items
+                    .OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "工具(&T)")
+                    .DropDownItems.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Name == "ProxySettings");
+                ToolStripMenuItem cookieMenu = form.MainMenuForTests.Items
+                    .OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "工具(&T)")
+                    .DropDownItems.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Name == "SourceCookies");
+                Find<TextBox>(form, "Token").Text = "engine-token";
+                TextBox keyword = Find<TextBox>(form, "Keyword");
+                Assert.True(keyword.Focus());
+                Assert.Same(keyword, form.ActiveControl);
+
+                form.EngineClientFactoryForTests = (baseUrl, token) => client;
+                client.HealthGate = new TaskCompletionSource<EngineInfo>();
+                Task operation = form.ConnectionTestForTestsAsync();
+                PumpUntil(() => !cookieMenu.Enabled);
+
+                Assert.False(proxyMenu.Enabled);
+                Assert.Same(keyword, form.ActiveControl);
+
+                client.HealthGate.SetResult(client.HealthResult);
+                PumpUntil(() => proxyMenu.Enabled && cookieMenu.Enabled);
+                await operation;
+
+                Assert.True(proxyMenu.Enabled);
+                Assert.True(cookieMenu.Enabled);
+                Assert.Same(keyword, form.ActiveControl);
+            }
+            finally
+            {
+                form.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Reconnect_preserves_and_transfers_encrypted_proxy()
+        {
+            string settingsPath = CreateCookieSettingsPath();
+            try
+            {
+                var protection = new ProtectedSettings();
+                var settings = new AppSettings
+                {
+                    EncryptedProxyConfiguration = protection.ProtectProxyConfiguration(
+                        new ProxyConfiguration { Mode = "http", Host = "proxy.example.invalid", Port = 8080 })
+                };
+                var candidate = new FakeEngineClient
+                {
+                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                    SourcesResult = new[] { new SourceInfo { Id = "MiguMusicClient", Enabled = true } }
+                };
+                using (MainForm form = new MainForm(
+                    new FakeEngineClient(),
+                    settings,
+                    new AppSettingsStore(settingsPath)))
+                {
+                    form.EngineClientFactoryForTests = (baseUrl, token) => candidate;
+                    Find<TextBox>(form, "BaseUrl").Text = "http://127.0.0.1:9999/";
+                    Find<TextBox>(form, "Token").Text = "engine-token";
+
+                    await form.ConnectionTestForTestsAsync();
+
+                    ProxyConfiguration request = Assert.Single(candidate.ProxyRequests);
+                    Assert.Equal("http", request.Mode);
+                    Assert.True(File.Exists(settingsPath));
+                    string persisted = File.ReadAllText(settingsPath);
+                    Assert.Contains("EncryptedProxyConfiguration", persisted, StringComparison.Ordinal);
+                    Assert.DoesNotContain("proxy.example.invalid", persisted, StringComparison.Ordinal);
+                    Assert.DoesNotContain("proxy.example.invalid", form.StatusTextForTests, StringComparison.Ordinal);
                 }
             }
             finally

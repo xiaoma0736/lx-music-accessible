@@ -621,6 +621,43 @@ namespace Desktop.UI.Presentation
             }
         }
 
+        public Task<bool> UpdateProxyAsync(ProxyConfiguration proxy)
+        {
+            return UpdateProxyAsync(proxy, true);
+        }
+
+        internal async Task<bool> UpdateProxyAsync(ProxyConfiguration proxy, bool announceStatus)
+        {
+            if (!BeginOperation())
+            {
+                return false;
+            }
+
+            try
+            {
+                ProxyConfiguration requestProxy = proxy == null
+                    ? ProxyConfiguration.None()
+                    : proxy;
+                await _engineClient
+                    .UpdateProxyAsync(requestProxy, CancellationToken.None)
+                    .ConfigureAwait(true);
+                if (announceStatus)
+                {
+                    _view.StatusText = "\u4ee3\u7406\u8bbe\u7f6e\u5c06\u5728\u91cd\u542f\u5e94\u7528\u540e\u751f\u6548\u3002";
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                _view.ErrorText = "\u4fdd\u5b58\u4ee3\u7406\u8bbe\u7f6e\u5931\u8d25\uff1a" + DescribeError(exception);
+                return false;
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
         public async Task LoadDiagnosticsAsync()
         {
             if (!BeginOperation())
