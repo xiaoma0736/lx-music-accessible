@@ -1,0 +1,14 @@
+﻿{
+    "date":  "2026-11-10 21:38:48",
+    "app_pid":  15732,
+    "engine_pids":  "2216,18856",
+    "nvda_running":  true,
+    "narrator_running":  true,
+    "source_progress_status":  "取消中：3/5 个音源完成，已找到 27 条结果。",
+    "final_cancel_status":  "搜索已取消：5/5 个音源完成，已找到 27 条结果。",
+    "download_status":  "completed progress=100 downloaded=37273296 total=37056208 file=True",
+    "download_source":  "QianqianMusicClient",
+    "open_folder_title":  "D:\\000\\codex\\musicdl-accessible\\engine\\downloads - 文件资源管理器",
+    "diagnostics_clipboard_chars":  648,
+    "log_size":  469936
+}

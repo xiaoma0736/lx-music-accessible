@@ -117,3 +117,55 @@ The commands below are the automation-ready checks. Manual audit completion is s
 | Product/release reviewer | PENDING | PENDING | PENDING | PENDING |
 
 **Release readiness:** PENDING. Do not treat Windows Core MVP as complete until every manual check is PASS, every blocker is closed, and the automated commands remain green.
+
+## 2026-11-10 Phase 2 final audit addendum
+
+This dated addendum records the Phase 2 audit of `release/final-audit` at `e1cc7eab2ec7cccfbf24d109a9cbd7024ff9b94a`. The Phase 1 template/results above remain part of the historical record and were not rewritten.
+
+**Phase 2 status:** **PARTIAL PASS / NOT RELEASE CERTIFIED.** Implementation and automated criteria pass, but explicit manual accessibility blockers remain. Full evidence is recorded in `windows-phase2-usability-verification.md`.
+
+### Automated result
+
+| Command | Exit | Exact result | Status |
+|---|---:|---|---|
+| `engine\.venv\Scripts\python.exe -m pytest -q` from `musicdl-accessible/engine` | 0 | 202/202 passed; 1 pre-existing third-party FastAPI/TestClient deprecation warning | PASS |
+| `dotnet build WindowsCore.sln -c Release` from `musicdl-accessible/desktop` | 0 | 0 warnings / 0 errors | PASS |
+| `dotnet test WindowsCore.sln -c Release --no-build` from `musicdl-accessible/desktop` | 0 | 250/250 passed; 0 failed; 0 skipped | PASS |
+
+### Phase 2 manual/evidence result
+
+| Phase 2 area | Result | Notes |
+|---|---|---|
+| Portable Release startup | PASS | Release app and owned engine started successfully. |
+| UIA/MSAA structure | PASS | Main controls, source progress, queue columns, diagnostics, Cookie/proxy dialogs, accessible names/labels/states; token/Cookie/proxy inputs masked or non-value-exposing. |
+| Diagnostics | PASS | 20 normalized fields; copy action copied 648 characters; no token/Cookie/proxy credential; safe log paths only. |
+| Cookie dialog/persistence | PASS | Masked QQ音乐 input, local-only warning, save/clear succeeded; only `EncryptedSourceCookies`, no synthetic plaintext. |
+| Proxy dialog/persistence | PASS | Disabled dependent fields in none mode; HTTP enabled fields; exact restart-required save message; clear succeeded; only `EncryptedProxyConfiguration`, no synthetic host/user/password. |
+| Real search/cancel | PASS | 5 stable IDs; exact `取消中：3/5 个音源完成，已找到 27 条结果。` and final `搜索已取消：5/5 个音源完成，已找到 27 条结果。`; pre-cancel results preserved. Another run completed exactly `搜索完成：5/5 个音源完成，找到 47 条结果。` |
+| Real download/open folder | PASS | Qianqian task reached 100%; 37,273,296 bytes downloaded of 37,056,208 total; file available; Explorer selected, but did not launch, the audio file. |
+| Log/token privacy | PASS | Engine logs lacked synthetic audit values and exposed only counts/booleans for Cookie/proxy events. Real settings migrated to `EncryptedToken`; plaintext `Token` key removed. |
+| Evidence-assisted keyboard workflow | PASS | Menu/dialog navigation, progress/cancel/download/open-folder behavior was supported by observed UIA/MSAA/window evidence. Human keyboard-only confirmation is still required. |
+| Physical `Ctrl+Shift+C` | BLOCKED | Menu item was enabled during running search and automated activation is covered, but two independent physical SendInput/keybd_event attempts did not reach the app. |
+| NVDA | PARTIAL PASS | Initialized and actually spoke startup/queue/menu text in its debug log; full workflow blocked by a third-party plugin-update modal plus need for human perception. |
+| Narrator | BLOCKED | Process present, but no human speech confirmation/full workflow evidence. |
+| High Contrast | BLOCKED | Requires user-approved global appearance change and human visual confirmation. |
+| 100/125/150% DPI | BLOCKED | Requires user-approved global scaling changes and human visual confirmation. |
+
+### Phase 2 blockers to certification
+
+1. Human keyboard-only completion of the complete workflow.
+2. Physical `Ctrl+Shift+C` delivery confirmation on an environment where injected keys reach the app.
+3. Full NVDA workflow with the third-party update modal resolved and human perception recorded.
+4. Narrator speech and workflow confirmation.
+5. Human-confirmed High Contrast at the approved system appearance.
+6. Human-confirmed 100%, 125%, and 150% DPI at approved global scales.
+
+### Phase 2 release decision
+
+| Role | Date | Decision | Evidence |
+|---|---|---|---|
+| Phase 2 functional/automation audit | 2026-11-10 | PASS | Exact totals and functional evidence above. |
+| Phase 2 accessibility certification | 2026-11-10 | NOT CERTIFIED | Keyboard-only, NVDA, Narrator, High Contrast, and DPI blockers above. |
+| Phase 2 release verdict | 2026-11-10 | **PARTIAL PASS / NOT RELEASE CERTIFIED** | Automated implementation criteria pass; certification blockers remain. |
+
+Known constraints remain: no claim of support for every upstream source; sources may fail or be slow; only QQ音乐 Cookie capability; proxy requires app restart; cooperative cancellation may wait for in-flight HTTP futures; personal/noncommercial use; no public redistribution artifact.

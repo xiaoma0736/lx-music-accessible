@@ -73,3 +73,36 @@ Start NVDA before launching the Windows app.
 9. Press `Alt`, then `F10`. Confirm both open the main menu natively. Exercise arrow keys, `Enter`, and `Esc`; confirm no menu activation happens merely from navigation.
 10. Stop the engine and retry an operation. Confirm the visible red status and NVDA notification expose the failure. Restart the engine and confirm retry or connection recovery is readable.
 11. Press `Alt+F` and open `设置`. Confirm NVDA reads `下载目录`, `每音源结果数`, `保存设置`, and `取消`; activate Save or Cancel and confirm the matching Chinese status.
+
+## 2026-11-10 Phase 2 keyboard update
+
+### Phase 2 shortcut map
+
+| Action | Activation | Notes |
+|---|---|---|
+| Cancel search | `Ctrl+Shift+C`, the `取消搜索` button, or `操作` → `取消搜索` | Enabled only while an active search can be cancelled. Automated activation is covered. Final physical delivery was BLOCKED on this machine: two independent `SendInput`/`keybd_event` attempts did not reach the app even though the menu item was enabled during a running search. |
+| Diagnostics | `工具` → `引擎诊断` only | No shortcut. |
+| Cookie settings | `工具` → `Cookie 设置` only | No shortcut. |
+| Proxy settings | `工具` → `代理设置` only | No shortcut. |
+| Open containing folder | Focus `打开所在文件夹`, then `Enter` or `Space` | No dedicated shortcut. Available only for a selected completed task with an available verified file. Selection alone never opens Explorer. |
+
+`Alt`/`F10`, arrow keys, `Enter`, `Space`, and `Esc` remain the native MenuStrip navigation model. Every action remains explicit: focus movement, list selection, dialog field changes, and polling never search, cancel, download, refresh, save credentials, or open a folder.
+
+### Phase 2 main-window workflow
+
+1. Search view order: `引擎地址`, `访问令牌`, `连接测试`, `关键词`, `音源`, `搜索`, `取消搜索`, `音源进度`, `搜索结果`, `添加到下载队列`.
+2. Queue view order: `下载队列`, `取消任务`, `重试任务`, `刷新队列`, `打开所在文件夹`. Review queue columns with arrow keys; select a completed available task before activating `打开所在文件夹`.
+3. During search, review `音源进度` columns `音源`, `状态`, `结果数`, and `说明`. Activate `取消搜索` only after deciding to cancel. Expect `已请求取消搜索。`, possible `取消中：…`, then `搜索已取消：…` when all in-flight work has finished.
+4. Use `视图` to switch between `搜索` and `下载队列`. Polling updates text and state without stealing focus or clearing list selection.
+5. Use `工具` for `检查上游更新`, `Cookie 设置`, `代理设置`, and `引擎诊断`. These commands are disabled while the presenter is busy and have no hidden shortcut.
+6. Use `帮助` → `键盘说明` to review the shortcut summary.
+
+### Phase 2 dialog workflows
+
+- **引擎诊断:** `引擎诊断信息` is one read-only text stop. Tab order is the text, `复制诊断信息`, `关闭`, `打开日志文件夹`. `打开日志文件夹` only opens the verified local log directory; it does not launch a log file.
+- **Cookie 设置:** tab order is `QQ音乐 Cookie`, `保存 Cookie`, `清除全部`, `关闭`. The input is masked. The local-only/personal-use explanation is readable but not an action. Save/clear are the only transfer actions.
+- **代理设置:** tab order is `代理类型`, `代理主机`, `代理端口`, `代理用户名`, `代理密码`, `保存代理设置`, `清除代理设置`, `关闭`. Password input is masked. `none` disables dependent fields; changing the mode or moving focus does not save or transfer anything.
+
+### Phase 2 verification boundary
+
+The recorded UIA/MSAA/window evidence and automated activation tests support the navigation, progress, cancellation, download, and safe folder-opening workflow above. Human keyboard-only completion and physical `Ctrl+Shift+C` confirmation remain required before accessibility certification. NVDA was only a PARTIAL PASS, while Narrator, High Contrast, and DPI checks remain BLOCKED. See `windows-phase2-usability-verification.md`.
