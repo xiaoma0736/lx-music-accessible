@@ -33,6 +33,7 @@ class DownloadHandle(Protocol):
 @runtime_checkable
 class MusicDLAdapterLike(Protocol):
     def sources(self) -> list[SourceInfo]: ...
+    def update_source_cookies(self, cookies: dict[str, str]) -> None: ...
     def search(
         self,
         keyword: str,
@@ -97,12 +98,16 @@ class FakeMusicDLAdapter:
 
     def __init__(self) -> None:
         self.records: dict[str, SongRecord] = {}
+        self.source_cookies: dict[str, str] = {}
 
     def sources(self) -> list[SourceInfo]:
         return [
             SourceInfo(id="MiguMusicClient", display_name="Migu Music"),
             SourceInfo(id="NeteaseMusicClient", display_name="NetEase Music"),
         ]
+
+    def update_source_cookies(self, cookies: dict[str, str]) -> None:
+        self.source_cookies = dict(cookies)
 
     def search(
         self,

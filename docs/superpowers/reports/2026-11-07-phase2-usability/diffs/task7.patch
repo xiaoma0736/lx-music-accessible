@@ -1,0 +1,1926 @@
+diff --git a/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs b/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
+index 8f340ac..dec24cc 100644
+--- a/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
++++ b/musicdl-accessible/desktop/src/Desktop.ApiClient/EngineClient.cs
+@@ -55,6 +55,18 @@ namespace Desktop.ApiClient
+             return GetAsync<DiagnosticsInfo>("diagnostics", cancellationToken);
+         }
+ 
++        public Task UpdateSourceCookiesAsync(
++            IReadOnlyDictionary<string, string> cookies,
++            CancellationToken cancellationToken)
++        {
++            IReadOnlyDictionary<string, string> requestCookies = CopyCookies(cookies);
++            return PutWithoutResponseBodyAsync(
++                "runtime/source-cookies",
++                new SourceCookieUpdateRequest { Cookies = requestCookies },
++                cancellationToken,
++                SelectSensitiveCookieValues(requestCookies));
++        }
++
+         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
+         {
+             return PostAsync<DownloadTask>(
+@@ -147,6 +159,95 @@ namespace Desktop.ApiClient
+             }
+         }
+ 
++        private async Task PutWithoutResponseBodyAsync(
++            string relativePath,
++            object request,
++            CancellationToken cancellationToken,
++            IEnumerable<string> sensitiveValues = null)
++        {
++            string json = JsonConvert.SerializeObject(
++                request,
++                new JsonSerializerSettings { Culture = System.Globalization.CultureInfo.InvariantCulture });
++            using (StringContent content = new StringContent(json, Encoding.UTF8, "application/json"))
++            using (HttpResponseMessage response = await _httpClient
++                .PutAsync(BuildRequestUri(relativePath), content, cancellationToken)
++                .ConfigureAwait(false))
++            {
++                if (!response.IsSuccessStatusCode)
++                {
++                    string body = response.Content == null
++                        ? string.Empty
++                        : await response.Content.ReadAsStringAsync().ConfigureAwait(false);
++                    throw CreateApiException(
++                        response.StatusCode,
++                        RedactSensitiveValues(body, sensitiveValues));
++                }
++            }
++        }
++
++        private static IEnumerable<string> SelectSensitiveCookieValues(
++            IReadOnlyDictionary<string, string> cookies)
++        {
++            foreach (KeyValuePair<string, string> item in cookies)
++            {
++                if (!string.IsNullOrEmpty(item.Value))
++                {
++                    yield return item.Value;
++                }
++            }
++        }
++
++        private static string RedactSensitiveValues(
++            string value,
++            IEnumerable<string> sensitiveValues)
++        {
++            string result = value ?? string.Empty;
++            if (sensitiveValues == null)
++            {
++                return result;
++            }
++
++            foreach (string sensitiveValue in sensitiveValues)
++            {
++                if (string.IsNullOrEmpty(sensitiveValue))
++                {
++                    continue;
++                }
++
++                var redacted = new StringBuilder();
++                int sourceIndex = 0;
++                int sensitiveIndex;
++                while ((sensitiveIndex = result.IndexOf(
++                    sensitiveValue,
++                    sourceIndex,
++                    StringComparison.Ordinal)) >= 0)
++                {
++                    redacted.Append(result, sourceIndex, sensitiveIndex - sourceIndex);
++                    redacted.Append("[redacted]");
++                    sourceIndex = sensitiveIndex + sensitiveValue.Length;
++                }
++
++                redacted.Append(result, sourceIndex, result.Length - sourceIndex);
++                result = redacted.ToString();
++            }
++
++            return result;
++        }
++
++        private static IReadOnlyDictionary<string, string> CopyCookies(IReadOnlyDictionary<string, string> cookies)
++        {
++            var result = new Dictionary<string, string>(StringComparer.Ordinal);
++            if (cookies != null)
++            {
++                foreach (KeyValuePair<string, string> item in cookies)
++                {
++                    result[item.Key] = item.Value ?? string.Empty;
++                }
++            }
++
++            return result;
++        }
++
+         private async Task<T> GetAsync<T>(string relativePath, CancellationToken cancellationToken)
+         {
+             using (HttpResponseMessage response = await _httpClient
+@@ -245,6 +346,12 @@ namespace Desktop.ApiClient
+             return redacted.ToString();
+         }
+ 
++        private sealed class SourceCookieUpdateRequest
++        {
++            [JsonProperty("cookies")]
++            public IReadOnlyDictionary<string, string> Cookies { get; set; }
++        }
++
+         private sealed class ApiErrorDetail
+         {
+             [JsonProperty("code")]
+diff --git a/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs b/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
+index d6d3c87..a806e09 100644
+--- a/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
++++ b/musicdl-accessible/desktop/src/Desktop.ApiClient/IEngineClient.cs
+@@ -32,5 +32,9 @@ namespace Desktop.ApiClient
+         Task<UpstreamCheck> CheckUpstreamAsync(CancellationToken cancellationToken);
+ 
+         Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken);
++
++        Task UpdateSourceCookiesAsync(
++            IReadOnlyDictionary<string, string> cookies,
++            CancellationToken cancellationToken);
+     }
+ }
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Desktop.UI.csproj b/musicdl-accessible/desktop/src/Desktop.UI/Desktop.UI.csproj
+index e56d94d..27b2204 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Desktop.UI.csproj
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Desktop.UI.csproj
+@@ -7,6 +7,7 @@
+   </PropertyGroup>
+   <ItemGroup>
+     <Reference Include="System.Net.Http" />
++    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+     <ProjectReference Include="..\Desktop.ApiClient\Desktop.ApiClient.csproj" />
+     <ProjectReference Include="..\Desktop.Models\Desktop.Models.csproj" />
+     <InternalsVisibleTo Include="Desktop.Presentation.Tests" />
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+index c152e3e..525afb8 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/MainForm.cs
+@@ -6,6 +6,7 @@ using System.Linq;
+ using System.Reflection;
+ using System.Threading;
+ using System.Threading.Tasks;
++using Desktop.UI.Security;
+ using System.Windows.Forms;
+ using System.Windows.Forms.Automation;
+ using Desktop.ApiClient;
+@@ -51,6 +52,7 @@ namespace Desktop.UI.Forms
+         private readonly ToolStripMenuItem _retryMenu;
+         private readonly ToolStripMenuItem _upstreamCheckMenu;
+         private readonly ToolStripMenuItem _diagnosticsMenu;
++        private readonly ToolStripMenuItem _sourceCookiesMenu;
+ 
+         private MainPresenter _presenter;
+         private readonly Action<string> _launchFolder;
+@@ -135,7 +137,8 @@ namespace Desktop.UI.Forms
+                 out _cancelMenu,
+                 out _retryMenu,
+                 out _upstreamCheckMenu,
+-                out _diagnosticsMenu);
++                out _diagnosticsMenu,
++                out _sourceCookiesMenu);
+             Controls.Add(_mainMenu);
+             MainMenuStrip = _mainMenu;
+ 
+@@ -228,10 +231,16 @@ namespace Desktop.UI.Forms
+             {
+                 ApplySettings(_settings);
+                 await RunPresenterOperation(() => _presenter.InitializeAsync()).ConfigureAwait(true);
+-                if (!IsDisposed
++                bool initializedSuccessfully = !IsDisposed
+                     && !Disposing
+                     && string.IsNullOrEmpty(ErrorTextValue)
+-                    && _status.Text == "Connected")
++                    && _status.Text == "Connected";
++                if (initializedSuccessfully)
++                {
++                    await SendPersistedSourceCookiesAsync(_presenter).ConfigureAwait(true);
++                }
++
++                if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
+                 {
+                     _queueTimer.Start();
+                 }
+@@ -802,7 +811,8 @@ namespace Desktop.UI.Forms
+             out ToolStripMenuItem cancel,
+             out ToolStripMenuItem retry,
+             out ToolStripMenuItem upstreamCheck,
+-            out ToolStripMenuItem diagnostics)
++            out ToolStripMenuItem diagnostics,
++            out ToolStripMenuItem sourceCookies)
+         {
+             MenuStrip menu = new MenuStrip();
+             menu.Name = "主菜单";
+@@ -872,6 +882,13 @@ namespace Desktop.UI.Forms
+                 null,
+                 DiagnosticsClicked);
+             diagnosticsMenuItem.AccessibleName = "引擎诊断";
++            ToolStripMenuItem sourceCookiesMenuItem = CreateMenuItem(
++                "SourceCookies",
++                "Cookie 设置",
++                null,
++                SourceCookieClicked);
++            sourceCookiesMenuItem.AccessibleName = "Cookie 设置";
++            toolsMenu.DropDownItems.Add(sourceCookiesMenuItem);
+             toolsMenu.DropDownItems.Add(diagnosticsMenuItem);
+             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
+             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
+@@ -886,6 +903,7 @@ namespace Desktop.UI.Forms
+             menu.Items.Add(helpMenu);
+             upstreamCheck = upstreamMenuItem;
+             diagnostics = diagnosticsMenuItem;
++            sourceCookies = sourceCookiesMenuItem;
+             return menu;
+         }
+ 
+@@ -988,6 +1006,22 @@ namespace Desktop.UI.Forms
+             UpstreamCheckRequested?.Invoke(sender, arguments);
+         }
+ 
++        private void SourceCookieClicked(object sender, EventArgs arguments)
++        {
++            using (SourceCookieForm dialog = new SourceCookieForm(
++                _settings,
++                _settingsStore,
++                new ProtectedSettings(),
++                cookies => _presenter.UpdateSourceCookiesAsync(cookies)))
++            {
++                dialog.ShowDialog(this);
++                if (!string.IsNullOrEmpty(dialog.ResultMessage))
++                {
++                    StatusText = dialog.ResultMessage;
++                }
++            }
++        }
++
+         private void DiagnosticsClicked(object sender, EventArgs arguments)
+         {
+             DiagnosticsRequested?.Invoke(sender, arguments);
+@@ -1237,7 +1271,14 @@ namespace Desktop.UI.Forms
+                     _launchFolder);
+                 candidate.SearchLimitPerSource = _presenter.SearchLimitPerSource;
+                 await candidate.InitializeAsync().ConfigureAwait(true);
+-                if (string.IsNullOrEmpty(ErrorTextValue) && _status.Text == "Connected")
++                bool initializedSuccessfully = string.IsNullOrEmpty(ErrorTextValue)
++                    && _status.Text == "Connected";
++                if (initializedSuccessfully)
++                {
++                    await SendPersistedSourceCookiesAsync(candidate).ConfigureAwait(true);
++                }
++
++                if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
+                 {
+                     _presenter = candidate;
+                     _settings = ReadCurrentSettings();
+@@ -1256,6 +1297,21 @@ namespace Desktop.UI.Forms
+             get { return _status.ForeColor == Color.Firebrick ? _status.Text : string.Empty; }
+         }
+ 
++        private async Task SendPersistedSourceCookiesAsync(MainPresenter presenter)
++        {
++            if (presenter == null || string.IsNullOrWhiteSpace(_settings.EncryptedSourceCookies))
++            {
++                return;
++            }
++
++            IReadOnlyDictionary<string, string> cookies = new ProtectedSettings()
++                .Unprotect(_settings.EncryptedSourceCookies);
++            if (cookies.Count > 0)
++            {
++                await presenter.UpdateSourceCookiesAsync(cookies, false).ConfigureAwait(true);
++            }
++        }
++
+         private AppSettings ReadCurrentSettings()
+         {
+             return new AppSettings
+@@ -1265,6 +1321,7 @@ namespace Desktop.UI.Forms
+                 SelectedSourceIds = new List<string>(GetSelectedSourceIds()),
+                 DownloadDirectory = _settings.DownloadDirectory,
+                 LimitPerSource = _presenter.SearchLimitPerSource,
++                EncryptedSourceCookies = _settings.EncryptedSourceCookies,
+                 WindowWidth = Width,
+                 WindowHeight = Height
+             };
+@@ -1318,6 +1375,7 @@ namespace Desktop.UI.Forms
+             bool queueActionsEnabled = !_isBusy && _refresh.Visible;
+             _upstreamCheckMenu.Enabled = !_isBusy;
+             _diagnosticsMenu.Enabled = !_isBusy;
++            _sourceCookiesMenu.Enabled = !_isBusy;
+             bool searchCancellationEnabled = _presenter != null
+                 && _presenter.CanCancelSearch
+                 && _search.Visible;
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Forms/SourceCookieForm.cs b/musicdl-accessible/desktop/src/Desktop.UI/Forms/SourceCookieForm.cs
+new file mode 100644
+index 0000000..4d85cdf
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Forms/SourceCookieForm.cs
+@@ -0,0 +1,284 @@
++using System;
++using System.Collections.Generic;
++using System.Drawing;
++using System.Threading.Tasks;
++using System.Windows.Forms;
++using System.Windows.Forms.Automation;
++using Desktop.UI.Security;
++using Desktop.UI.Settings;
++
++namespace Desktop.UI.Forms
++{
++    public sealed class SourceCookieForm : Form
++    {
++        private readonly AppSettings _settings;
++        private readonly AppSettingsStore _settingsStore;
++        private readonly ProtectedSettings _protectedSettings;
++        private readonly Func<IReadOnlyDictionary<string, string>, Task<bool>> _updateCookies;
++        private readonly AccessibleLabel _cookieLabel;
++        private readonly TextBox _cookieInput;
++        private readonly Label _messageLabel;
++        private readonly Button _saveButton;
++        private readonly Button _clearButton;
++        private readonly Button _closeButton;
++        private bool _transferInProgress;
++
++        public string ResultMessage { get; private set; }
++
++        public SourceCookieForm(
++            AppSettings settings,
++            AppSettingsStore settingsStore,
++            ProtectedSettings protectedSettings,
++            Func<IReadOnlyDictionary<string, string>, Task<bool>> updateCookies)
++        {
++            if (settings == null)
++            {
++                throw new ArgumentNullException(nameof(settings));
++            }
++
++            if (settingsStore == null)
++            {
++                throw new ArgumentNullException(nameof(settingsStore));
++            }
++
++            if (protectedSettings == null)
++            {
++                throw new ArgumentNullException(nameof(protectedSettings));
++            }
++
++            if (updateCookies == null)
++            {
++                throw new ArgumentNullException(nameof(updateCookies));
++            }
++
++            _settings = settings;
++            _settingsStore = settingsStore;
++            _protectedSettings = protectedSettings;
++            _updateCookies = updateCookies;
++
++            string existingCookie = string.Empty;
++            IReadOnlyDictionary<string, string> existingValues =
++                _protectedSettings.Unprotect(settings.EncryptedSourceCookies);
++            if (existingValues.ContainsKey("QQMusicClient"))
++            {
++                existingCookie = existingValues["QQMusicClient"] ?? string.Empty;
++            }
++
++            Text = "Cookie 设置";
++            AccessibleName = "Cookie 设置";
++            FormBorderStyle = FormBorderStyle.FixedDialog;
++            MaximizeBox = false;
++            MinimizeBox = false;
++            ShowInTaskbar = false;
++            StartPosition = FormStartPosition.CenterParent;
++            Font = SystemFonts.MessageBoxFont;
++            AutoScaleMode = AutoScaleMode.Dpi;
++            ClientSize = new Size(520, 310);
++
++            TableLayoutPanel layout = new TableLayoutPanel
++            {
++                Name = "CookieLayout",
++                Dock = DockStyle.Fill,
++                ColumnCount = 1,
++                RowCount = 5,
++                Padding = new Padding(12),
++                TabStop = false
++            };
++            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 110));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
++
++            _cookieLabel = new AccessibleLabel
++            {
++                Name = "QQMusicCookieLabel",
++                Text = "QQ音乐 Cookie",
++                AccessibleName = "QQ音乐 Cookie",
++                UseMnemonic = false,
++                AutoSize = true,
++                TabIndex = 0,
++                TabStop = false
++            };
++
++            _cookieInput = new TextBox
++            {
++                Name = "QQMusicCookie",
++                AccessibleName = "QQ音乐 Cookie",
++                Text = existingCookie,
++                Multiline = true,
++                UseSystemPasswordChar = true,
++                ScrollBars = ScrollBars.Vertical,
++                Dock = DockStyle.Fill,
++                TabIndex = 1
++            };
++
++            Label explanation = new Label
++            {
++                Name = "CookieExplanation",
++                AccessibleName = "Cookie 说明",
++                Text = "Cookies 仅保存在本机并用于个人使用；请不要分享给他人。",
++                AutoSize = true,
++                MaximumSize = new Size(480, 0),
++                TabIndex = 2,
++                TabStop = false
++            };
++
++            _messageLabel = new Label
++            {
++                Name = "Message",
++                AccessibleName = "Cookie 设置消息",
++                Text = string.Empty,
++                AutoSize = false,
++                Height = 42,
++                Dock = DockStyle.Fill,
++                TabIndex = 6,
++                TabStop = false
++            };
++
++            _saveButton = new Button
++            {
++                Name = "Save",
++                Text = "保存 Cookie",
++                AccessibleName = "保存 Cookie",
++                AutoSize = true,
++                TabIndex = 3
++            };
++            _saveButton.Click += async (sender, arguments) => await SaveAsync(false);
++
++            _clearButton = new Button
++            {
++                Name = "ClearAll",
++                Text = "清除全部",
++                AccessibleName = "清除全部",
++                AutoSize = true,
++                TabIndex = 4
++            };
++            _clearButton.Click += async (sender, arguments) => await SaveAsync(true);
++
++            _closeButton = new Button
++            {
++                Name = "Close",
++                Text = "关闭",
++                AccessibleName = "关闭",
++                AutoSize = true,
++                TabIndex = 5
++            };
++            _closeButton.Click += (sender, arguments) =>
++            {
++                DialogResult = DialogResult.Cancel;
++                Close();
++            };
++
++            FlowLayoutPanel buttons = new FlowLayoutPanel
++            {
++                Name = "CookieButtonPanel",
++                Dock = DockStyle.Fill,
++                AutoSize = true,
++                WrapContents = false,
++                TabStop = false
++            };
++            buttons.Controls.Add(_saveButton);
++            buttons.Controls.Add(_clearButton);
++            buttons.Controls.Add(_closeButton);
++
++            layout.Controls.Add(_cookieLabel, 0, 0);
++            layout.Controls.Add(_cookieInput, 0, 1);
++            layout.Controls.Add(explanation, 0, 2);
++            layout.Controls.Add(_messageLabel, 0, 3);
++            layout.Controls.Add(buttons, 0, 4);
++            Controls.Add(layout);
++            _cookieLabel.AssociatedControl = _cookieInput;
++            ActiveControl = _cookieInput;
++        }
++
++        private async Task SaveAsync(bool clearAll)
++        {
++            if (_transferInProgress)
++            {
++                return;
++            }
++
++            _transferInProgress = true;
++            Control focusTarget = null;
++            try
++            {
++                var cookies = new Dictionary<string, string>(StringComparer.Ordinal);
++                if (!clearAll && !string.IsNullOrWhiteSpace(_cookieInput.Text))
++                {
++                    cookies["QQMusicClient"] = _cookieInput.Text.Trim();
++                }
++
++                bool transferred;
++                try
++                {
++                    transferred = await _updateCookies(cookies).ConfigureAwait(true);
++                }
++                catch (Exception)
++                {
++                    transferred = false;
++                }
++
++                if (!transferred)
++                {
++                    Report("保存 Cookie 失败，请重试。");
++                    focusTarget = _cookieInput;
++                    return;
++                }
++
++                string originalEncryptedValue = _settings.EncryptedSourceCookies;
++                _settings.EncryptedSourceCookies = _protectedSettings.Protect(cookies);
++                try
++                {
++                    _settingsStore.Save(_settings);
++                }
++                catch (Exception)
++                {
++                    _settings.EncryptedSourceCookies = originalEncryptedValue;
++                    Report("保存 Cookie 失败，请重试。");
++                    focusTarget = _cookieInput;
++                    return;
++                }
++
++                bool cleared = clearAll || cookies.Count == 0;
++                if (cleared)
++                {
++                    _cookieInput.Text = string.Empty;
++                    Report("Cookie 已清除。");
++                    focusTarget = _clearButton;
++                }
++                else
++                {
++                    Report("Cookie 已保存。");
++                    focusTarget = _saveButton;
++                }
++            }
++            finally
++            {
++                _transferInProgress = false;
++                if (focusTarget != null)
++                {
++                    focusTarget.Focus();
++                }
++            }
++        }
++
++        private void Report(string message)
++        {
++            ResultMessage = message;
++            _messageLabel.Text = message;
++            try
++            {
++                _messageLabel.AccessibilityObject.RaiseAutomationNotification(
++                    AutomationNotificationKind.Other,
++                    AutomationNotificationProcessing.ImportantMostRecent,
++                    message);
++            }
++            catch (Exception)
++            {
++                _messageLabel.Refresh();
++            }
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+index 6dbf055..f27d150 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Presentation/MainPresenter.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.Globalization;
+ using System.IO;
+@@ -583,6 +583,44 @@ namespace Desktop.UI.Presentation
+             }
+         }
+ 
++        public Task<bool> UpdateSourceCookiesAsync(IReadOnlyDictionary<string, string> cookies)
++        {
++            return UpdateSourceCookiesAsync(cookies, true);
++        }
++
++        internal async Task<bool> UpdateSourceCookiesAsync(
++            IReadOnlyDictionary<string, string> cookies,
++            bool announceStatus)
++        {
++            if (!BeginOperation())
++            {
++                return false;
++            }
++
++            try
++            {
++                await _engineClient
++                    .UpdateSourceCookiesAsync(cookies, CancellationToken.None)
++                    .ConfigureAwait(true);
++                if (announceStatus)
++                {
++                    _view.StatusText = cookies != null && cookies.Count > 0
++                        ? "Cookie 已保存。"
++                        : "Cookie 已清除。";
++                }
++                return true;
++            }
++            catch (Exception exception)
++            {
++                _view.ErrorText = "保存 Cookie 失败：" + DescribeError(exception);
++                return false;
++            }
++            finally
++            {
++                EndOperation();
++            }
++        }
++
+         public async Task LoadDiagnosticsAsync()
+         {
+             if (!BeginOperation())
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs b/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs
+new file mode 100644
+index 0000000..e76f9b9
+--- /dev/null
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Security/ProtectedSettings.cs
+@@ -0,0 +1,92 @@
++using System;
++using System.Collections.Generic;
++using System.Security.Cryptography;
++using System.Text;
++using Newtonsoft.Json;
++
++namespace Desktop.UI.Security
++{
++    public sealed class ProtectedSettings
++    {
++        private readonly Func<byte[], byte[]> _protect;
++        private readonly Func<byte[], byte[]> _unprotect;
++
++        public ProtectedSettings()
++            : this(
++                bytes => ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser),
++                bytes => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser))
++        {
++        }
++
++        public ProtectedSettings(
++            Func<byte[], byte[]> protect,
++            Func<byte[], byte[]> unprotect)
++        {
++            if (protect == null)
++            {
++                throw new ArgumentNullException(nameof(protect));
++            }
++
++            if (unprotect == null)
++            {
++                throw new ArgumentNullException(nameof(unprotect));
++            }
++
++            _protect = protect;
++            _unprotect = unprotect;
++        }
++
++        public string Protect(IReadOnlyDictionary<string, string> values)
++        {
++            if (values == null || values.Count == 0)
++            {
++                return string.Empty;
++            }
++
++            var payload = new Dictionary<string, string>(StringComparer.Ordinal);
++            foreach (KeyValuePair<string, string> item in values)
++            {
++                payload[item.Key] = item.Value;
++            }
++            string json = JsonConvert.SerializeObject(
++                payload,
++                Formatting.None,
++                new JsonSerializerSettings { Culture = System.Globalization.CultureInfo.InvariantCulture });
++            byte[] protectedBytes = _protect(Encoding.UTF8.GetBytes(json));
++            return Convert.ToBase64String(protectedBytes);
++        }
++
++        public IReadOnlyDictionary<string, string> Unprotect(string encryptedValue)
++        {
++            if (string.IsNullOrWhiteSpace(encryptedValue))
++            {
++                return new Dictionary<string, string>(StringComparer.Ordinal);
++            }
++
++            try
++            {
++                byte[] encryptedBytes = Convert.FromBase64String(encryptedValue);
++                byte[] jsonBytes = _unprotect(encryptedBytes);
++                string json = Encoding.UTF8.GetString(jsonBytes);
++                var values = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
++                if (values == null)
++                {
++                    return new Dictionary<string, string>(StringComparer.Ordinal);
++                }
++
++                var result = new Dictionary<string, string>(StringComparer.Ordinal);
++                foreach (KeyValuePair<string, string> item in values)
++                {
++                    result[item.Key] = item.Value;
++                }
++
++                return result;
++            }
++            catch (Exception)
++            {
++                // Corrupt, incompatible, or non-Current-user payloads must never break settings or UI startup.
++                return new Dictionary<string, string>(StringComparer.Ordinal);
++            }
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs b/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs
+index 1c698eb..1135552 100644
+--- a/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs
++++ b/musicdl-accessible/desktop/src/Desktop.UI/Settings/AppSettingsStore.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.Globalization;
+ using System.IO;
+@@ -19,6 +19,7 @@ namespace Desktop.UI.Settings
+                 "Downloads");
+             LimitPerSource = 5;
+             SelectedSourceIds = new List<string>();
++            EncryptedSourceCookies = string.Empty;
+             WindowWidth = 1100;
+             WindowHeight = 760;
+         }
+@@ -35,6 +36,8 @@ namespace Desktop.UI.Settings
+ 
+         public int LimitPerSource { get; set; }
+ 
++        public string EncryptedSourceCookies { get; set; }
++
+         public int WindowHeight { get; set; }
+     }
+ 
+@@ -167,6 +170,11 @@ namespace Desktop.UI.Settings
+                 result.DownloadDirectory = GetDefaultDownloadDirectory();
+             }
+ 
++            if (result.EncryptedSourceCookies == null)
++            {
++                result.EncryptedSourceCookies = string.Empty;
++            }
++
+             if (result.SelectedSourceIds == null)
+             {
+                 result.SelectedSourceIds = new List<string>();
+diff --git a/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs b/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
+index df268c8..1c22972 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.ApiClient.Tests/EngineClientTests.cs
+@@ -654,6 +654,54 @@ namespace Desktop.ApiClient.Tests
+             Assert.True(source.CancelRequested);
+             Assert.Equal("咪咕音乐", source.DisplayName);
+         }
++        [Fact]
++        public async Task UpdateSourceCookiesAsyncSendsAuthenticatedSnakeCaseMappingWithoutResponsePayload()
++        {
++            string cookie = "SYNTHETIC-COOKIE-7302";
++            string sentBody = null;
++            var handler = new FakeHttpHandler
++            {
++                Responder = request =>
++                {
++                    sentBody = request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
++                    return new HttpResponseMessage(HttpStatusCode.NoContent);
++                }
++            };
++            var client = new EngineClient(BaseUrl, Token, handler);
++
++            await client.UpdateSourceCookiesAsync(
++                new Dictionary<string, string> { ["QQMusicClient"] = cookie },
++                CancellationToken.None);
++
++            Assert.Equal(HttpMethod.Put, handler.LastRequest.Method);
++            Assert.Equal("runtime/source-cookies", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
++            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
++            Assert.Equal("{\"cookies\":{\"QQMusicClient\":\"SYNTHETIC-COOKIE-7302\"}}", sentBody);
++        }
++        [Fact]
++        public async Task UpdateSourceCookiesAsyncSanitizesCookieValueEchoedByNonconformingError()
++        {
++            string cookie = "SYNTHETIC-COOKIE-7308";
++            string body = "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"engine echoed "
++                + cookie + "\",\"details\":{}}}";
++            var handler = new FakeHttpHandler
++            {
++                Responder = request => new HttpResponseMessage(HttpStatusCode.Conflict)
++                {
++                    Content = new StringContent(body, Encoding.UTF8, "application/json")
++                }
++            };
++            var client = new EngineClient(BaseUrl, Token, handler);
++
++            var exception = await Assert.ThrowsAsync<EngineApiException>(
++                () => client.UpdateSourceCookiesAsync(
++                    new Dictionary<string, string> { ["QQMusicClient"] = cookie },
++                    CancellationToken.None));
++
++            Assert.Equal("invalid_request", exception.Code);
++            Assert.DoesNotContain(cookie, exception.Message, StringComparison.Ordinal);
++        }
++
+         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
+         {
+             return new FakeHttpHandler
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
+index 2012fc6..7e88c69 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/FakeEngineClient.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.Threading;
+ using System.Threading.Tasks;
+@@ -57,6 +57,11 @@ public sealed class FakeEngineClient : IEngineClient
+     public DiagnosticsInfo DiagnosticsResult { get; set; }
+     public Exception DiagnosticsException { get; set; }
+ 
++    public IList<IReadOnlyDictionary<string, string>> SourceCookieRequests { get; } =
++        new List<IReadOnlyDictionary<string, string>>();
++    public Exception UpdateSourceCookiesException { get; set; }
++    public int UpdateSourceCookieCalls { get; private set; }
++
+     public int StartSearchJobCalls { get; private set; }
+     public int GetSearchJobCalls { get; private set; }
+     public int CancelSearchJobCalls { get; private set; }
+@@ -68,6 +73,29 @@ public sealed class FakeEngineClient : IEngineClient
+     public int UpstreamCheckCalls { get; private set; }
+     public int DiagnosticsCalls { get; private set; }
+ 
++    public Task UpdateSourceCookiesAsync(
++        IReadOnlyDictionary<string, string> cookies,
++        CancellationToken cancellationToken)
++    {
++        UpdateSourceCookieCalls++;
++        var request = new Dictionary<string, string>(StringComparer.Ordinal);
++        if (cookies != null)
++        {
++            foreach (KeyValuePair<string, string> item in cookies)
++            {
++                request[item.Key] = item.Value;
++            }
++        }
++
++        SourceCookieRequests.Add(request);
++        if (UpdateSourceCookiesException != null)
++        {
++            return Task.FromException(UpdateSourceCookiesException);
++        }
++
++        return Task.FromResult(0);
++    }
++
+     public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
+     {
+         HealthCalls++;
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+index 1325e98..1d67d48 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainFormTests.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.IO;
+ using System.Reflection;
+@@ -9,6 +9,7 @@ using Desktop.ApiClient;
+ using Desktop.Models;
+ using TaskStatus = Desktop.Models.TaskStatus;
+ using Desktop.UI.Forms;
++using Desktop.UI.Security;
+ using Desktop.UI.Settings;
+ using Desktop.UI.Presentation;
+ using Xunit;
+@@ -115,9 +116,15 @@ namespace Desktop.Presentation.Tests
+                 ToolStripMenuItem toolsMenu = menu.Items.OfType<ToolStripMenuItem>()
+                     .First(item => item.Text == "工具(&T)");
+                 ToolStripMenuItem[] toolsItems = toolsMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
+-                Assert.Equal(new[] { "CheckUpstream", "Diagnostics" }, toolsItems.Select(item => item.Name).ToArray());
+-                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.Text).ToArray());
+-                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.AccessibleName).ToArray());
++                Assert.Equal(
++                    new[] { "CheckUpstream", "SourceCookies", "Diagnostics" },
++                    toolsItems.Select(item => item.Name).ToArray());
++                Assert.Equal(
++                    new[] { "检查上游更新", "Cookie 设置", "引擎诊断" },
++                    toolsItems.Select(item => item.Text).ToArray());
++                Assert.Equal(
++                    toolsItems.Select(item => item.Text).ToArray(),
++                    toolsItems.Select(item => item.AccessibleName).ToArray());
+                 Assert.All(toolsItems, item => Assert.Equal(Keys.None, item.ShortcutKeys));
+                 Assert.All(toolsItems, item => Assert.True(item.Enabled));
+                 Assert.Equal(
+@@ -312,6 +319,85 @@ namespace Desktop.Presentation.Tests
+             }
+         }
+ 
++        [Fact]
++        public void Startup_transfers_persisted_source_cookies_without_plaintext_surfaces()
++        {
++            string cookie = "SYNTHETIC-COOKIE-7306";
++            string settingsPath = CreateCookieSettingsPath();
++            try
++            {
++                var protection = new ProtectedSettings();
++                var client = new FakeEngineClient
++                {
++                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
++                    SourcesResult = new[] { new SourceInfo { Id = "QQMusicClient", Enabled = true } }
++                };
++                var settings = new AppSettings
++                {
++                    EncryptedSourceCookies = protection.Protect(
++                        new Dictionary<string, string> { ["QQMusicClient"] = cookie })
++                };
++                using (MainForm form = new MainForm(client, settings, new AppSettingsStore(settingsPath)))
++                {
++                    form.Show();
++                    PumpUntil(() => client.UpdateSourceCookieCalls == 1 && form.QueueTimerForTests.Enabled);
++
++                    var request = Assert.Single(client.SourceCookieRequests);
++                    Assert.Equal(cookie, Assert.Single(request).Value);
++                    Assert.DoesNotContain(cookie, form.StatusTextForTests, StringComparison.Ordinal);
++                    Assert.True(form.QueueTimerForTests.Enabled);
++                }
++            }
++            finally
++            {
++                DeleteSettingsRoot(settingsPath);
++            }
++        }
++
++        [Fact]
++        public async Task Reconnect_preserves_and_transfers_encrypted_source_cookies()
++        {
++            string cookie = "SYNTHETIC-COOKIE-7307";
++            string settingsPath = CreateCookieSettingsPath();
++            try
++            {
++                var protection = new ProtectedSettings();
++                var settings = new AppSettings
++                {
++                    EncryptedSourceCookies = protection.Protect(
++                        new Dictionary<string, string> { ["QQMusicClient"] = cookie })
++                };
++                var candidate = new FakeEngineClient
++                {
++                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
++                    SourcesResult = new[] { new SourceInfo { Id = "QQMusicClient", Enabled = true } }
++                };
++                using (MainForm form = new MainForm(
++                    new FakeEngineClient(),
++                    settings,
++                    new AppSettingsStore(settingsPath)))
++                {
++                    form.EngineClientFactoryForTests = (baseUrl, token) => candidate;
++                    Find<TextBox>(form, "BaseUrl").Text = "http://127.0.0.1:9999/";
++                    Find<TextBox>(form, "Token").Text = "engine-token";
++
++                    await form.ConnectionTestForTestsAsync();
++
++                    var request = Assert.Single(candidate.SourceCookieRequests);
++                    Assert.Equal(cookie, Assert.Single(request).Value);
++                    Assert.True(File.Exists(settingsPath));
++                    string persisted = File.ReadAllText(settingsPath);
++                    Assert.Contains("EncryptedSourceCookies", persisted, StringComparison.Ordinal);
++                    Assert.DoesNotContain(cookie, persisted, StringComparison.Ordinal);
++                    Assert.DoesNotContain(cookie, form.StatusTextForTests, StringComparison.Ordinal);
++                }
++            }
++            finally
++            {
++                DeleteSettingsRoot(settingsPath);
++            }
++        }
++
+         [Fact]
+         public void Queue_timer_does_not_start_after_initial_source_load_failure()
+         {
+@@ -1225,6 +1311,36 @@ namespace Desktop.Presentation.Tests
+                 new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")),
+                 launchFolder);
+         }
++        private static void PumpUntil(Func<bool> done)
++        {
++            DateTime deadline = DateTime.UtcNow.AddSeconds(2);
++            while (!done() && DateTime.UtcNow < deadline)
++            {
++                Application.DoEvents();
++                System.Threading.Thread.Sleep(10);
++            }
++
++            Assert.True(done());
++        }
++
++        private static string CreateCookieSettingsPath()
++        {
++            return Path.Combine(
++                Path.GetTempPath(),
++                "MusicDLAccessibleTests",
++                Guid.NewGuid().ToString("N"),
++                "settings.json");
++        }
++
++        private static void DeleteSettingsRoot(string path)
++        {
++            string root = Path.GetDirectoryName(path);
++            if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
++            {
++                Directory.Delete(root, true);
++            }
++        }
++
+         private static T Find<T>(Control owner, string name) where T : Control
+         {
+             return owner.Controls.Find(name, true).OfType<T>().Single();
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+index b6f76cb..5760dad 100644
+--- a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/MainPresenterTests.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.IO;
+ using System.Net.Http;
+@@ -1743,6 +1743,66 @@ public sealed class MainPresenterTests
+         Assert.Equal("请先选择已完成的下载任务。", view.ErrorText);
+     }
+ 
++    [Fact]
++    public async Task UpdateSourceCookies_sends_mapping_and_reports_fixed_private_success()
++    {
++        string cookie = "SYNTHETIC-COOKIE-7304";
++        var client = new FakeEngineClient();
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        bool saved = await presenter.UpdateSourceCookiesAsync(
++            new Dictionary<string, string> { ["QQMusicClient"] = cookie });
++
++        Assert.True(saved);
++        Assert.Equal(1, client.UpdateSourceCookieCalls);
++        var request = Assert.Single(client.SourceCookieRequests);
++        Assert.Equal("QQMusicClient", Assert.Single(request).Key);
++        Assert.Equal(cookie, Assert.Single(request).Value);
++        Assert.Equal("Cookie 已保存。", view.StatusText);
++        Assert.Equal(string.Empty, view.ErrorText);
++        Assert.DoesNotContain(cookie, view.StatusText, StringComparison.Ordinal);
++        Assert.DoesNotContain(cookie, view.ErrorText, StringComparison.Ordinal);
++    }
++
++    [Fact]
++    public async Task UpdateSourceCookies_clear_reports_fixed_private_success()
++    {
++        var client = new FakeEngineClient();
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        bool saved = await presenter.UpdateSourceCookiesAsync(new Dictionary<string, string>());
++
++        Assert.True(saved);
++        Assert.Empty(Assert.Single(client.SourceCookieRequests));
++        Assert.Equal("Cookie 已清除。", view.StatusText);
++        Assert.Equal(string.Empty, view.ErrorText);
++    }
++
++    [Fact]
++    public async Task UpdateSourceCookies_failure_uses_safe_error_and_does_not_expose_cookie()
++    {
++        string cookie = "SYNTHETIC-COOKIE-7305";
++        var client = new FakeEngineClient
++        {
++            UpdateSourceCookiesException = new EngineApiException(
++                "engine said SYNTHETIC-COOKIE-7305 failed",
++                "unauthorized",
++                401)
++        };
++        var view = new FakeMainView();
++        var presenter = new MainPresenter(client, view);
++
++        bool saved = await presenter.UpdateSourceCookiesAsync(
++            new Dictionary<string, string> { ["QQMusicClient"] = cookie });
++
++        Assert.False(saved);
++        Assert.Equal("保存 Cookie 失败：发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
++        Assert.DoesNotContain(cookie, view.ErrorText, StringComparison.Ordinal);
++        Assert.DoesNotContain(cookie, view.StatusText, StringComparison.Ordinal);
++        Assert.False(view.IsBusy);
++    }
+     private static void AssertProgress(
+         SourceProgressItem item,
+         string sourceId,
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProtectedSettingsTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProtectedSettingsTests.cs
+new file mode 100644
+index 0000000..34de259
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/ProtectedSettingsTests.cs
+@@ -0,0 +1,113 @@
++﻿using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using Desktop.UI.Security;
++using Desktop.UI.Settings;
++using Xunit;
++
++public sealed class ProtectedSettingsTests
++{
++    private const string SyntheticCookie = "SYNTHETIC-COOKIE-7301";
++
++    [Fact]
++    public void RoundTripsUtf8JsonDictionaryThroughInjectableProtectionDelegate()
++    {
++        var protectedSettings = new ProtectedSettings(
++            bytes => bytes.Reverse().ToArray(),
++            bytes => bytes.Reverse().ToArray());
++
++        string encrypted = protectedSettings.Protect(new Dictionary<string, string>
++        {
++            ["QQMusicClient"] = SyntheticCookie
++        });
++        IReadOnlyDictionary<string, string> decrypted = protectedSettings.Unprotect(encrypted);
++
++        Assert.NotEqual(SyntheticCookie, encrypted);
++        var item = Assert.Single(decrypted);
++        Assert.Equal("QQMusicClient", item.Key);
++        Assert.Equal(SyntheticCookie, item.Value);
++    }
++
++    [Fact]
++    public void MalformedEncryptedPayloadFallsBackToEmptyDictionary()
++    {
++        var protectedSettings = new ProtectedSettings(
++            bytes => bytes,
++            bytes => { throw new InvalidOperationException("synthetic corrupt payload"); });
++
++        IReadOnlyDictionary<string, string> result = protectedSettings.Unprotect("not-valid-base64!");
++        IReadOnlyDictionary<string, string> decryptFailure = protectedSettings.Unprotect(Convert.ToBase64String(new byte[] { 1, 2, 3 }));
++
++        Assert.Empty(result);
++        Assert.Empty(decryptFailure);
++    }
++
++    [Fact]
++    public void SettingsPersistOnlyEncryptedSourceCookies()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++            ProtectedSettings protection = new ProtectedSettings();
++            var settings = new AppSettings();
++            settings.EncryptedSourceCookies = protection.Protect(new Dictionary<string, string>
++            {
++                ["QQMusicClient"] = SyntheticCookie
++            });
++            var store = new AppSettingsStore(path);
++            store.Save(settings);
++
++            string persisted = File.ReadAllText(path);
++            AppSettings loaded = store.Load();
++
++            Assert.Contains("EncryptedSourceCookies", persisted, StringComparison.Ordinal);
++            Assert.DoesNotContain(SyntheticCookie, persisted, StringComparison.Ordinal);
++            Assert.Equal(settings.EncryptedSourceCookies, loaded.EncryptedSourceCookies);
++            Assert.Equal(
++                SyntheticCookie,
++                Assert.Single(new ProtectedSettings().Unprotect(loaded.EncryptedSourceCookies)).Value);
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    [Fact]
++    public void LoadDoesNotRequireCookieDecryptionAndMalformedPersistedValueRemainsSafe()
++    {
++        string path = CreateSettingsPath();
++        try
++        {
++                        Directory.CreateDirectory(Path.GetDirectoryName(path));
++                        File.WriteAllText(path, "{\"EncryptedSourceCookies\":\"corrupt-payload\"}");
++            AppSettings settings = new AppSettingsStore(path).Load();
++
++            Assert.Equal("corrupt-payload", settings.EncryptedSourceCookies);
++            Assert.Empty(new ProtectedSettings().Unprotect(settings.EncryptedSourceCookies));
++        }
++        finally
++        {
++            DeleteRoot(path);
++        }
++    }
++
++    private static string CreateSettingsPath()
++    {
++        return Path.Combine(
++            Path.GetTempPath(),
++            "MusicDLAccessibleTests",
++            Guid.NewGuid().ToString("N"),
++            "settings.json");
++    }
++
++    private static void DeleteRoot(string path)
++    {
++        string root = Path.GetDirectoryName(path);
++        if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
++        {
++            Directory.Delete(root, true);
++        }
++    }
++}
+diff --git a/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/SourceCookieFormTests.cs b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/SourceCookieFormTests.cs
+new file mode 100644
+index 0000000..61ffa65
+--- /dev/null
++++ b/musicdl-accessible/desktop/tests/Desktop.Presentation.Tests/SourceCookieFormTests.cs
+@@ -0,0 +1,303 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Threading.Tasks;
++using System.Windows.Forms;
++using Desktop.UI.Forms;
++using Desktop.UI.Security;
++using Desktop.UI.Settings;
++using Xunit;
++
++namespace Desktop.Presentation.Tests
++{
++    public sealed class SourceCookieFormTests
++    {
++        private const string SyntheticCookie = "SYNTHETIC-COOKIE-7303";
++
++        [Fact]
++        public void Cookie_form_uses_accessible_explicit_contract()
++        {
++            string path = CreateSettingsPath();
++            try
++            {
++                using (SourceCookieForm form = CreateForm(path))
++                {
++                    form.Show();
++
++                    Assert.Equal("Cookie 设置", form.Text);
++                    Assert.Equal("Cookie 设置", form.AccessibleName);
++                    AccessibleLabel inputLabel = Find<AccessibleLabel>(form, "QQMusicCookieLabel");
++                    TextBox input = Find<TextBox>(form, "QQMusicCookie");
++                    Label explanation = Find<Label>(form, "CookieExplanation");
++                    Button save = Find<Button>(form, "Save");
++                    Button clear = Find<Button>(form, "ClearAll");
++                    Button close = Find<Button>(form, "Close");
++
++                    Assert.Equal("QQ音乐 Cookie", inputLabel.Text);
++                    Assert.Equal("QQ音乐 Cookie", inputLabel.AccessibleName);
++                    Assert.False(inputLabel.TabStop);
++                    Assert.Equal(0, inputLabel.TabIndex);
++                    Assert.Same(input, inputLabel.AssociatedControl);
++
++                    Assert.True(input.Multiline);
++                    Assert.True(input.UseSystemPasswordChar);
++                    Assert.Equal("QQ音乐 Cookie", input.AccessibleName);
++                    Assert.True(input.TabStop);
++                    Assert.Equal(1, input.TabIndex);
++                    Assert.Same(input, form.ActiveControl);
++
++                    Assert.Contains("仅保存", explanation.Text);
++                    Assert.Contains("本机", explanation.Text);
++                    Assert.Contains("个人使用", explanation.Text);
++                    Assert.Contains("不要分享", explanation.Text);
++                    Assert.False(explanation.TabStop);
++
++                    Assert.Equal("保存 Cookie", save.Text);
++                    Assert.Equal("保存 Cookie", save.AccessibleName);
++                    Assert.Equal(3, save.TabIndex);
++                    Assert.Equal("清除全部", clear.Text);
++                    Assert.Equal("清除全部", clear.AccessibleName);
++                    Assert.Equal(4, clear.TabIndex);
++                    Assert.Equal("关闭", close.Text);
++                    Assert.Equal("关闭", close.AccessibleName);
++                    Assert.Equal(5, close.TabIndex);
++                    Assert.Null(form.AcceptButton);
++                    Assert.Null(form.CancelButton);
++                }
++            }
++            finally
++            {
++                DeleteRoot(path);
++            }
++        }
++
++        [Fact]
++        public void Saving_explicitly_encrypts_persists_and_transfers_without_plaintext_surfaces()
++        {
++            string path = CreateSettingsPath();
++            try
++            {
++                var requests = new List<IReadOnlyDictionary<string, string>>();
++                AppSettings settings;
++                SourceCookieForm form;
++                CreateForm(path, cookies =>
++                {
++                    requests.Add(cookies);
++                    return Task.FromResult(true);
++                }, out settings, out form);
++                using (form)
++                {
++                    form.Show();
++                    form.Controls.Find("QQMusicCookie", true).Single().Text = SyntheticCookie;
++                    Find<Button>(form, "Save").PerformClick();
++                    PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                    var request = Assert.Single(requests);
++                    Assert.Equal("QQMusicClient", Assert.Single(request).Key);
++                    Assert.Equal(SyntheticCookie, Assert.Single(request).Value);
++                    Assert.NotEqual(SyntheticCookie, settings.EncryptedSourceCookies);
++                    string persisted = File.ReadAllText(path);
++                    Assert.DoesNotContain(SyntheticCookie, persisted, StringComparison.Ordinal);
++                    Assert.Equal("Cookie 已保存。", form.ResultMessage);
++                    Assert.DoesNotContain(SyntheticCookie, form.ResultMessage, StringComparison.Ordinal);
++                    Assert.DoesNotContain(SyntheticCookie, Find<Label>(form, "Message").Text, StringComparison.Ordinal);
++                    Assert.Same(Find<Button>(form, "Save"), form.ActiveControl);
++                }
++            }
++            finally
++            {
++                DeleteRoot(path);
++            }
++        }
++
++        [Fact]
++        public void Empty_save_and_clear_all_send_empty_mapping_and_clear_encrypted_state()
++        {
++            string path = CreateSettingsPath();
++            try
++            {
++                var requests = new List<IReadOnlyDictionary<string, string>>();
++                AppSettings settings;
++                SourceCookieForm form;
++                CreateForm(path, cookies =>
++                {
++                    requests.Add(cookies);
++                    return Task.FromResult(true);
++                }, out settings, out form);
++                using (form)
++                {
++                    form.Show();
++                    settings.EncryptedSourceCookies = "preexisting-encrypted-bytes";
++                    Find<Button>(form, "Save").PerformClick();
++                    PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                    Assert.Empty(Assert.Single(requests));
++                    Assert.Equal(string.Empty, settings.EncryptedSourceCookies);
++                    Assert.Equal("Cookie 已清除。", form.ResultMessage);
++
++                    settings.EncryptedSourceCookies = "preexisting-encrypted-bytes";
++                    requests.Clear();
++                    Find<Button>(form, "ClearAll").PerformClick();
++                    PumpWinForms(() => form.ResultMessage == "Cookie 已清除。");
++
++                    Assert.Empty(Assert.Single(requests));
++                    Assert.Equal(string.Empty, settings.EncryptedSourceCookies);
++                    Assert.Equal("Cookie 已清除。", form.ResultMessage);
++                    Assert.Same(Find<Button>(form, "ClearAll"), form.ActiveControl);
++                }
++            }
++            finally
++            {
++                DeleteRoot(path);
++            }
++        }
++
++        [Fact]
++        public void Transfer_failure_is_safe_private_and_does_not_persist_a_new_cookie()
++        {
++            string path = CreateSettingsPath();
++            try
++            {
++                var settings = new AppSettings { EncryptedSourceCookies = "existing-encrypted-bytes" };
++                var store = new AppSettingsStore(path);
++                using (var form = new SourceCookieForm(
++                    settings,
++                    store,
++                    new ProtectedSettings(),
++                    cookies => Task.FromResult(false)))
++                {
++                    form.Show();
++                    Find<TextBox>(form, "QQMusicCookie").Text = SyntheticCookie;
++                    Find<Button>(form, "Save").PerformClick();
++                    PumpWinForms(() => !string.IsNullOrEmpty(form.ResultMessage));
++
++                    Assert.Equal("保存 Cookie 失败，请重试。", form.ResultMessage);
++                    Assert.DoesNotContain(SyntheticCookie, form.ResultMessage, StringComparison.Ordinal);
++                    Assert.Equal("existing-encrypted-bytes", settings.EncryptedSourceCookies);
++                    Assert.False(File.Exists(path));
++                    Assert.Same(Find<TextBox>(form, "QQMusicCookie"), form.ActiveControl);
++                }
++            }
++            finally
++            {
++                DeleteRoot(path);
++            }
++        }
++
++        [Fact]
++        public void Close_and_focus_changes_do_not_transfer_or_persist()
++        {
++            string path = CreateSettingsPath();
++            try
++            {
++                var requests = new List<IReadOnlyDictionary<string, string>>();
++                AppSettings settings;
++                SourceCookieForm form;
++                CreateForm(path, cookies =>
++                {
++                    requests.Add(cookies);
++                    return Task.FromResult(true);
++                }, out settings, out form);
++                using (form)
++                {
++                    form.Show();
++                    Find<TextBox>(form, "QQMusicCookie").Text = SyntheticCookie;
++                    Find<Button>(form, "Close").PerformClick();
++
++                    Assert.Empty(requests);
++                    Assert.Equal(string.Empty, settings.EncryptedSourceCookies);
++                    Assert.False(File.Exists(path));
++                    Assert.Equal(DialogResult.Cancel, form.DialogResult);
++                }
++            }
++            finally
++            {
++                DeleteRoot(path);
++            }
++        }
++
++        [Fact]
++        public void Main_tools_menu_exposes_cookie_command_without_shortcut()
++        {
++            using (MainForm form = CreateMainForm())
++            {
++                ToolStripMenuItem toolsMenu = form.ShortcutMenuForTests
++                    .Items
++                    .OfType<ToolStripMenuItem>()
++                    .Single(menu => menu.Text == "工具(&T)");
++                ToolStripMenuItem item = toolsMenu.DropDownItems
++                    .OfType<ToolStripMenuItem>()
++                    .Single(menuItem => menuItem.Name == "SourceCookies");
++
++                Assert.Equal("Cookie 设置", item.Text);
++                Assert.Equal("Cookie 设置", item.AccessibleName);
++                Assert.Equal(Keys.None, item.ShortcutKeys);
++            }
++        }
++
++        private static SourceCookieForm CreateForm(string path)
++        {
++            AppSettings settings;
++            SourceCookieForm form;
++            CreateForm(path, cookies => Task.FromResult(true), out settings, out form);
++            return form;
++        }
++
++        private static void CreateForm(
++            string path,
++            Func<IReadOnlyDictionary<string, string>, Task<bool>> transfer,
++            out AppSettings settings,
++            out SourceCookieForm form)
++        {
++            settings = new AppSettings();
++            form = new SourceCookieForm(
++                settings,
++                new AppSettingsStore(path),
++                new ProtectedSettings(),
++                transfer);
++        }
++
++        private static MainForm CreateMainForm()
++        {
++            return new MainForm(
++                new FakeEngineClient(),
++                new AppSettings(),
++                new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")));
++        }
++
++        private static void PumpWinForms(Func<bool> done)
++        {
++            DateTime deadline = DateTime.UtcNow.AddSeconds(2);
++            while (!done() && DateTime.UtcNow < deadline)
++            {
++                Application.DoEvents();
++                System.Threading.Thread.Sleep(10);
++            }
++
++            Assert.True(done());
++        }
++        private static T Find<T>(Control owner, string name) where T : Control
++        {
++            return owner.Controls.Find(name, true).OfType<T>().Single();
++        }
++
++        private static string CreateSettingsPath()
++        {
++            return Path.Combine(
++                Path.GetTempPath(),
++                "MusicDLAccessibleTests",
++                Guid.NewGuid().ToString("N"),
++                "settings.json");
++        }
++
++        private static void DeleteRoot(string path)
++        {
++            string root = Path.GetDirectoryName(path);
++            if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
++            {
++                Directory.Delete(root, true);
++            }
++        }
++    }
++}
+diff --git a/musicdl-accessible/engine/engine/adapter.py b/musicdl-accessible/engine/engine/adapter.py
+index a829b04..c6eb82e 100644
+--- a/musicdl-accessible/engine/engine/adapter.py
++++ b/musicdl-accessible/engine/engine/adapter.py
+@@ -33,6 +33,7 @@ class DownloadHandle(Protocol):
+ @runtime_checkable
+ class MusicDLAdapterLike(Protocol):
+     def sources(self) -> list[SourceInfo]: ...
++    def update_source_cookies(self, cookies: dict[str, str]) -> None: ...
+     def search(
+         self,
+         keyword: str,
+@@ -97,6 +98,7 @@ class FakeMusicDLAdapter:
+ 
+     def __init__(self) -> None:
+         self.records: dict[str, SongRecord] = {}
++        self.source_cookies: dict[str, str] = {}
+ 
+     def sources(self) -> list[SourceInfo]:
+         return [
+@@ -104,6 +106,9 @@ class FakeMusicDLAdapter:
+             SourceInfo(id="NeteaseMusicClient", display_name="NetEase Music"),
+         ]
+ 
++    def update_source_cookies(self, cookies: dict[str, str]) -> None:
++        self.source_cookies = dict(cookies)
++
+     def search(
+         self,
+         keyword: str,
+diff --git a/musicdl-accessible/engine/engine/app.py b/musicdl-accessible/engine/engine/app.py
+index 5b51419..9193bba 100644
+--- a/musicdl-accessible/engine/engine/app.py
++++ b/musicdl-accessible/engine/engine/app.py
+@@ -6,7 +6,7 @@ import time
+ from typing import Annotated, Optional
+ 
+ from fastapi import Depends, FastAPI, Header, Request
+-from fastapi.responses import FileResponse, JSONResponse
++from fastapi.responses import FileResponse, JSONResponse, Response
+ from pydantic import BaseModel
+ 
+ from .diagnostics import DiagnosticsInfo, build_diagnostics
+@@ -225,6 +225,47 @@ def create_app(
+                 unknown_sources.append(source_id)
+         return resolved_sources, unknown_sources
+ 
++    @app.put("/runtime/source-cookies", status_code=204)
++    async def update_source_cookies(
++        request: Request,
++        _: None = Depends(authorized),
++    ) -> Response:
++        try:
++            body = await request.json()
++        except Exception:
++            body = None
++        if not isinstance(body, dict) or set(body) != {"cookies"} or not isinstance(body["cookies"], dict):
++            raise EngineError(
++                EngineErrorCode.invalid_request,
++                "Cookie request format is invalid.",
++            )
++
++        cookies = body["cookies"]
++        source_metadata = {
++            source.id: source
++            for source in selected_adapter.sources()
++            if source.enabled and source.requires_cookie
++        }
++        if any(
++            source not in source_metadata or not isinstance(cookie, str)
++            for source, cookie in cookies.items()
++        ):
++            raise EngineError(
++                EngineErrorCode.invalid_request,
++                "Unsupported source Cookie.",
++                {"supported_sources": sorted(source_metadata)},
++            )
++
++        selected_adapter.update_source_cookies(cookies)
++        log_event(
++            logger,
++            "runtime.source_cookies_updated",
++            component="runtime",
++            action="replace-source-cookies",
++            cookie_source_count=len(cookies),
++        )
++        return Response(status_code=204)
++
+     @app.post("/search")
+     def search(request: SearchRequest, _: None = Depends(authorized)):
+         requested_sources, unknown_sources = resolve_search_sources(request.sources)
+diff --git a/musicdl-accessible/engine/engine/musicdl_adapter.py b/musicdl-accessible/engine/engine/musicdl_adapter.py
+index 204f6e9..d528b03 100644
+--- a/musicdl-accessible/engine/engine/musicdl_adapter.py
++++ b/musicdl-accessible/engine/engine/musicdl_adapter.py
+@@ -78,6 +78,7 @@ def build_musicdl_client(
+     source: str,
+     work_dir: Path,
+     search_size: int,
++    cookie: str | None = None,
+ ) -> Any:
+     from musicdl.musicdl import MusicClient
+ 
+@@ -92,6 +93,7 @@ def build_musicdl_client(
+                 "disable_print": True,
+                 "max_retries": 2,
+                 "maintain_session": False,
++                "default_search_cookies": cookie or "",
+             }
+         },
+     )
+@@ -103,7 +105,7 @@ class MusicDLAdapter:
+         enabled_sources: list[str] | None = None,
+         work_dir: Path | None = None,
+         search_size: int = 5,
+-        client_factory: Callable[[str, Path, int], Any] | None = None,
++        client_factory: Callable[..., Any] | None = None,
+     ):
+         self.enabled_sources = enabled_sources or DEFAULT_SOURCE_IDS
+         self.work_dir = Path(work_dir or Path("downloads"))
+@@ -112,6 +114,19 @@ class MusicDLAdapter:
+         self.records: dict[str, SongRecord] = {}
+         self._clients: dict[str, tuple[int, Any]] = {}
+         self._clients_lock = threading.Lock()
++        self._source_cookies: dict[str, str] = {}
++
++    def update_source_cookies(self, cookies: dict[str, str]) -> None:
++        normalized = {
++            source: str(cookie)
++            for source, cookie in cookies.items()
++            if SOURCE_COOKIE_REQUIREMENTS.get(source, False)
++        }
++        with self._clients_lock:
++            affected_sources = set(self._source_cookies) | set(normalized)
++            for source in affected_sources:
++                self._clients.pop(source, None)
++            self._source_cookies = normalized
+ 
+     def sources(self) -> list[SourceInfo]:
+         return [
+@@ -130,11 +145,16 @@ class MusicDLAdapter:
+             if cached is not None and cached[0] == limit_per_source:
+                 return cached[1]
+ 
+-            client = self.client_factory(
+-                source,
+-                self.work_dir,
+-                limit_per_source,
+-            )
++            cookie = self._source_cookies.get(source)
++            if cookie is None:
++                client = self.client_factory(source, self.work_dir, limit_per_source)
++            else:
++                client = self.client_factory(
++                    source,
++                    self.work_dir,
++                    limit_per_source,
++                    cookie=cookie,
++                )
+             self._clients[source] = (limit_per_source, client)
+             return client
+ 
+diff --git a/musicdl-accessible/engine/tests/test_source_cookie_adapter.py b/musicdl-accessible/engine/tests/test_source_cookie_adapter.py
+new file mode 100644
+index 0000000..82ca5c1
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_source_cookie_adapter.py
+@@ -0,0 +1,55 @@
++﻿from pathlib import Path
++
++from engine.musicdl_adapter import MusicDLAdapter
++
++
++class RecordingClient:
++    def __init__(self, cookie):
++        self.cookie = cookie
++        self.searched = False
++
++    def search(self, keyword, **kwargs):
++        self.searched = True
++        return {"QQMusicClient": []}
++
++
++def adapter_with_recording_clients(tmp_path):
++    created = []
++
++    def factory(source, work_dir, search_size, cookie=None):
++        client = RecordingClient(cookie)
++        created.append(client)
++        return client
++
++    adapter = MusicDLAdapter(
++        enabled_sources=["QQMusicClient"],
++        work_dir=tmp_path,
++        client_factory=factory,
++    )
++    return adapter, created
++
++
++def test_updating_source_cookies_invalidates_cache_and_passes_cookie_to_next_client(tmp_path):
++    adapter, created = adapter_with_recording_clients(tmp_path)
++    adapter.search("first", sources=["QQMusicClient"])
++
++    adapter.update_source_cookies({"QQMusicClient": "synthetic-cookie-not-secret"})
++    adapter.search("second", sources=["QQMusicClient"])
++
++    assert len(created) == 2
++    assert created[0] is not created[1]
++    assert created[0].cookie is None
++    assert created[1].cookie == "synthetic-cookie-not-secret"
++    assert all(client.searched for client in created)
++
++
++def test_clearing_source_cookies_invalidates_authenticated_cached_client(tmp_path):
++    adapter, created = adapter_with_recording_clients(tmp_path)
++    adapter.update_source_cookies({"QQMusicClient": "synthetic-cookie-not-secret"})
++    adapter.search("authenticated", sources=["QQMusicClient"])
++    adapter.update_source_cookies({})
++    adapter.search("cleared", sources=["QQMusicClient"])
++
++    assert len(created) == 2
++    assert created[0].cookie == "synthetic-cookie-not-secret"
++    assert created[1].cookie is None
+diff --git a/musicdl-accessible/engine/tests/test_source_cookie_runtime.py b/musicdl-accessible/engine/tests/test_source_cookie_runtime.py
+new file mode 100644
+index 0000000..f008d35
+--- /dev/null
++++ b/musicdl-accessible/engine/tests/test_source_cookie_runtime.py
+@@ -0,0 +1,123 @@
++﻿from pathlib import Path
++
++from fastapi.testclient import TestClient
++
++from engine.app import create_app
++from engine.models import SourceInfo, SearchResponse
++
++
++class CookieAdapter:
++    """Offline adapter shaped like the runtime adapter for cookie transfer tests."""
++
++    def __init__(self):
++        self.cookies = {}
++
++    def sources(self):
++        return [
++            SourceInfo(
++                id="QQMusicClient",
++                display_name="QQ音乐",
++                enabled=True,
++                requires_cookie=True,
++            )
++        ]
++
++    def update_source_cookies(self, cookies):
++        self.cookies = dict(cookies)
++
++    def search(self, keyword, limit_per_source=5, sources=None):
++        # The value is used only to prove that it is not echoed; this fake never sends it in a response.
++        response = SearchResponse(keyword=keyword, results={}, failures=[])
++        response.results["QQMusicClient"] = []
++        return response
++
++    def get_record(self, song_id):
++        raise KeyError(song_id)
++
++    def start_download(self, record, task_id, download_dir):
++        raise NotImplementedError
++
++
++def make_client(tmp_path, adapter, event_logger=None):
++    app = create_app(
++        adapter=adapter,
++        token="test-token",
++        download_dir=tmp_path / "downloads",
++        event_logger=event_logger,
++    )
++    return TestClient(app)
++
++
++def test_source_cookie_route_requires_authentication(tmp_path):
++    with make_client(tmp_path, CookieAdapter()) as client:
++        response = client.put(
++            "/runtime/source-cookies",
++            json={"cookies": {"QQMusicClient": "synthetic-cookie-not-secret"}},
++        )
++
++    assert response.status_code == 401
++    assert "synthetic-cookie-not-secret" not in response.text
++
++
++def test_source_cookie_route_accepts_mapping_without_echoing_values(tmp_path):
++    adapter = CookieAdapter()
++    with make_client(tmp_path, adapter) as client:
++        response = client.put(
++            "/runtime/source-cookies",
++            headers={"X-Engine-Token": "test-token"},
++            json={"cookies": {"QQMusicClient": "synthetic-cookie-not-secret"}},
++        )
++        diagnostics = client.get("/diagnostics", headers={"X-Engine-Token": "test-token"})
++
++    assert response.status_code == 204
++    assert response.text == ""
++    assert adapter.cookies == {"QQMusicClient": "synthetic-cookie-not-secret"}
++    assert diagnostics.json()["cookie_source_count"] == 1
++    assert "synthetic-cookie-not-secret" not in diagnostics.text
++
++
++def test_source_cookie_route_rejects_unknown_source_without_echoing_value(tmp_path):
++    adapter = CookieAdapter()
++    with make_client(tmp_path, adapter) as client:
++        response = client.put(
++            "/runtime/source-cookies",
++            headers={"X-Engine-Token": "test-token"},
++            json={"cookies": {"UnknownClient": "synthetic-cookie-not-secret"}},
++        )
++
++    assert response.status_code == 422
++    assert response.json()["detail"]["code"] == "invalid_request"
++    assert "synthetic-cookie-not-secret" not in response.text
++    assert adapter.cookies == {}
++
++
++def test_source_cookie_route_rejects_malformed_contract_without_echoing_value(tmp_path):
++    adapter = CookieAdapter()
++    with make_client(tmp_path, adapter) as client:
++        response = client.put(
++            "/runtime/source-cookies",
++            headers={"X-Engine-Token": "test-token"},
++            json={"cookies": {"QQMusicClient": {"value": "synthetic-cookie-not-secret"}}},
++        )
++
++    assert response.status_code == 422
++    assert response.json()["detail"]["code"] == "invalid_request"
++    assert "synthetic-cookie-not-secret" not in response.text
++    assert adapter.cookies == {}
++
++
++def test_source_cookie_update_logs_count_only(tmp_path):
++    from test_event_logging import make_logger
++
++    logger, handler = make_logger("musicdl.test.source-cookies")
++    with make_client(tmp_path, CookieAdapter(), event_logger=logger) as client:
++        client.put(
++            "/runtime/source-cookies",
++            headers={"X-Engine-Token": "test-token"},
++            json={"cookies": {"QQMusicClient": "synthetic-cookie-not-secret"}},
++        )
++
++    event = next(record for record in handler.records if record.event == "runtime.source_cookies_updated")
++    assert event.cookie_source_count == 1
++    assert "synthetic-cookie-not-secret" not in handler.text()
++    assert "synthetic-cookie-not-secret" not in event.__dict__

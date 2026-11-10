@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,6 +57,11 @@ public sealed class FakeEngineClient : IEngineClient
     public DiagnosticsInfo DiagnosticsResult { get; set; }
     public Exception DiagnosticsException { get; set; }
 
+    public IList<IReadOnlyDictionary<string, string>> SourceCookieRequests { get; } =
+        new List<IReadOnlyDictionary<string, string>>();
+    public Exception UpdateSourceCookiesException { get; set; }
+    public int UpdateSourceCookieCalls { get; private set; }
+
     public int StartSearchJobCalls { get; private set; }
     public int GetSearchJobCalls { get; private set; }
     public int CancelSearchJobCalls { get; private set; }
@@ -67,6 +72,29 @@ public sealed class FakeEngineClient : IEngineClient
     public int ListTasksCalls { get; private set; }
     public int UpstreamCheckCalls { get; private set; }
     public int DiagnosticsCalls { get; private set; }
+
+    public Task UpdateSourceCookiesAsync(
+        IReadOnlyDictionary<string, string> cookies,
+        CancellationToken cancellationToken)
+    {
+        UpdateSourceCookieCalls++;
+        var request = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (cookies != null)
+        {
+            foreach (KeyValuePair<string, string> item in cookies)
+            {
+                request[item.Key] = item.Value;
+            }
+        }
+
+        SourceCookieRequests.Add(request);
+        if (UpdateSourceCookiesException != null)
+        {
+            return Task.FromException(UpdateSourceCookiesException);
+        }
+
+        return Task.FromResult(0);
+    }
 
     public Task<EngineInfo> HealthAsync(CancellationToken cancellationToken)
     {

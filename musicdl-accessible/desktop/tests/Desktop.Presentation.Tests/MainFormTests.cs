@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -9,6 +9,7 @@ using Desktop.ApiClient;
 using Desktop.Models;
 using TaskStatus = Desktop.Models.TaskStatus;
 using Desktop.UI.Forms;
+using Desktop.UI.Security;
 using Desktop.UI.Settings;
 using Desktop.UI.Presentation;
 using Xunit;
@@ -115,9 +116,15 @@ namespace Desktop.Presentation.Tests
                 ToolStripMenuItem toolsMenu = menu.Items.OfType<ToolStripMenuItem>()
                     .First(item => item.Text == "工具(&T)");
                 ToolStripMenuItem[] toolsItems = toolsMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
-                Assert.Equal(new[] { "CheckUpstream", "Diagnostics" }, toolsItems.Select(item => item.Name).ToArray());
-                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.Text).ToArray());
-                Assert.Equal(new[] { "检查上游更新", "引擎诊断" }, toolsItems.Select(item => item.AccessibleName).ToArray());
+                Assert.Equal(
+                    new[] { "CheckUpstream", "SourceCookies", "Diagnostics" },
+                    toolsItems.Select(item => item.Name).ToArray());
+                Assert.Equal(
+                    new[] { "检查上游更新", "Cookie 设置", "引擎诊断" },
+                    toolsItems.Select(item => item.Text).ToArray());
+                Assert.Equal(
+                    toolsItems.Select(item => item.Text).ToArray(),
+                    toolsItems.Select(item => item.AccessibleName).ToArray());
                 Assert.All(toolsItems, item => Assert.Equal(Keys.None, item.ShortcutKeys));
                 Assert.All(toolsItems, item => Assert.True(item.Enabled));
                 Assert.Equal(
@@ -309,6 +316,85 @@ namespace Desktop.Presentation.Tests
             finally
             {
                 form.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Startup_transfers_persisted_source_cookies_without_plaintext_surfaces()
+        {
+            string cookie = "SYNTHETIC-COOKIE-7306";
+            string settingsPath = CreateCookieSettingsPath();
+            try
+            {
+                var protection = new ProtectedSettings();
+                var client = new FakeEngineClient
+                {
+                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                    SourcesResult = new[] { new SourceInfo { Id = "QQMusicClient", Enabled = true } }
+                };
+                var settings = new AppSettings
+                {
+                    EncryptedSourceCookies = protection.Protect(
+                        new Dictionary<string, string> { ["QQMusicClient"] = cookie })
+                };
+                using (MainForm form = new MainForm(client, settings, new AppSettingsStore(settingsPath)))
+                {
+                    form.Show();
+                    PumpUntil(() => client.UpdateSourceCookieCalls == 1 && form.QueueTimerForTests.Enabled);
+
+                    var request = Assert.Single(client.SourceCookieRequests);
+                    Assert.Equal(cookie, Assert.Single(request).Value);
+                    Assert.DoesNotContain(cookie, form.StatusTextForTests, StringComparison.Ordinal);
+                    Assert.True(form.QueueTimerForTests.Enabled);
+                }
+            }
+            finally
+            {
+                DeleteSettingsRoot(settingsPath);
+            }
+        }
+
+        [Fact]
+        public async Task Reconnect_preserves_and_transfers_encrypted_source_cookies()
+        {
+            string cookie = "SYNTHETIC-COOKIE-7307";
+            string settingsPath = CreateCookieSettingsPath();
+            try
+            {
+                var protection = new ProtectedSettings();
+                var settings = new AppSettings
+                {
+                    EncryptedSourceCookies = protection.Protect(
+                        new Dictionary<string, string> { ["QQMusicClient"] = cookie })
+                };
+                var candidate = new FakeEngineClient
+                {
+                    HealthResult = new EngineInfo { EngineVersion = "1.0" },
+                    SourcesResult = new[] { new SourceInfo { Id = "QQMusicClient", Enabled = true } }
+                };
+                using (MainForm form = new MainForm(
+                    new FakeEngineClient(),
+                    settings,
+                    new AppSettingsStore(settingsPath)))
+                {
+                    form.EngineClientFactoryForTests = (baseUrl, token) => candidate;
+                    Find<TextBox>(form, "BaseUrl").Text = "http://127.0.0.1:9999/";
+                    Find<TextBox>(form, "Token").Text = "engine-token";
+
+                    await form.ConnectionTestForTestsAsync();
+
+                    var request = Assert.Single(candidate.SourceCookieRequests);
+                    Assert.Equal(cookie, Assert.Single(request).Value);
+                    Assert.True(File.Exists(settingsPath));
+                    string persisted = File.ReadAllText(settingsPath);
+                    Assert.Contains("EncryptedSourceCookies", persisted, StringComparison.Ordinal);
+                    Assert.DoesNotContain(cookie, persisted, StringComparison.Ordinal);
+                    Assert.DoesNotContain(cookie, form.StatusTextForTests, StringComparison.Ordinal);
+                }
+            }
+            finally
+            {
+                DeleteSettingsRoot(settingsPath);
             }
         }
 
@@ -1225,6 +1311,36 @@ namespace Desktop.Presentation.Tests
                 new AppSettingsStore(Path.Combine(Path.GetTempPath(), "MusicDLAccessibleTests", "unused-settings.json")),
                 launchFolder);
         }
+        private static void PumpUntil(Func<bool> done)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(2);
+            while (!done() && DateTime.UtcNow < deadline)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+
+            Assert.True(done());
+        }
+
+        private static string CreateCookieSettingsPath()
+        {
+            return Path.Combine(
+                Path.GetTempPath(),
+                "MusicDLAccessibleTests",
+                Guid.NewGuid().ToString("N"),
+                "settings.json");
+        }
+
+        private static void DeleteSettingsRoot(string path)
+        {
+            string root = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
         private static T Find<T>(Control owner, string name) where T : Control
         {
             return owner.Controls.Find(name, true).OfType<T>().Single();

@@ -32,5 +32,9 @@ namespace Desktop.ApiClient
         Task<UpstreamCheck> CheckUpstreamAsync(CancellationToken cancellationToken);
 
         Task<DiagnosticsInfo> GetDiagnosticsAsync(CancellationToken cancellationToken);
+
+        Task UpdateSourceCookiesAsync(
+            IReadOnlyDictionary<string, string> cookies,
+            CancellationToken cancellationToken);
     }
 }

@@ -78,6 +78,7 @@ def build_musicdl_client(
     source: str,
     work_dir: Path,
     search_size: int,
+    cookie: str | None = None,
 ) -> Any:
     from musicdl.musicdl import MusicClient
 
@@ -92,6 +93,7 @@ def build_musicdl_client(
                 "disable_print": True,
                 "max_retries": 2,
                 "maintain_session": False,
+                "default_search_cookies": cookie or "",
             }
         },
     )
@@ -103,7 +105,7 @@ class MusicDLAdapter:
         enabled_sources: list[str] | None = None,
         work_dir: Path | None = None,
         search_size: int = 5,
-        client_factory: Callable[[str, Path, int], Any] | None = None,
+        client_factory: Callable[..., Any] | None = None,
     ):
         self.enabled_sources = enabled_sources or DEFAULT_SOURCE_IDS
         self.work_dir = Path(work_dir or Path("downloads"))
@@ -112,6 +114,19 @@ class MusicDLAdapter:
         self.records: dict[str, SongRecord] = {}
         self._clients: dict[str, tuple[int, Any]] = {}
         self._clients_lock = threading.Lock()
+        self._source_cookies: dict[str, str] = {}
+
+    def update_source_cookies(self, cookies: dict[str, str]) -> None:
+        normalized = {
+            source: str(cookie)
+            for source, cookie in cookies.items()
+            if SOURCE_COOKIE_REQUIREMENTS.get(source, False)
+        }
+        with self._clients_lock:
+            affected_sources = set(self._source_cookies) | set(normalized)
+            for source in affected_sources:
+                self._clients.pop(source, None)
+            self._source_cookies = normalized
 
     def sources(self) -> list[SourceInfo]:
         return [
@@ -130,11 +145,16 @@ class MusicDLAdapter:
             if cached is not None and cached[0] == limit_per_source:
                 return cached[1]
 
-            client = self.client_factory(
-                source,
-                self.work_dir,
-                limit_per_source,
-            )
+            cookie = self._source_cookies.get(source)
+            if cookie is None:
+                client = self.client_factory(source, self.work_dir, limit_per_source)
+            else:
+                client = self.client_factory(
+                    source,
+                    self.work_dir,
+                    limit_per_source,
+                    cookie=cookie,
+                )
             self._clients[source] = (limit_per_source, client)
             return client
 

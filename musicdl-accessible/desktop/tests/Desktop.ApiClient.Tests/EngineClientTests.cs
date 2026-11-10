@@ -654,6 +654,54 @@ namespace Desktop.ApiClient.Tests
             Assert.True(source.CancelRequested);
             Assert.Equal("咪咕音乐", source.DisplayName);
         }
+        [Fact]
+        public async Task UpdateSourceCookiesAsyncSendsAuthenticatedSnakeCaseMappingWithoutResponsePayload()
+        {
+            string cookie = "SYNTHETIC-COOKIE-7302";
+            string sentBody = null;
+            var handler = new FakeHttpHandler
+            {
+                Responder = request =>
+                {
+                    sentBody = request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            await client.UpdateSourceCookiesAsync(
+                new Dictionary<string, string> { ["QQMusicClient"] = cookie },
+                CancellationToken.None);
+
+            Assert.Equal(HttpMethod.Put, handler.LastRequest.Method);
+            Assert.Equal("runtime/source-cookies", handler.LastRequest.RequestUri.AbsolutePath.Trim('/'));
+            Assert.Equal(Token, handler.LastRequest.Headers.GetValues("X-Engine-Token").Single());
+            Assert.Equal("{\"cookies\":{\"QQMusicClient\":\"SYNTHETIC-COOKIE-7302\"}}", sentBody);
+        }
+        [Fact]
+        public async Task UpdateSourceCookiesAsyncSanitizesCookieValueEchoedByNonconformingError()
+        {
+            string cookie = "SYNTHETIC-COOKIE-7308";
+            string body = "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"engine echoed "
+                + cookie + "\",\"details\":{}}}";
+            var handler = new FakeHttpHandler
+            {
+                Responder = request => new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                }
+            };
+            var client = new EngineClient(BaseUrl, Token, handler);
+
+            var exception = await Assert.ThrowsAsync<EngineApiException>(
+                () => client.UpdateSourceCookiesAsync(
+                    new Dictionary<string, string> { ["QQMusicClient"] = cookie },
+                    CancellationToken.None));
+
+            Assert.Equal("invalid_request", exception.Code);
+            Assert.DoesNotContain(cookie, exception.Message, StringComparison.Ordinal);
+        }
+
         private static FakeHttpHandler CreateHandler(HttpStatusCode statusCode, object payload)
         {
             return new FakeHttpHandler

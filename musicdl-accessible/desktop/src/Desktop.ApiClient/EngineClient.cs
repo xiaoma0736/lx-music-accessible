@@ -55,6 +55,18 @@ namespace Desktop.ApiClient
             return GetAsync<DiagnosticsInfo>("diagnostics", cancellationToken);
         }
 
+        public Task UpdateSourceCookiesAsync(
+            IReadOnlyDictionary<string, string> cookies,
+            CancellationToken cancellationToken)
+        {
+            IReadOnlyDictionary<string, string> requestCookies = CopyCookies(cookies);
+            return PutWithoutResponseBodyAsync(
+                "runtime/source-cookies",
+                new SourceCookieUpdateRequest { Cookies = requestCookies },
+                cancellationToken,
+                SelectSensitiveCookieValues(requestCookies));
+        }
+
         public Task<DownloadTask> CreateDownloadAsync(string songId, CancellationToken cancellationToken)
         {
             return PostAsync<DownloadTask>(
@@ -145,6 +157,95 @@ namespace Desktop.ApiClient
 
                 return result;
             }
+        }
+
+        private async Task PutWithoutResponseBodyAsync(
+            string relativePath,
+            object request,
+            CancellationToken cancellationToken,
+            IEnumerable<string> sensitiveValues = null)
+        {
+            string json = JsonConvert.SerializeObject(
+                request,
+                new JsonSerializerSettings { Culture = System.Globalization.CultureInfo.InvariantCulture });
+            using (StringContent content = new StringContent(json, Encoding.UTF8, "application/json"))
+            using (HttpResponseMessage response = await _httpClient
+                .PutAsync(BuildRequestUri(relativePath), content, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                if (!response.IsSuccessStatusCode)
+                {
+                    string body = response.Content == null
+                        ? string.Empty
+                        : await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    throw CreateApiException(
+                        response.StatusCode,
+                        RedactSensitiveValues(body, sensitiveValues));
+                }
+            }
+        }
+
+        private static IEnumerable<string> SelectSensitiveCookieValues(
+            IReadOnlyDictionary<string, string> cookies)
+        {
+            foreach (KeyValuePair<string, string> item in cookies)
+            {
+                if (!string.IsNullOrEmpty(item.Value))
+                {
+                    yield return item.Value;
+                }
+            }
+        }
+
+        private static string RedactSensitiveValues(
+            string value,
+            IEnumerable<string> sensitiveValues)
+        {
+            string result = value ?? string.Empty;
+            if (sensitiveValues == null)
+            {
+                return result;
+            }
+
+            foreach (string sensitiveValue in sensitiveValues)
+            {
+                if (string.IsNullOrEmpty(sensitiveValue))
+                {
+                    continue;
+                }
+
+                var redacted = new StringBuilder();
+                int sourceIndex = 0;
+                int sensitiveIndex;
+                while ((sensitiveIndex = result.IndexOf(
+                    sensitiveValue,
+                    sourceIndex,
+                    StringComparison.Ordinal)) >= 0)
+                {
+                    redacted.Append(result, sourceIndex, sensitiveIndex - sourceIndex);
+                    redacted.Append("[redacted]");
+                    sourceIndex = sensitiveIndex + sensitiveValue.Length;
+                }
+
+                redacted.Append(result, sourceIndex, result.Length - sourceIndex);
+                result = redacted.ToString();
+            }
+
+            return result;
+        }
+
+        private static IReadOnlyDictionary<string, string> CopyCookies(IReadOnlyDictionary<string, string> cookies)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (cookies != null)
+            {
+                foreach (KeyValuePair<string, string> item in cookies)
+                {
+                    result[item.Key] = item.Value ?? string.Empty;
+                }
+            }
+
+            return result;
         }
 
         private async Task<T> GetAsync<T>(string relativePath, CancellationToken cancellationToken)
@@ -243,6 +344,12 @@ namespace Desktop.ApiClient
 
             redacted.Append(value, sourceIndex, value.Length - sourceIndex);
             return redacted.ToString();
+        }
+
+        private sealed class SourceCookieUpdateRequest
+        {
+            [JsonProperty("cookies")]
+            public IReadOnlyDictionary<string, string> Cookies { get; set; }
         }
 
         private sealed class ApiErrorDetail

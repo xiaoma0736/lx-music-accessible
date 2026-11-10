@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -576,6 +576,44 @@ namespace Desktop.UI.Presentation
             catch (Exception exception)
             {
                 _view.StatusText = "检查上游版本失败：" + DescribeError(exception);
+            }
+            finally
+            {
+                EndOperation();
+            }
+        }
+
+        public Task<bool> UpdateSourceCookiesAsync(IReadOnlyDictionary<string, string> cookies)
+        {
+            return UpdateSourceCookiesAsync(cookies, true);
+        }
+
+        internal async Task<bool> UpdateSourceCookiesAsync(
+            IReadOnlyDictionary<string, string> cookies,
+            bool announceStatus)
+        {
+            if (!BeginOperation())
+            {
+                return false;
+            }
+
+            try
+            {
+                await _engineClient
+                    .UpdateSourceCookiesAsync(cookies, CancellationToken.None)
+                    .ConfigureAwait(true);
+                if (announceStatus)
+                {
+                    _view.StatusText = cookies != null && cookies.Count > 0
+                        ? "Cookie 已保存。"
+                        : "Cookie 已清除。";
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                _view.ErrorText = "保存 Cookie 失败：" + DescribeError(exception);
+                return false;
             }
             finally
             {

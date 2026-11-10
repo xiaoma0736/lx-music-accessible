@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -1743,6 +1743,66 @@ public sealed class MainPresenterTests
         Assert.Equal("请先选择已完成的下载任务。", view.ErrorText);
     }
 
+    [Fact]
+    public async Task UpdateSourceCookies_sends_mapping_and_reports_fixed_private_success()
+    {
+        string cookie = "SYNTHETIC-COOKIE-7304";
+        var client = new FakeEngineClient();
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        bool saved = await presenter.UpdateSourceCookiesAsync(
+            new Dictionary<string, string> { ["QQMusicClient"] = cookie });
+
+        Assert.True(saved);
+        Assert.Equal(1, client.UpdateSourceCookieCalls);
+        var request = Assert.Single(client.SourceCookieRequests);
+        Assert.Equal("QQMusicClient", Assert.Single(request).Key);
+        Assert.Equal(cookie, Assert.Single(request).Value);
+        Assert.Equal("Cookie 已保存。", view.StatusText);
+        Assert.Equal(string.Empty, view.ErrorText);
+        Assert.DoesNotContain(cookie, view.StatusText, StringComparison.Ordinal);
+        Assert.DoesNotContain(cookie, view.ErrorText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateSourceCookies_clear_reports_fixed_private_success()
+    {
+        var client = new FakeEngineClient();
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        bool saved = await presenter.UpdateSourceCookiesAsync(new Dictionary<string, string>());
+
+        Assert.True(saved);
+        Assert.Empty(Assert.Single(client.SourceCookieRequests));
+        Assert.Equal("Cookie 已清除。", view.StatusText);
+        Assert.Equal(string.Empty, view.ErrorText);
+    }
+
+    [Fact]
+    public async Task UpdateSourceCookies_failure_uses_safe_error_and_does_not_expose_cookie()
+    {
+        string cookie = "SYNTHETIC-COOKIE-7305";
+        var client = new FakeEngineClient
+        {
+            UpdateSourceCookiesException = new EngineApiException(
+                "engine said SYNTHETIC-COOKIE-7305 failed",
+                "unauthorized",
+                401)
+        };
+        var view = new FakeMainView();
+        var presenter = new MainPresenter(client, view);
+
+        bool saved = await presenter.UpdateSourceCookiesAsync(
+            new Dictionary<string, string> { ["QQMusicClient"] = cookie });
+
+        Assert.False(saved);
+        Assert.Equal("保存 Cookie 失败：发生未分类错误。请重试；如果持续失败，请查看诊断信息。", view.ErrorText);
+        Assert.DoesNotContain(cookie, view.ErrorText, StringComparison.Ordinal);
+        Assert.DoesNotContain(cookie, view.StatusText, StringComparison.Ordinal);
+        Assert.False(view.IsBusy);
+    }
     private static void AssertProgress(
         SourceProgressItem item,
         string sourceId,

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Desktop.UI.Security;
 using System.Windows.Forms;
 using System.Windows.Forms.Automation;
 using Desktop.ApiClient;
@@ -51,6 +52,7 @@ namespace Desktop.UI.Forms
         private readonly ToolStripMenuItem _retryMenu;
         private readonly ToolStripMenuItem _upstreamCheckMenu;
         private readonly ToolStripMenuItem _diagnosticsMenu;
+        private readonly ToolStripMenuItem _sourceCookiesMenu;
 
         private MainPresenter _presenter;
         private readonly Action<string> _launchFolder;
@@ -135,7 +137,8 @@ namespace Desktop.UI.Forms
                 out _cancelMenu,
                 out _retryMenu,
                 out _upstreamCheckMenu,
-                out _diagnosticsMenu);
+                out _diagnosticsMenu,
+                out _sourceCookiesMenu);
             Controls.Add(_mainMenu);
             MainMenuStrip = _mainMenu;
 
@@ -228,10 +231,16 @@ namespace Desktop.UI.Forms
             {
                 ApplySettings(_settings);
                 await RunPresenterOperation(() => _presenter.InitializeAsync()).ConfigureAwait(true);
-                if (!IsDisposed
+                bool initializedSuccessfully = !IsDisposed
                     && !Disposing
                     && string.IsNullOrEmpty(ErrorTextValue)
-                    && _status.Text == "Connected")
+                    && _status.Text == "Connected";
+                if (initializedSuccessfully)
+                {
+                    await SendPersistedSourceCookiesAsync(_presenter).ConfigureAwait(true);
+                }
+
+                if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
                 {
                     _queueTimer.Start();
                 }
@@ -802,7 +811,8 @@ namespace Desktop.UI.Forms
             out ToolStripMenuItem cancel,
             out ToolStripMenuItem retry,
             out ToolStripMenuItem upstreamCheck,
-            out ToolStripMenuItem diagnostics)
+            out ToolStripMenuItem diagnostics,
+            out ToolStripMenuItem sourceCookies)
         {
             MenuStrip menu = new MenuStrip();
             menu.Name = "主菜单";
@@ -872,6 +882,13 @@ namespace Desktop.UI.Forms
                 null,
                 DiagnosticsClicked);
             diagnosticsMenuItem.AccessibleName = "引擎诊断";
+            ToolStripMenuItem sourceCookiesMenuItem = CreateMenuItem(
+                "SourceCookies",
+                "Cookie 设置",
+                null,
+                SourceCookieClicked);
+            sourceCookiesMenuItem.AccessibleName = "Cookie 设置";
+            toolsMenu.DropDownItems.Add(sourceCookiesMenuItem);
             toolsMenu.DropDownItems.Add(diagnosticsMenuItem);
             ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助(&H)");
             helpMenu.DropDownItems.Add(new ToolStripMenuItem(
@@ -886,6 +903,7 @@ namespace Desktop.UI.Forms
             menu.Items.Add(helpMenu);
             upstreamCheck = upstreamMenuItem;
             diagnostics = diagnosticsMenuItem;
+            sourceCookies = sourceCookiesMenuItem;
             return menu;
         }
 
@@ -986,6 +1004,22 @@ namespace Desktop.UI.Forms
         private void UpstreamCheckClicked(object sender, EventArgs arguments)
         {
             UpstreamCheckRequested?.Invoke(sender, arguments);
+        }
+
+        private void SourceCookieClicked(object sender, EventArgs arguments)
+        {
+            using (SourceCookieForm dialog = new SourceCookieForm(
+                _settings,
+                _settingsStore,
+                new ProtectedSettings(),
+                cookies => _presenter.UpdateSourceCookiesAsync(cookies)))
+            {
+                dialog.ShowDialog(this);
+                if (!string.IsNullOrEmpty(dialog.ResultMessage))
+                {
+                    StatusText = dialog.ResultMessage;
+                }
+            }
         }
 
         private void DiagnosticsClicked(object sender, EventArgs arguments)
@@ -1237,7 +1271,14 @@ namespace Desktop.UI.Forms
                     _launchFolder);
                 candidate.SearchLimitPerSource = _presenter.SearchLimitPerSource;
                 await candidate.InitializeAsync().ConfigureAwait(true);
-                if (string.IsNullOrEmpty(ErrorTextValue) && _status.Text == "Connected")
+                bool initializedSuccessfully = string.IsNullOrEmpty(ErrorTextValue)
+                    && _status.Text == "Connected";
+                if (initializedSuccessfully)
+                {
+                    await SendPersistedSourceCookiesAsync(candidate).ConfigureAwait(true);
+                }
+
+                if (initializedSuccessfully && string.IsNullOrEmpty(ErrorTextValue))
                 {
                     _presenter = candidate;
                     _settings = ReadCurrentSettings();
@@ -1256,6 +1297,21 @@ namespace Desktop.UI.Forms
             get { return _status.ForeColor == Color.Firebrick ? _status.Text : string.Empty; }
         }
 
+        private async Task SendPersistedSourceCookiesAsync(MainPresenter presenter)
+        {
+            if (presenter == null || string.IsNullOrWhiteSpace(_settings.EncryptedSourceCookies))
+            {
+                return;
+            }
+
+            IReadOnlyDictionary<string, string> cookies = new ProtectedSettings()
+                .Unprotect(_settings.EncryptedSourceCookies);
+            if (cookies.Count > 0)
+            {
+                await presenter.UpdateSourceCookiesAsync(cookies, false).ConfigureAwait(true);
+            }
+        }
+
         private AppSettings ReadCurrentSettings()
         {
             return new AppSettings
@@ -1265,6 +1321,7 @@ namespace Desktop.UI.Forms
                 SelectedSourceIds = new List<string>(GetSelectedSourceIds()),
                 DownloadDirectory = _settings.DownloadDirectory,
                 LimitPerSource = _presenter.SearchLimitPerSource,
+                EncryptedSourceCookies = _settings.EncryptedSourceCookies,
                 WindowWidth = Width,
                 WindowHeight = Height
             };
@@ -1318,6 +1375,7 @@ namespace Desktop.UI.Forms
             bool queueActionsEnabled = !_isBusy && _refresh.Visible;
             _upstreamCheckMenu.Enabled = !_isBusy;
             _diagnosticsMenu.Enabled = !_isBusy;
+            _sourceCookiesMenu.Enabled = !_isBusy;
             bool searchCancellationEnabled = _presenter != null
                 && _presenter.CanCancelSearch
                 && _search.Visible;

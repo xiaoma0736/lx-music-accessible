@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -19,6 +19,7 @@ namespace Desktop.UI.Settings
                 "Downloads");
             LimitPerSource = 5;
             SelectedSourceIds = new List<string>();
+            EncryptedSourceCookies = string.Empty;
             WindowWidth = 1100;
             WindowHeight = 760;
         }
@@ -34,6 +35,8 @@ namespace Desktop.UI.Settings
         public string DownloadDirectory { get; set; }
 
         public int LimitPerSource { get; set; }
+
+        public string EncryptedSourceCookies { get; set; }
 
         public int WindowHeight { get; set; }
     }
@@ -165,6 +168,11 @@ namespace Desktop.UI.Settings
             if (string.Equals(result.DownloadDirectory, GetLegacyDefaultDownloadDirectory(), StringComparison.OrdinalIgnoreCase))
             {
                 result.DownloadDirectory = GetDefaultDownloadDirectory();
+            }
+
+            if (result.EncryptedSourceCookies == null)
+            {
+                result.EncryptedSourceCookies = string.Empty;
             }
 
             if (result.SelectedSourceIds == null)

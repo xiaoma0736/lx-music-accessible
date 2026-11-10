@@ -6,7 +6,7 @@ import time
 from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, Header, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .diagnostics import DiagnosticsInfo, build_diagnostics
@@ -224,6 +224,47 @@ def create_app(
             else:
                 unknown_sources.append(source_id)
         return resolved_sources, unknown_sources
+
+    @app.put("/runtime/source-cookies", status_code=204)
+    async def update_source_cookies(
+        request: Request,
+        _: None = Depends(authorized),
+    ) -> Response:
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        if not isinstance(body, dict) or set(body) != {"cookies"} or not isinstance(body["cookies"], dict):
+            raise EngineError(
+                EngineErrorCode.invalid_request,
+                "Cookie request format is invalid.",
+            )
+
+        cookies = body["cookies"]
+        source_metadata = {
+            source.id: source
+            for source in selected_adapter.sources()
+            if source.enabled and source.requires_cookie
+        }
+        if any(
+            source not in source_metadata or not isinstance(cookie, str)
+            for source, cookie in cookies.items()
+        ):
+            raise EngineError(
+                EngineErrorCode.invalid_request,
+                "Unsupported source Cookie.",
+                {"supported_sources": sorted(source_metadata)},
+            )
+
+        selected_adapter.update_source_cookies(cookies)
+        log_event(
+            logger,
+            "runtime.source_cookies_updated",
+            component="runtime",
+            action="replace-source-cookies",
+            cookie_source_count=len(cookies),
+        )
+        return Response(status_code=204)
 
     @app.post("/search")
     def search(request: SearchRequest, _: None = Depends(authorized)):
