@@ -47,6 +47,8 @@ public sealed class EngineProcessHostTests
     {
         public bool IsHealthyResult { get; set; }
 
+        public Queue<bool> IsHealthyResults { get; } = new Queue<bool>();
+
         public int ProbeCallCount { get; private set; }
 
         public Action OnProbe { get; set; }
@@ -54,6 +56,11 @@ public sealed class EngineProcessHostTests
         public bool IsHealthy(string baseUrl, string token)
         {
             ProbeCallCount++;
+            if (IsHealthyResults.Count > 0)
+            {
+                IsHealthyResult = IsHealthyResults.Dequeue();
+            }
+
             if (OnProbe != null)
             {
                 OnProbe();
@@ -116,6 +123,29 @@ public sealed class EngineProcessHostTests
     }
 
     [Fact]
+    public void StartOwned_ReusesHealthyExistingEngineWithoutStartingAnother()
+    {
+        RecordingRunner runner = new RecordingRunner();
+        AppSettings settings = new AppSettings
+        {
+            BaseUrl = "http://127.0.0.1:8765",
+            Token = "secret-token"
+        };
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.IsHealthyResults.Enqueue(true);
+        runner.HandleToReturn = new FakeHandle(false);
+        EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
+
+        List<string> reported = new List<string>();
+        host.StartOwned(reported.Add);
+
+        Assert.Equal(1, prober.ProbeCallCount);
+        Assert.DoesNotContain(
+            runner.Started,
+            startInfo => startInfo.Arguments.IndexOf("uvicorn", StringComparison.Ordinal) >= 0);
+        Assert.Contains("本地引擎已在运行", string.Join(Environment.NewLine, reported));
+    }
+    [Fact]
     public void StartOwned_PassesTokenThroughEnvironmentNotArguments()
     {
         RecordingRunner runner = new RecordingRunner();
@@ -150,14 +180,16 @@ public sealed class EngineProcessHostTests
         RecordingRunner runner = new RecordingRunner();
         FakeHandle handle = new FakeHandle(false);
         runner.HandleToReturn = handle;
-        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.IsHealthyResults.Enqueue(false);
+        prober.IsHealthyResults.Enqueue(true);
         List<string> reported = new List<string>();
         AppSettings settings = new AppSettings { Token = "secret-token" };
         EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
 
         host.StartOwned(reported.Add);
 
-        Assert.Equal(1, prober.ProbeCallCount);
+        Assert.Equal(2, prober.ProbeCallCount);
         Assert.Contains("本地引擎已启动。", reported);
     }
 
@@ -167,17 +199,16 @@ public sealed class EngineProcessHostTests
         RecordingRunner runner = new RecordingRunner();
         TransientExitHandle handle = new TransientExitHandle();
         runner.HandleToReturn = handle;
-        FakeHealthProber prober = new FakeHealthProber
-        {
-            IsHealthyResult = true,
-            OnProbe = delegate { handle.MarkExited(); }
-        };
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.OnProbe = delegate { if (prober.IsHealthyResult) handle.MarkExited(); };
+        prober.IsHealthyResults.Enqueue(false);
+        prober.IsHealthyResults.Enqueue(true);
         AppSettings settings = new AppSettings { Token = "secret-token" };
         EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
 
         Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
 
-        Assert.Equal(1, prober.ProbeCallCount);
+        Assert.Equal(2, prober.ProbeCallCount);
         Assert.Equal(1, handle.KillCallCount);
     }
 
@@ -205,7 +236,8 @@ public sealed class EngineProcessHostTests
         runner.HandlesToReturn.Add(firstHandle);
         runner.HandlesToReturn.Add(secondHandle);
         FakeHealthProber prober = new FakeHealthProber();
-        prober.IsHealthyResult = true;
+        prober.IsHealthyResults.Enqueue(false);
+        prober.IsHealthyResults.Enqueue(true);
         AppSettings settings = new AppSettings { Token = "secret-token" };
         EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
 
@@ -215,6 +247,7 @@ public sealed class EngineProcessHostTests
         Assert.Equal(0, secondHandle.KillCallCount);
 
         prober.IsHealthyResult = false;
+        prober.OnProbe = null;
         Assert.Throws<InvalidOperationException>(() => host.StartOwned(message => { }));
 
         Assert.Equal(1, firstHandle.KillCallCount);
@@ -275,7 +308,10 @@ public sealed class EngineProcessHostTests
                 "MusicDLAccessible",
                 "DeniedDownloads")
         };
-        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.IsHealthyResults.Enqueue(false);
+        prober.IsHealthyResults.Enqueue(true);
+        runner.HandleToReturn = new FakeHandle(false);
         EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
 
         List<string> reported = new List<string>();
@@ -314,7 +350,9 @@ public sealed class EngineProcessHostTests
             Token = "secret-token",
             DownloadDirectory = configured
         };
-        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.IsHealthyResults.Enqueue(false);
+        prober.IsHealthyResults.Enqueue(true);
         EngineProcessHost host = new EngineProcessHost(settings, runner, prober);
 
         host.StartOwned(message => { });

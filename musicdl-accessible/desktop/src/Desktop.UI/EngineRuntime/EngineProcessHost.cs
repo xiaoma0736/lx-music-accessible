@@ -71,6 +71,12 @@ namespace Desktop.UI.EngineRuntime
 
         public void StartOwned(Action<string> report)
         {
+            if (_healthProber.IsHealthy(_settings.BaseUrl, _settings.Token))
+            {
+                report("检测到本地引擎已在运行，将复用该引擎。");
+                return;
+            }
+
             StopOwnedProcess();
 
             string engineRoot = GetEngineRoot();

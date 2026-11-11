@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -106,10 +106,12 @@ public sealed class StartupFormTests
         RecordingRunner runner = new RecordingRunner();
         FakeHandle handle = new FakeHandle(false);
         runner.HandleToReturn = handle;
-        FakeHealthProber prober = new FakeHealthProber { IsHealthyResult = true };
+        FakeHealthProber prober = new FakeHealthProber();
+        prober.IsHealthyResults.Enqueue(false);
+        prober.IsHealthyResults.Enqueue(true);
         EngineProcessHost host = new EngineProcessHost(new AppSettings(), runner, prober);
         StartupForm form = new StartupForm(host);
-        prober.OnProbe = delegate { form.MarkClosedForTests(); };
+        prober.OnProbe = delegate { if (prober.IsHealthyResult) form.MarkClosedForTests(); };
 
         try
         {
@@ -130,10 +132,17 @@ public sealed class StartupFormTests
     {
         public bool IsHealthyResult { get; set; }
 
+        public Queue<bool> IsHealthyResults { get; } = new Queue<bool>();
+
         public Action OnProbe { get; set; }
 
         public bool IsHealthy(string baseUrl, string token)
         {
+            if (IsHealthyResults.Count > 0)
+            {
+                IsHealthyResult = IsHealthyResults.Dequeue();
+            }
+
             if (OnProbe != null)
             {
                 OnProbe();
