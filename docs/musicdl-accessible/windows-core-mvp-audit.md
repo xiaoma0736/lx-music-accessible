@@ -1,171 +1,171 @@
-# MusicDL Accessible Windows Core MVP audit
+# MusicDL Accessible Windows 核心 MVP 审计
 
-**Audit status:** PENDING
-**Audit date:** 2026-11-05
-**Worktree:** `D:\000\codex\.worktrees\musicdl-windows-client`
+**审计状态：** 待执行
+**审计日期：** 2026-11-05
+**工作树：** `D:\000\codex\.worktrees\musicdl-windows-client`
 
-> This is an automation-ready audit template only. The manual NVDA, keyboard-only, High Contrast, and DPI-scaling checks below have **not** been performed and remain **PENDING**. No manual check is claimed as passed.
+> 这只是一份可自动化执行的审计模板。下方的 NVDA、纯键盘、高对比度和 DPI 缩放人工检查**尚未执行**，仍为**待执行**状态。不得声称任何人工检查已通过。
 
-## Result legend
+## 结果说明
 
-| Value | Meaning |
+| 值 | 含义 |
 |---|---|
-| PASS | The tester observed every expected behavior during the recorded run. |
-| FAIL | One or more expected behaviors were absent or wrong. Record the exact defect and blocker. |
-| PENDING | The check has not yet been performed. This is the required initial state for all manual checks. |
-| BLOCKED | The check could not be executed for a stated environmental reason. It does not count as PASS. |
+| 通过 | 测试者在记录的运行中观察到每个预期行为。 |
+| 失败 | 一个或多个预期行为缺失或错误。记录确切缺陷和阻塞原因。 |
+| 待执行 | 检查尚未执行。这是所有人工检查所需的初始状态。 |
+| 阻塞 | 因说明的环境原因无法执行检查。它不计为通过。 |
 
-## Launch prerequisites
+## 启动前置条件
 
-1. Confirm NVDA is already running before the desktop app starts.
-2. Prepare the local Engine MVP with at least one available music source and enough accessible, downloadable search results for at least two selected songs.
-3. Choose a nonempty test keyword that returns at least two downloadable results.
-4. Set a real local token in the current shell without writing it into this document:
-   - PowerShell: `$env:ENGINE_TOKEN = '<enter the local token interactively>'`
-5. Build with `dotnet build WindowsCore.sln -c Debug` from `musicdl-accessible\desktop`.
-6. Start `musicdl-accessible\desktop\src\Desktop.UI\bin\Debug\MusicDLAccessible.exe` directly. Confirm the app reports Python 3.13, environment preparation, engine startup, and readiness through `启动状态` and `启动详细输出`.
-7. Close the desktop app normally and let it stop the engine it owns. If an orphan remains after a failed shutdown, stop only that recorded engine PID, then record the anomaly.
+1. 确认桌面应用启动前 NVDA 已经运行。
+2. 准备本地 Engine MVP，至少有一个可用音源，并有足够的可访问、可下载搜索结果供至少两首歌曲使用。
+3. 选择一个非空测试关键词，且该关键词至少返回两个可下载结果。
+4. 在当前 shell 中设置真实本地 Token，但不要写入本文档：
+   - PowerShell：`$env:ENGINE_TOKEN = '<以交互方式输入本地 Token>'`
+5. 从 `musicdl-accessible\desktop` 使用 `dotnet build WindowsCore.sln -c Debug` 构建。
+6. 直接启动 `musicdl-accessible\desktop\src\Desktop.UI\bin\Debug\MusicDLAccessible.exe`。确认应用通过 `启动状态` 和 `启动详细输出` 报告 Python 3.13、环境准备、引擎启动和就绪状态。
+7. 正常关闭桌面应用，并让它停止自己拥有的引擎。如果关闭失败后仍有孤儿进程，只停止已记录的引擎 PID，然后记录异常。
 
-> `run-engine-and-ui.ps1` remains a developer-only dual-process debugging launcher. It is not the portable startup path used for the manual audit.
+> `run-engine-and-ui.ps1` 仍是仅供开发者的双进程调试启动器。它不是人工审计使用的便携启动路径。
 
-Do not paste the token into this audit or any captured output.
+不要把 Token 粘贴到本审计或任何捕获输出中。
 
-## NVDA-only core workflow checks
+## 仅 NVDA 的核心工作流检查
 
-For every NVDA check, start with NVDA running, use the standard NVDA review and focus commands, and record the NVDA version and synthesis output in notes.
+每次 NVDA 检查都要在 NVDA 运行的情况下开始，使用标准 NVDA 浏览和焦点命令，并在备注中记录 NVDA 版本和语音合成输出。
 
-| ID | Check | Reproduction steps | Expected result | Result | Notes |
+| ID | 检查项 | 复现步骤 | 预期结果 | 结果 | 备注 |
 |---|---|---|---|---|---|
-| NV-00 | Portable startup is perceivable | Start the app with NVDA running, review startup status and output, then wait for the main window. | NVDA can read each startup stage, the error reason on failure, and the `引擎已就绪。` state before the main form opens. | PENDING |  |
-| NV-01 | Initial controls are perceivable | Start NVDA, launch the app, press `Tab` repeatedly from the first control, then use `Shift+Tab`; use NVDA review commands for every visible control. | NVDA announces `引擎地址`, `访问令牌`, `连接测试`, `关键词`, `音源`, `搜索`, and `搜索结果` in workflow order without reading unlabeled controls or non-tab-stop layout text as actionable controls. | PENDING |  |
-| NV-02 | Base URL and token entry are perceivable | In `引擎地址`, enter `http://127.0.0.1:8765`; move to `访问令牌`, enter the local token, then use NVDA current-line/current-field commands. | NVDA announces each field and confirms that the token field is masked. It does not speak the token value during normal typed-echo suppression or field review. | PENDING |  |
-| NV-03 | Successful connection is perceivable | Activate `连接测试` with `Enter` or `Space` while the engine is running. Listen for the result. | NVDA perceives `连接成功`; visible status shows the same success; focus stays in a predictable place. Settings are saved only after health succeeds. | PENDING |  |
-| NV-04 | Search focus and activation are perceivable | Press `Ctrl+L`; listen for focus movement, type the prepared keyword, then press `Ctrl+Enter`. | NVDA announces focus on `关键词` and then the search progress and completion/error status. The search starts only on activation, not from focus movement. | PENDING |  |
-| NV-05 | Search result columns are perceivable | Move focus to `搜索结果`, select a row, then use NVDA table navigation to read every cell. Read 标题, 歌手, 专辑, 音源, 音质, and 时长 for the same row. | NVDA reads every required column and a meaningful value (including an explicit empty-value presentation where applicable) for at least one result. | PENDING |  |
-| NV-06 | One result can be queued | Select one search result, activate `添加到下载队列` or `Ctrl+D`, and listen to the status. | NVDA perceives the add-to-queue result; the status identifies success or a readable failure; focus does not jump unpredictably. | PENDING |  |
-| NV-07 | Multiple results can be batch queued | Return to search results, select a second result in addition to the first, then activate `添加到下载队列` or `Ctrl+D`. | NVDA perceives the batch-add result and the status identifies the intended batch behavior or a readable failure. | PENDING |  |
-| NV-08 | Queue identity, status, and progress are perceivable | Switch the view to `下载队列`, select a task, and use NVDA table navigation to read 标题, 音源, 状态, 进度, 已下载, and 失败原因. | NVDA reads queue identity and state; unknown progress is presented as `进度未知`, not as an empty cell; status/progress changes are perceivable. | PENDING |  |
-| NV-09 | Cancel is perceivable | With a queued or downloading task selected in queue view, activate `取消任务` or `Ctrl+Delete`. | NVDA perceives the cancellation result; queue status changes to a readable canceled state or exposes a readable engine error. | PENDING |  |
-| NV-10 | Retry is perceivable | Obtain or identify a failed task, select it in queue view, then activate `重试任务` or `Ctrl+R`. | NVDA perceives the retry result; the task changes to a valid retry state or exposes a readable engine error. | PENDING |  |
-| NV-11 | Engine-loss failure is visible and perceivable | Repeat an explicit operation after stopping the engine process. Confirm visible status, then restart the engine and retry. | The failure is both visible with a readable engine error/code and perceivable through NVDA; recovery after restart is also perceivable. | PENDING |  |
-| NV-12 | Dialog and focus closure are predictable | Open and close every available dialog and view, including the menu and queue/search transitions, using keyboard only. | `Esc` closes or leaves a menu/dialog predictably, focus returns to an identifiable control, and closing does not launch background work or lose the status context. | PENDING |  |
+| NV-00 | 便携启动可感知 | 在 NVDA 运行时启动应用，查看启动状态和输出，然后等待主窗口。 | NVDA 能读取每个启动阶段、失败时的错误原因，以及主窗体打开前的 `引擎已就绪。` 状态。 | 待执行 |  |
+| NV-01 | 初始控件可感知 | 启动 NVDA 和应用，从第一个控件反复按 `Tab`，再使用 `Shift+Tab`；对每个可见控件使用 NVDA 浏览命令。 | NVDA 按工作流顺序播报 `引擎地址`、`访问令牌`、`连接测试`、`关键词`、`音源`、`搜索` 和 `搜索结果`，不会把未命名控件或非 Tab 停靠布局文本读作可操作控件。 | 待执行 |  |
+| NV-02 | 基础 URL 和 Token 输入可感知 | 在 `引擎地址` 输入 `http://127.0.0.1:8765`；移动到 `访问令牌`，输入本地 Token，然后使用 NVDA 当前行/当前字段命令。 | NVDA 播报每个字段，并确认 Token 字段已遮蔽。在正常输入回显抑制或字段浏览时，它不朗读 Token 值。 | 待执行 |  |
+| NV-03 | 连接成功可感知 | 引擎运行时用 `Enter` 或 `Space` 激活 `连接测试`，并听取结果。 | NVDA 可感知 `连接成功`；可见状态显示相同成功；焦点保持在可预测位置。只有健康检查成功后才保存设置。 | 待执行 |  |
+| NV-04 | 搜索焦点与激活可感知 | 按 `Ctrl+L`；听取焦点移动，输入准备好的关键词，然后按 `Ctrl+Enter`。 | NVDA 播报焦点在 `关键词`，然后播报搜索进度和完成/错误状态。搜索只在激活时开始，而不是因焦点移动开始。 | 待执行 |  |
+| NV-05 | 搜索结果列可感知 | 将焦点移动到 `搜索结果`，选择一行，然后使用 NVDA 表格导航读取每个单元格。读取同一行的标题、歌手、专辑、音源、音质和时长。 | NVDA 至少读取一条结果的每个必需列和有意义的值（如适用，包括明确的空值表示）。 | 待执行 |  |
+| NV-06 | 单条结果可加入队列 | 选择一条搜索结果，激活 `添加到下载队列` 或 `Ctrl+D`，并听取状态。 | NVDA 可感知加入队列结果；状态标识成功或可读失败；焦点不会意外跳转。 | 待执行 |  |
+| NV-07 | 多条结果可批量加入队列 | 返回搜索结果，在第一条之外再选择第二条，然后激活 `添加到下载队列` 或 `Ctrl+D`。 | NVDA 可感知批量加入结果，状态标识预期的批量行为或可读失败。 | 待执行 |  |
+| NV-08 | 队列身份、状态和进度可感知 | 切换视图到 `下载队列`，选择任务，并使用 NVDA 表格导航读取标题、音源、状态、进度、已下载和失败原因。 | NVDA 读取队列身份和状态；未知进度显示为 `进度未知`，而不是空单元格；状态/进度变化可感知。 | 待执行 |  |
+| NV-09 | 取消可感知 | 在队列视图中选择排队中或下载中的任务，激活 `取消任务` 或 `Ctrl+Delete`。 | NVDA 可感知取消结果；队列状态变为可读的已取消状态，或暴露可读引擎错误。 | 待执行 |  |
+| NV-10 | 重试可感知 | 获取或识别失败任务，在队列视图中选择它，然后激活 `重试任务` 或 `Ctrl+R`。 | NVDA 可感知重试结果；任务变为有效重试状态，或暴露可读引擎错误。 | 待执行 |  |
+| NV-11 | 引擎丢失失败可见且可感知 | 停止引擎进程后重复一个显式操作。确认可见状态，然后重启引擎并重试。 | 失败既以可读引擎错误/码可见，又可通过 NVDA 感知；重启后的恢复也可感知。 | 待执行 |  |
+| NV-12 | 对话框和焦点关闭可预测 | 仅用键盘打开并关闭每个可用对话框和视图，包括菜单和队列/搜索切换。 | `Esc` 可预测地关闭或离开菜单/对话框，焦点返回到可识别控件；关闭不会启动后台工作或丢失状态上下文。 | 待执行 |  |
 
-## Keyboard-only workflow checks
+## 纯键盘工作流检查
 
-Perform these checks with the mouse/touch unavailable, not merely unused. Record any workaround separately; a workaround that depends on the mouse is FAIL.
+执行这些检查时，鼠标/触摸必须不可用，而不仅仅是未使用。单独记录任何变通方法；依赖鼠标的变通方法计为失败。
 
-| ID | Check | Reproduction steps | Expected result | Result | Notes |
+| ID | 检查项 | 复现步骤 | 预期结果 | 结果 | 备注 |
 |---|---|---|---|---|---|
-| KB-01 | Full core workflow without mouse | Using only keyboard, connect, search, review results, add one result, add a second result for batch add, open queue, refresh, cancel a queued/downloading task, retry a failed task, and close the app. | The entire Windows Core MVP workflow completes without mouse interaction and with readable status after every explicit action. | PENDING |  |
-| KB-02 | Menu keyboard model | Press `Alt`, close it, press `F10`, then navigate the menu with arrow keys; use `Enter` and `Space` where applicable and `Esc` to leave. | Both `Alt` and `F10` reach the main menu natively; arrows change selection, activation keys activate only the selected item, and `Esc` exits without triggering adjacent actions. | PENDING |  |
-| KB-03 | Tab and reverse-tab traversal | Move through the whole app with `Tab`, then repeat with `Shift+Tab`. Compare the order against the documented workflow order. | Traversal covers actionable controls in the intended order and does not stop on layout panels, group boxes, labels, hidden controls, or the noninteractive status label. | PENDING |  |
-| KB-04 | Required action shortcuts | Exercise `Ctrl+L`, `Ctrl+Enter`, `Ctrl+D`, `F5`, `Ctrl+Delete`, and `Ctrl+R` in their correct views; also try each shortcut in the other workflow view and during a busy operation. | Each shortcut performs only its intended enabled action; inappropriate shortcuts are unavailable in the other view and all action shortcuts are disabled while busy. | PENDING |  |
-| KB-05 | Focus and list selection never trigger network work | Start the app and repeatedly move focus with `Tab`, arrows, `Alt`, and `Esc`; change list selection and checked sources without pressing an action control; wait through at least two poll intervals. | No search, add, cancel, retry, refresh-on-selection, or connection request starts from focus, selection, or navigation. Only an explicit action or the active queue poll occurs. | PENDING |  |
-| KB-06 | Polling does not steal focus | Start a queue poll, focus a known control, and wait through several updates while using arrow/table navigation. | Poll updates do not move keyboard focus, dismiss a menu, reset selection, or interrupt a drag-free keyboard operation. | PENDING |  |
-| KB-07 | Status and errors are keyboard-accessible | Trigger success, ordinary progress, cancellation, retry, and engine-loss states without a mouse; inspect status by keyboard and review commands. | Each state has visible, readable status text, and errors expose a meaningful engine message or code rather than only a generic dialog. | PENDING |  |
+| KB-01 | 无鼠标完成完整核心流程 | 仅使用键盘完成连接、搜索、查看结果、加入一条结果、再加第二条以批量加入、打开队列、刷新、取消排队中/下载中任务、重试失败任务，以及关闭应用。 | 整个 Windows 核心 MVP 工作流在没有鼠标交互的情况下完成，并且每次显式动作后状态可读。 | 待执行 |  |
+| KB-02 | 菜单键盘模型 | 按 `Alt` 后关闭，按 `F10`，再用方向键导航菜单；在适用处使用 `Enter` 和 `Space`，并使用 `Esc` 离开。 | `Alt` 和 `F10` 都原生进入主菜单；方向键改变选择，激活键只激活选中项，`Esc` 退出且不触发相邻动作。 | 待执行 |  |
+| KB-03 | Tab 与反向 Tab 遍历 | 使用 `Tab` 遍历整个应用，再用 `Shift+Tab` 重复。将顺序与文档化工作流顺序比较。 | 遍历覆盖预期顺序中的可操作控件，不会停在布局面板、分组框、标签、隐藏控件或非交互状态标签上。 | 待执行 |  |
+| KB-04 | 所需动作快捷键 | 在正确视图中练习 `Ctrl+L`、`Ctrl+Enter`、`Ctrl+D`、`F5`、`Ctrl+Delete` 和 `Ctrl+R`；也在另一个工作流视图和忙碌操作期间尝试每个快捷键。 | 每个快捷键只执行其预期且已启用的动作；在另一个视图中不适当的快捷键不可用，忙碌期间所有动作快捷键禁用。 | 待执行 |  |
+| KB-05 | 焦点和列表选择绝不触发网络工作 | 启动应用，反复使用 `Tab`、方向键、`Alt` 和 `Esc` 移动焦点；不按动作控件就更改列表选择和已选音源；等待至少两个轮询间隔。 | 焦点、选择或导航不会启动搜索、加入、取消、重试、因选择刷新或连接请求。只有显式动作或活动队列轮询发生。 | 待执行 |  |
+| KB-06 | 轮询不抢夺焦点 | 启动队列轮询，聚焦已知控件，并使用方向键/表格导航等待多次更新。 | 轮询更新不移动键盘焦点、不关闭菜单、不重置选择，也不中断无需拖拽的键盘操作。 | 待执行 |  |
+| KB-07 | 状态和错误可通过键盘访问 | 不用鼠标触发成功、普通进度、取消、重试和引擎丢失状态；通过键盘和浏览命令检查状态。 | 每个状态都有可见且可读的状态文本；错误暴露有意义的引擎消息或错误码，而不是只显示通用对话框。 | 待执行 |  |
 
-## High-contrast check
+## 高对比度检查
 
-| ID | Check | Reproduction steps | Expected result | Result | Notes |
+| ID | 检查项 | 复现步骤 | 预期结果 | 结果 | 备注 |
 |---|---|---|---|---|---|
-| HC-01 | Windows High Contrast remains usable | Activate Windows High Contrast before launching the app; complete connection, search, result review, queue, progress, cancel, retry, and error display by keyboard and NVDA. | Text, focus indicators, menu state, selection, buttons, list cells, and status colors remain visible and distinguishable; the app does not render invisible or clipped content in High Contrast. | PENDING |  |
+| HC-01 | Windows 高对比度保持可用 | 启动应用前激活 Windows 高对比度；用键盘和 NVDA 完成连接、搜索、结果查看、队列、进度、取消、重试和错误显示。 | 文本、焦点指示器、菜单状态、选择、按钮、列表单元格和状态颜色保持可见且可区分；应用在高对比度下不渲染不可见或裁剪的内容。 | 待执行 |  |
 
-## DPI scaling checks
+## DPI 缩放检查
 
-Repeat launch, connection, search, result and queue review, action status, and error display at each setting. Sign out/in or restart the app as Windows requires, and record the display scale plus physical resolution.
+在每个设置下重复启动、连接、搜索、结果和队列查看、动作状态以及错误显示。按 Windows 要求注销/登录或重启应用，并记录显示缩放和物理分辨率。
 
-| ID | Check | Reproduction steps | Expected result | Result | Notes |
+| ID | 检查项 | 复现步骤 | 预期结果 | 结果 | 备注 |
 |---|---|---|---|---|---|
-| DPI-125 | 125% scaling remains usable | Set Windows display scaling to 125%, launch the app, exercise the full core workflow, resize the window within its minimum size, and inspect every control and list column. | Text and controls scale coherently; controls and columns remain reachable by keyboard and perceivable by NVDA; no text or action is clipped, overlapped, or unreachable. | PENDING |  |
-| DPI-150 | 150% scaling remains usable | Set Windows display scaling to 150%, launch the app, exercise the full core workflow, resize the window within its minimum size, and inspect every control and list column. | Text and controls scale coherently; controls and columns remain reachable by keyboard and perceivable by NVDA; no text or action is clipped, overlapped, or unreachable. | PENDING |  |
+| DPI-125 | 125% 缩放保持可用 | 将 Windows 显示缩放设为 125%，启动应用，执行完整核心流程，在最小尺寸范围内调整窗口，并检查每个控件和列表列。 | 文本和控件一致缩放；控件和列仍可通过键盘访问并可被 NVDA 感知；没有文本或动作被裁剪、重叠或不可达。 | 待执行 |  |
+| DPI-150 | 150% 缩放保持可用 | 将 Windows 显示缩放设为 150%，启动应用，执行完整核心流程，在最小尺寸范围内调整窗口，并检查每个控件和列表列。 | 文本和控件一致缩放；控件和列仍可通过键盘访问并可被 NVDA 感知；没有文本或动作被裁剪、重叠或不可达。 | 待执行 |  |
 
-## Windows Core MVP Definition of Done
+## Windows 核心 MVP 完成定义
 
-| ID | Requirement | Evidence required | Result | Notes |
+| ID | 要求 | 所需证据 | 结果 | 备注 |
 |---|---|---|---|---|
-| DOD-01 | `dotnet build WindowsCore.sln -c Debug` succeeds. | Exit code `0`; build summary `已成功生成。`, `0 个警告`, `0 个错误` in the Automated verification section. | PASS |  |
-| DOD-02 | `dotnet test WindowsCore.sln -c Debug` passes with zero failures. | Exit code `0`; 4 + 20 + 79 = 103 passed, 0 failed, 0 skipped in the Automated verification section. | PASS |  |
-| DOD-03 | App starts with .NET Framework 4.8 WinForms. | Launch the built `MusicDLAccessible.exe` directly and record a successful manual startup. | PENDING |  |
-| DOD-04 | Health, sources, search, add download, queue, cancel, retry, and polling work against Engine MVP. | Execute the complete manual core workflow and record every result above. | PENDING |  |
-| DOD-05 | No network work is triggered by focus movement, list selection, or polling. | Record KB-05 and KB-06. | PENDING |  |
-| DOD-06 | Token is masked and not logged. | Confirm token masking during entry/review and inspect visible output plus app/log output without finding the token. | PENDING |  |
-| DOD-07 | NVDA can complete the entire core workflow. | All NV-00 through NV-12 are PASS with no open blocker. | PENDING |  |
-| DOD-08 | Keyboard-only workflow passes without mouse. | All KB-01 through KB-07 are PASS with no open blocker. | PENDING |  |
-| DOD-09 | High Contrast and DPI scaling checks pass. | HC-01, DPI-125, and DPI-150 are PASS. | PENDING |  |
-| DOD-10 | Manual NVDA audit is recorded with no open blockers. | Every manual row has PASS (or an explicitly fixed and retested FAIL) and no unresolved blocker. | PENDING |  |
+| DOD-01 | `dotnet build WindowsCore.sln -c Debug` 成功。 | 退出码 `0`；自动化验证部分显示构建摘要 `已成功生成。`、`0 个警告`、`0 个错误`。 | 通过 |  |
+| DOD-02 | `dotnet test WindowsCore.sln -c Debug` 零失败通过。 | 退出码 `0`；自动化验证部分显示 4 + 20 + 79 = 103 通过，0 失败，0 跳过。 | 通过 |  |
+| DOD-03 | 应用以 .NET Framework 4.8 WinForms 启动。 | 直接启动构建出的 `MusicDLAccessible.exe`，并记录成功的人工启动。 | 待执行 |  |
+| DOD-04 | Health、sources、搜索、加入下载、队列、取消、重试和轮询在 Engine MVP 上工作。 | 执行完整人工核心流程，并记录上述每个结果。 | 待执行 |  |
+| DOD-05 | 焦点移动、列表选择或轮询不触发网络工作。 | 记录 KB-05 和 KB-06。 | 待执行 |  |
+| DOD-06 | Token 已遮蔽且未被记录。 | 在输入/查看时确认 Token 遮蔽，并检查可见输出和应用/日志输出且找不到 Token。 | 待执行 |  |
+| DOD-07 | NVDA 能完成整个核心流程。 | NV-00 到 NV-12 全部通过，且没有未解决阻塞。 | 待执行 |  |
+| DOD-08 | 纯键盘工作流不使用鼠标通过。 | KB-01 到 KB-07 全部通过，且没有未解决阻塞。 | 待执行 |  |
+| DOD-09 | 高对比度和 DPI 缩放检查通过。 | HC-01、DPI-125 和 DPI-150 通过。 | 待执行 |  |
+| DOD-10 | 已记录人工 NVDA 审计且没有未解决阻塞。 | 每个人工行都为通过（或明确修复并复测的失败），且没有未解决阻塞。 | 待执行 |  |
 
-## Automated verification
+## 自动化验证
 
-The commands below are the automation-ready checks. Manual audit completion is still required after they run.
+以下命令是可自动化执行的检查。运行后仍需完成人工审计。
 
-| Command | Working directory | Exit code | Exact result | Status |
+| 命令 | 工作目录 | 退出码 | 实际结果 | 状态 |
 |---|---|---:|---|---|
-| `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:01.89` | PASS |
-| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64). `Desktop.Models.Tests.dll`: `已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 36 ms`; `Desktop.ApiClient.Tests.dll`: `已通过! - 失败: 0，通过: 20，已跳过: 0，总计: 20，持续时间: 66 ms`; `Desktop.Presentation.Tests.dll`: `已通过! - 失败: 0，通过: 79，已跳过: 0，总计: 79，持续时间: 2 s` | PASS |
+| `dotnet build WindowsCore.sln -c Debug` | `musicdl-accessible/desktop` | 0 | `已成功生成。` / `0 个警告` / `0 个错误` / `已用时间 00:00:01.89` | 通过 |
+| `dotnet test WindowsCore.sln -c Debug --no-build` | `musicdl-accessible/desktop` | 0 | VSTest 17.11.1 (x64)。`Desktop.Models.Tests.dll`：`已通过! - 失败: 0，通过: 4，已跳过: 0，总计: 4，持续时间: 36 ms`；`Desktop.ApiClient.Tests.dll`：`已通过! - 失败: 0，通过: 20，已跳过: 0，总计: 20，持续时间: 66 ms`；`Desktop.Presentation.Tests.dll`：`已通过! - 失败: 0，通过: 79，已跳过: 0，总计: 79，持续时间: 2 s` | 通过 |
 
-## Blockers
+## 阻塞项
 
-| ID | Related checks | Description | Owner | Status |
+| ID | 相关检查 | 描述 | 负责人 | 状态 |
 |---|---|---|---|---|
-| None yet | — | No blocker has been created because manual checks have not yet run. | — | PENDING |
+| 暂无 | — | 人工检查尚未运行，因此尚未创建阻塞项。 | — | 待执行 |
 
-## Release sign-off
+## 发布签署
 
-| Role | Name / reviewer | Date | Decision | Signature or evidence |
+| 角色 | 姓名 / 审查者 | 日期 | 决定 | 签名或证据 |
 |---|---|---|---|---|
-| Windows accessibility tester | PENDING | PENDING | PENDING | PENDING |
-| Product/release reviewer | PENDING | PENDING | PENDING | PENDING |
+| Windows 无障碍测试者 | 待定 | 待定 | 待定 | 待定 |
+| 产品 / 发布审查者 | 待定 | 待定 | 待定 | 待定 |
 
-**Release readiness:** PENDING. Do not treat Windows Core MVP as complete until every manual check is PASS, every blocker is closed, and the automated commands remain green.
+**发布就绪：** 待定。在每个人工检查都通过、每个阻塞项都关闭，并且自动化命令保持绿色之前，不要认为 Windows 核心 MVP 已完成。
 
-## 2026-11-10 Phase 2 final audit addendum
+## 2026-11-10 Phase 2 最终审计补充
 
-This dated addendum records the Phase 2 audit of `release/final-audit` at `e1cc7eab2ec7cccfbf24d109a9cbd7024ff9b94a`. The Phase 1 template/results above remain part of the historical record and were not rewritten.
+本带日期的补充记录了 `release/final-audit` 在 `e1cc7eab2ec7cccfbf24d109a9cbd7024ff9b94a` 的 Phase 2 审计。上方 Phase 1 模板/结果仍是历史记录的一部分，没有被重写。
 
-**Phase 2 status:** **PARTIAL PASS / NOT RELEASE CERTIFIED.** Implementation and automated criteria pass, but explicit manual accessibility blockers remain. Full evidence is recorded in `windows-phase2-usability-verification.md`.
+**Phase 2 状态：** **部分通过 / 未通过发布认证。** 实现和自动化标准通过，但明确的人工无障碍阻塞项仍存在。完整证据记录在 `windows-phase2-usability-verification.md`。
 
-### Automated result
+### 自动化结果
 
-| Command | Exit | Exact result | Status |
+| 命令 | 退出码 | 实际结果 | 状态 |
 |---|---:|---|---|
-| `engine\.venv\Scripts\python.exe -m pytest -q` from `musicdl-accessible/engine` | 0 | 202/202 passed; 1 pre-existing third-party FastAPI/TestClient deprecation warning | PASS |
-| `dotnet build WindowsCore.sln -c Release` from `musicdl-accessible/desktop` | 0 | 0 warnings / 0 errors | PASS |
-| `dotnet test WindowsCore.sln -c Release --no-build` from `musicdl-accessible/desktop` | 0 | 250/250 passed; 0 failed; 0 skipped | PASS |
+| 从 `musicdl-accessible/engine` 运行 `engine\.venv\Scripts\python.exe -m pytest -q` | 0 | 202/202 通过；1 个既有第三方 FastAPI/TestClient deprecation warning | 通过 |
+| 从 `musicdl-accessible/desktop` 运行 `dotnet build WindowsCore.sln -c Release` | 0 | 0 个警告 / 0 个错误 | 通过 |
+| 从 `musicdl-accessible/desktop` 运行 `dotnet test WindowsCore.sln -c Release --no-build` | 0 | 250/250 通过；0 失败；0 跳过 | 通过 |
 
-### Phase 2 manual/evidence result
+### Phase 2 人工 / 证据结果
 
-| Phase 2 area | Result | Notes |
+| Phase 2 领域 | 结果 | 备注 |
 |---|---|---|
-| Portable Release startup | PASS | Release app and owned engine started successfully. |
-| UIA/MSAA structure | PASS | Main controls, source progress, queue columns, diagnostics, Cookie/proxy dialogs, accessible names/labels/states; token/Cookie/proxy inputs masked or non-value-exposing. |
-| Diagnostics | PASS | 20 normalized fields; copy action copied 648 characters; no token/Cookie/proxy credential; safe log paths only. |
-| Cookie dialog/persistence | PASS | Masked QQ音乐 input, local-only warning, save/clear succeeded; only `EncryptedSourceCookies`, no synthetic plaintext. |
-| Proxy dialog/persistence | PASS | Disabled dependent fields in none mode; HTTP enabled fields; exact restart-required save message; clear succeeded; only `EncryptedProxyConfiguration`, no synthetic host/user/password. |
-| Real search/cancel | PASS | 5 stable IDs; exact `取消中：3/5 个音源完成，已找到 27 条结果。` and final `搜索已取消：5/5 个音源完成，已找到 27 条结果。`; pre-cancel results preserved. Another run completed exactly `搜索完成：5/5 个音源完成，找到 47 条结果。` |
-| Real download/open folder | PASS | Qianqian task reached 100%; 37,273,296 bytes downloaded of 37,056,208 total; file available; Explorer selected, but did not launch, the audio file. |
-| Log/token privacy | PASS | Engine logs lacked synthetic audit values and exposed only counts/booleans for Cookie/proxy events. Real settings migrated to `EncryptedToken`; plaintext `Token` key removed. |
-| Evidence-assisted keyboard workflow | PASS | Menu/dialog navigation, progress/cancel/download/open-folder behavior was supported by observed UIA/MSAA/window evidence. Human keyboard-only confirmation is still required. |
-| Physical `Ctrl+Shift+C` | BLOCKED | Menu item was enabled during running search and automated activation is covered, but two independent physical SendInput/keybd_event attempts did not reach the app. |
-| NVDA | PARTIAL PASS | Initialized and actually spoke startup/queue/menu text in its debug log; full workflow blocked by a third-party plugin-update modal plus need for human perception. |
-| Narrator | BLOCKED | Process present, but no human speech confirmation/full workflow evidence. |
-| High Contrast | BLOCKED | Requires user-approved global appearance change and human visual confirmation. |
-| 100/125/150% DPI | BLOCKED | Requires user-approved global scaling changes and human visual confirmation. |
+| Release 便携启动 | 通过 | Release 应用及其拥有的引擎成功启动。 |
+| UIA/MSAA 结构 | 通过 | 主控件、音源进度、队列列、诊断、Cookie/代理对话框均有可访问名称/标签/状态；Token/Cookie/代理输入已遮蔽或不暴露值。 |
+| 诊断 | 通过 | 20 个规范化字段；复制动作复制 648 个字符；没有 Token/Cookie/代理凭据；只有安全日志路径。 |
+| Cookie 对话框 / 持久化 | 通过 | QQ音乐输入遮蔽，本机使用警告可读，保存/清除成功；只有 `EncryptedSourceCookies`，没有合成明文。 |
+| 代理对话框 / 持久化 | 通过 | none 模式禁用相关字段；HTTP 启用字段；保存提示准确要求重启；清除成功；只有 `EncryptedProxyConfiguration`，没有合成主机/用户/密码。 |
+| 真实搜索 / 取消 | 通过 | 5 个稳定 ID；确切显示 `取消中：3/5 个音源完成，已找到 27 条结果。`，最终 `搜索已取消：5/5 个音源完成，已找到 27 条结果。`；取消前结果保留。另一次运行完成于 `搜索完成：5/5 个音源完成，找到 47 条结果。` |
+| 真实下载 / 打开文件夹 | 通过 | 千千任务达到 100%；总大小 37,056,208 字节，下载 37,273,296 字节；文件可用；Explorer 选中但没有启动音频文件。 |
+| 日志 / Token 隐私 | 通过 | 引擎日志没有合成审计值；Cookie/代理事件只暴露计数/布尔值。真实设置迁移到 `EncryptedToken`，明文 `Token` 键移除。 |
+| 有证据辅助的键盘工作流 | 通过 | 菜单/对话框导航、进度/取消/下载/打开文件夹行为由观察到的 UIA/MSAA/窗口证据支持。仍需要人工纯键盘确认。 |
+| 实体 `Ctrl+Shift+C` | 阻塞 | 搜索运行期间菜单项启用，自动化激活已覆盖，但两次独立的物理 SendInput/keybd_event 尝试未送达应用。 |
+| NVDA | 部分通过 | 已初始化，调试日志显示其确实朗读了启动/队列/菜单文本；完整流程被第三方插件更新模态框和人工感知需求阻塞。 |
+| Narrator | 阻塞 | 进程存在，但没有人工语音确认/完整流程证据。 |
+| 高对比度 | 阻塞 | 需要用户批准的全局外观更改和人工视觉确认。 |
+| 100/125/150% DPI | 阻塞 | 需要用户批准的全局缩放更改和人工视觉确认。 |
 
-### Phase 2 blockers to certification
+### Phase 2 认证阻塞项
 
-1. Human keyboard-only completion of the complete workflow.
-2. Physical `Ctrl+Shift+C` delivery confirmation on an environment where injected keys reach the app.
-3. Full NVDA workflow with the third-party update modal resolved and human perception recorded.
-4. Narrator speech and workflow confirmation.
-5. Human-confirmed High Contrast at the approved system appearance.
-6. Human-confirmed 100%, 125%, and 150% DPI at approved global scales.
+1. 人工使用纯键盘完成完整流程。
+2. 在注入按键可送达应用的环境中确认实体 `Ctrl+Shift+C` 送达。
+3. 解决第三方更新模态框后，完成完整 NVDA 流程并记录人工感知。
+4. Narrator 语音和流程确认。
+5. 在批准的系统外观下完成人工确认的高对比度。
+6. 在批准的全局缩放下完成人工确认的 100%、125% 和 150% DPI。
 
-### Phase 2 release decision
+### Phase 2 发布决定
 
-| Role | Date | Decision | Evidence |
+| 角色 | 日期 | 决定 | 证据 |
 |---|---|---|---|
-| Phase 2 functional/automation audit | 2026-11-10 | PASS | Exact totals and functional evidence above. |
-| Phase 2 accessibility certification | 2026-11-10 | NOT CERTIFIED | Keyboard-only, NVDA, Narrator, High Contrast, and DPI blockers above. |
-| Phase 2 release verdict | 2026-11-10 | **PARTIAL PASS / NOT RELEASE CERTIFIED** | Automated implementation criteria pass; certification blockers remain. |
+| Phase 2 功能 / 自动化审计 | 2026-11-10 | 通过 | 上方的确切总数和功能证据。 |
+| Phase 2 无障碍认证 | 2026-11-10 | 未认证 | 上方纯键盘、NVDA、Narrator、高对比度和 DPI 阻塞。 |
+| Phase 2 发布结论 | 2026-11-10 | **部分通过 / 未通过发布认证** | 自动化实现标准通过；认证阻塞项仍存在。 |
 
-Known constraints remain: no claim of support for every upstream source; sources may fail or be slow; only QQ音乐 Cookie capability; proxy requires app restart; cooperative cancellation may wait for in-flight HTTP futures; personal/noncommercial use; no public redistribution artifact.
+已知约束仍然存在：不声称支持每个上游音源；音源可能失败或缓慢；只有 QQ音乐 Cookie 能力；代理需要重启应用；协作式取消可能等待进行中的 HTTP future；仅供个人/非商业使用；未产生公开发布制品。

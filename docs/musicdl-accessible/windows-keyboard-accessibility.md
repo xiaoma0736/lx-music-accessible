@@ -1,36 +1,36 @@
-﻿# MusicDL Windows keyboard accessibility
+# MusicDL Windows 键盘无障碍说明
 
-The Windows Core MVP is keyboard-first and screen-reader-first. Actions run only when the user activates a visible button, menu item, or shortcut. Selecting or moving focus in a list never searches, downloads, refreshes, cancels, or retries.
+Windows 核心 MVP 是键盘优先且读屏器优先的应用。只有当用户激活可见按钮、菜单项或快捷键时，动作才会执行。在列表中选择条目或移动焦点，永远不会触发搜索、下载、刷新、取消或重试。
 
-## Portable startup
+## 便携启动
 
-1. Start `MusicDLAccessible.exe`. NVDA or Narrator may already be running.
-2. Review `启动状态`, then review `启动详细输出` with the screen reader reading commands.
-3. If initialization fails, press `Tab` to `重试启动引擎` and activate it with `Enter` or `Space`.
-4. After `引擎已就绪。`, the main window opens and focus enters its normal `Tab` order.
+1. 启动 `MusicDLAccessible.exe`。NVDA 或 Narrator 可能已经在运行。
+2. 查看 `启动状态`，然后使用读屏器逐段查看 `启动详细输出`。
+3. 如果初始化失败，按 `Tab` 移动到 `重试启动引擎`，并用 `Enter` 或 `Space` 激活。
+4. 出现 `引擎已就绪。` 后，主窗口会打开，焦点进入正常的 `Tab` 顺序。
 
-## Shortcut map
+## 快捷键表
 
-| Action | Shortcut |
+| 动作 | 快捷键 |
 |---|---|
-| Focus keyword | `Ctrl+L` |
-| Search | `Ctrl+Enter` |
-| Add selected to queue | `Ctrl+D` |
-| Refresh queue | `F5` |
-| Cancel selected task | `Ctrl+Delete` |
-| Retry selected task | `Ctrl+R` |
-| Main menu | `Alt` or `F10` |
+| 聚焦关键词 | `Ctrl+L` |
+| 搜索 | `Ctrl+Enter` |
+| 将选中项加入队列 | `Ctrl+D` |
+| 刷新队列 | `F5` |
+| 取消选中任务 | `Ctrl+Delete` |
+| 重试选中任务 | `Ctrl+R` |
+| 主菜单 | `Alt` 或 `F10` |
 
-`Ctrl+L`, `Ctrl+Enter`, `Ctrl+D`, `F5`, `Ctrl+Delete`, and `Ctrl+R` are bound through `ToolStripMenuItem.ShortcutKeys`. The classic Windows menu keys `Alt` and `F10` remain native and are not overridden.
+`Ctrl+L`、`Ctrl+Enter`、`Ctrl+D`、`F5`、`Ctrl+Delete` 和 `Ctrl+R` 通过 `ToolStripMenuItem.ShortcutKeys` 绑定。经典 Windows 菜单键 `Alt` 和 `F10` 保持原生行为，未被覆盖。
 
-Shortcut availability follows the active workflow and the busy state: focus, search, and add are enabled in search view; refresh, cancel, and retry are enabled in queue view; all action shortcuts are disabled during a busy operation. This prevents a shortcut from operating a hidden control or starting concurrent work.
+快捷键可用性跟随当前工作流和忙碌状态：聚焦、搜索和加入队列在搜索视图中启用；刷新、取消和重试在队列视图中启用；忙碌操作期间所有动作快捷键都会禁用。这可避免快捷键操作隐藏控件或启动并发工作。
 
-MenuStrip and ToolStripMenuItem are a deliberate Task 9 exception to the broader MainMenu guidance. ToolStripMenuItem.ShortcutKeys supports Ctrl+Enter directly and exposes the action shortcuts discoverably, so the implementation keeps the native MenuStrip keyboard model while preserving the required shortcut map.
+`MenuStrip` 和 `ToolStripMenuItem` 是相对更广泛的 `MainMenu` 指导的一项有意的 Task 9 例外。`ToolStripMenuItem.ShortcutKeys` 可直接支持 `Ctrl+Enter`，并能以可发现的方式暴露动作快捷键。因此实现保留了原生 MenuStrip 键盘模型，同时维持所需的快捷键表。
 
-## Keyboard workflow
+## 键盘工作流
 
-1. Use `Alt` or `F10` to open the main menu. Use arrow keys to move, `Enter` or `Space` to activate, and `Esc` to leave the menu.
-2. Use `Tab` and `Shift+Tab` through the stable workflow order:
+1. 使用 `Alt` 或 `F10` 打开主菜单。使用方向键移动，使用 `Enter` 或 `Space` 激活，使用 `Esc` 离开菜单。
+2. 使用 `Tab` 和 `Shift+Tab` 遍历稳定工作流顺序：
    - `引擎地址`
    - `访问令牌`
    - `连接测试`
@@ -43,66 +43,66 @@ MenuStrip and ToolStripMenuItem are a deliberate Task 9 exception to the broader
    - `取消任务`
    - `重试任务`
    - `刷新队列`
-3. In the keyword field, use `Ctrl+L` to return focus to it and `Ctrl+Enter` to search.
-4. In search results, use arrow keys to review rows, `Space` or checkbox interaction as supported by the focused control, and `Ctrl+D` only after explicitly selecting the songs to download.
-5. Switch to queue view, use arrow keys to select a task, then use `F5`, `Ctrl+Delete`, or `Ctrl+R` for the explicit refresh, cancel, or retry action.
-6. Read the `状态` label after each action. Connection success is announced visibly as `连接成功`; failures include a readable engine error or error code. Settings are saved only after the connection health check succeeds.
+3. 在关键词输入框中，使用 `Ctrl+L` 返回该输入框，使用 `Ctrl+Enter` 开始搜索。
+4. 在搜索结果中，使用方向键查看行；按当前焦点控件支持的方式使用 `Space` 或复选框交互；只有显式选中要下载的歌曲后才使用 `Ctrl+D`。
+5. 切换到队列视图，使用方向键选择任务，然后使用 `F5`、`Ctrl+Delete` 或 `Ctrl+R` 执行显式刷新、取消或重试。
+6. 每次动作后读取 `状态` 标签。连接成功会以可见文本显示为 `连接成功`；失败包含可读的引擎错误或错误码。只有在连接健康检查成功后才会保存设置。
 
-Layout panels, group boxes, labels, and noninteractive status text are not tab stops. Every actionable control keeps an explicit `TabIndex` in the workflow order and has a concise `AccessibleName`.
+布局面板、分组框、标签和非交互状态文本都不是 Tab 停靠点。每个可操作控件都在工作流顺序中保留明确的 `TabIndex`，并具有简洁的 `AccessibleName`。
 
-## Settings dialog keyboard workflow
+## 设置对话框键盘工作流
 
-1. Press `Alt+F`, arrow or review to `设置`, and activate it with `Enter` or `Space`. The menu order is `设置`, then `退出`.
-2. Move to `下载目录` and enter the engine download directory. Its label and accessible name are both `下载目录`.
-3. Move to `每音源结果数` and set a value from 1 through 20 with `Up Arrow`, `Down Arrow`, or typed digits. The field uses a standard `NumericUpDown` control.
-4. Move to `保存设置` and activate it with `Enter` or `Space` to persist both fields. The app reports `设置已保存。下载目录将在下次启动引擎时生效。`, closes the dialog with OK, and applies the result limit to later searches.
-5. Activate `取消` or press `Esc` to preserve the previously saved settings. The app reports `已取消设置。` and keeps the dialog result as Cancel.
+1. 按 `Alt+F`，用方向键或浏览命令找到 `设置`，并用 `Enter` 或 `Space` 激活。菜单顺序是 `设置`，然后 `退出`。
+2. 移动到 `下载目录`，输入引擎下载目录。其标签和可访问名称都是 `下载目录`。
+3. 移动到 `每音源结果数`，使用 `Up Arrow`、`Down Arrow` 或输入数字设置 1 到 20 的值。该字段使用标准 `NumericUpDown` 控件。
+4. 移动到 `保存设置`，使用 `Enter` 或 `Space` 激活以持久化两个字段。应用会报告 `设置已保存。下载目录将在下次启动引擎时生效。`，以 OK 关闭对话框，并将结果数限制应用到后续搜索。
+5. 激活 `取消` 或按 `Esc` 可保留之前保存的设置。应用会报告 `已取消设置。`，并将对话框结果保持为 Cancel。
 
-## NVDA verification flow
+## NVDA 验证流程
 
-Start NVDA before launching the Windows app.
+在启动 Windows 应用之前启动 NVDA。
 
-1. Open the app and press `Tab`. Confirm NVDA reads the controls in the tab order above and does not stop on layout panels or labels.
-2. Enter the engine base URL in `引擎地址` and the token in `访问令牌`. Confirm NVDA reads the masked token field without speaking the token value.
-3. Activate `连接测试`. Confirm NVDA announces `连接成功` or a readable engine error, and that focus remains predictable.
-4. Press `Ctrl+L`. Confirm NVDA announces focus on `关键词`; enter a keyword and press `Ctrl+Enter`. Confirm the status is announced without a search starting on every focus or selection change.
-5. Move to `搜索结果`. Use the NVDA table navigation commands to read all columns for one result: 标题, 歌手, 专辑, 音源, 音质, and 时长.
-6. Select a result and press `Ctrl+D`. Confirm the status reports the add and focus does not jump unexpectedly.
-7. Switch to `下载队列` from `视图`. Review queue columns: 标题, 音源, 状态, 进度, 已下载, and 失败原因. Confirm polling updates text without stealing focus.
-8. Select a queued or downloading task and press `Ctrl+Delete`; select a failed task and press `Ctrl+R`. Confirm NVDA announces the resulting status or readable error.
-9. Press `Alt`, then `F10`. Confirm both open the main menu natively. Exercise arrow keys, `Enter`, and `Esc`; confirm no menu activation happens merely from navigation.
-10. Stop the engine and retry an operation. Confirm the visible red status and NVDA notification expose the failure. Restart the engine and confirm retry or connection recovery is readable.
-11. Press `Alt+F` and open `设置`. Confirm NVDA reads `下载目录`, `每音源结果数`, `保存设置`, and `取消`; activate Save or Cancel and confirm the matching Chinese status.
+1. 打开应用并按 `Tab`。确认 NVDA 按上述 Tab 顺序读取控件，并且不会停留在布局面板或标签上。
+2. 在 `引擎地址` 中输入引擎基础 URL，在 `访问令牌` 中输入 Token。确认 NVDA 读取遮蔽的 Token 字段，但不朗读 Token 值。
+3. 激活 `连接测试`。确认 NVDA 播报 `连接成功` 或可读的引擎错误，并且焦点保持可预测。
+4. 按 `Ctrl+L`。确认 NVDA 播报焦点在 `关键词`；输入关键词并按 `Ctrl+Enter`。确认状态被播报，且焦点或选择变化不会自动启动搜索。
+5. 移动到 `搜索结果`。使用 NVDA 表格导航命令读取一条结果的所有列：标题、歌手、专辑、音源、音质和时长。
+6. 选择一条结果并按 `Ctrl+D`。确认状态报告加入队列结果，且焦点不会意外跳转。
+7. 从 `视图` 切换到 `下载队列`。查看队列列：标题、音源、状态、进度、已下载和失败原因。确认轮询更新文本但不抢夺焦点。
+8. 选择排队中或下载中的任务并按 `Ctrl+Delete`；选择失败任务并按 `Ctrl+R`。确认 NVDA 播报最终状态或可读错误。
+9. 按 `Alt`，然后按 `F10`。确认两者都以原生方式打开主菜单。练习方向键、`Enter` 和 `Esc`；确认仅导航不会触发菜单动作。
+10. 停止引擎并重试一个操作。确认可见的红色状态和 NVDA 通知暴露失败。重启引擎后，确认重试或连接恢复可读。
+11. 按 `Alt+F` 打开 `设置`。确认 NVDA 读取 `下载目录`、`每音源结果数`、`保存设置` 和 `取消`；激活保存或取消，并确认对应的中文状态。
 
-## 2026-11-10 Phase 2 keyboard update
+## 2026-11-10 Phase 2 键盘更新
 
-### Phase 2 shortcut map
+### Phase 2 快捷键表
 
-| Action | Activation | Notes |
+| 动作 | 激活方式 | 说明 |
 |---|---|---|
-| Cancel search | `Ctrl+Shift+C`, the `取消搜索` button, or `操作` → `取消搜索` | Enabled only while an active search can be cancelled. Automated activation is covered. Final physical delivery was BLOCKED on this machine: two independent `SendInput`/`keybd_event` attempts did not reach the app even though the menu item was enabled during a running search. |
-| Diagnostics | `工具` → `引擎诊断` only | No shortcut. |
-| Cookie settings | `工具` → `Cookie 设置` only | No shortcut. |
-| Proxy settings | `工具` → `代理设置` only | No shortcut. |
-| Open containing folder | Focus `打开所在文件夹`, then `Enter` or `Space` | No dedicated shortcut. Available only for a selected completed task with an available verified file. Selection alone never opens Explorer. |
+| 取消搜索 | `Ctrl+Shift+C`、`取消搜索` 按钮或 `操作` → `取消搜索` | 只有在活动搜索可取消时启用。自动化激活已覆盖。最终实体按键送达在本机被阻塞：在搜索运行且菜单项启用的情况下，两次独立的 `SendInput`/`keybd_event` 尝试均未送达应用。 |
+| 诊断 | 仅 `工具` → `引擎诊断` | 无快捷键。 |
+| Cookie 设置 | 仅 `工具` → `Cookie 设置` | 无快捷键。 |
+| 代理设置 | 仅 `工具` → `代理设置` | 无快捷键。 |
+| 打开所在文件夹 | 聚焦 `打开所在文件夹`，然后按 `Enter` 或 `Space` | 无专用快捷键。仅对选中且已验证文件可用的完成任务可用。仅选择条目永远不会打开 Explorer。 |
 
-`Alt`/`F10`, arrow keys, `Enter`, `Space`, and `Esc` remain the native MenuStrip navigation model. Every action remains explicit: focus movement, list selection, dialog field changes, and polling never search, cancel, download, refresh, save credentials, or open a folder.
+`Alt`/`F10`、方向键、`Enter`、`Space` 和 `Esc` 仍使用原生 MenuStrip 导航模型。每个动作都是显式的：焦点移动、列表选择、对话框字段变化和轮询永远不会搜索、取消、下载、刷新、保存凭据或打开文件夹。
 
-### Phase 2 main-window workflow
+### Phase 2 主窗口工作流
 
-1. Search view order: `引擎地址`, `访问令牌`, `连接测试`, `关键词`, `音源`, `搜索`, `取消搜索`, `音源进度`, `搜索结果`, `添加到下载队列`.
-2. Queue view order: `下载队列`, `取消任务`, `重试任务`, `刷新队列`, `打开所在文件夹`. Review queue columns with arrow keys; select a completed available task before activating `打开所在文件夹`.
-3. During search, review `音源进度` columns `音源`, `状态`, `结果数`, and `说明`. Activate `取消搜索` only after deciding to cancel. Expect `已请求取消搜索。`, possible `取消中：…`, then `搜索已取消：…` when all in-flight work has finished.
-4. Use `视图` to switch between `搜索` and `下载队列`. Polling updates text and state without stealing focus or clearing list selection.
-5. Use `工具` for `检查上游更新`, `Cookie 设置`, `代理设置`, and `引擎诊断`. These commands are disabled while the presenter is busy and have no hidden shortcut.
-6. Use `帮助` → `键盘说明` to review the shortcut summary.
+1. 搜索视图顺序：`引擎地址`、`访问令牌`、`连接测试`、`关键词`、`音源`、`搜索`、`取消搜索`、`音源进度`、`搜索结果`、`添加到下载队列`。
+2. 队列视图顺序：`下载队列`、`取消任务`、`重试任务`、`刷新队列`、`打开所在文件夹`。使用方向键查看队列列；先选择一个已完成且文件可用的任务，再激活 `打开所在文件夹`。
+3. 搜索期间查看 `音源进度` 列：`音源`、`状态`、`结果数` 和 `说明`。只有在决定取消后才激活 `取消搜索`。预期状态依次为 `已请求取消搜索。`、可能的 `取消中：…`，以及所有进行中工作完成后的 `搜索已取消：…`。
+4. 使用 `视图` 在 `搜索` 和 `下载队列` 之间切换。轮询会更新文本和状态，但不抢夺焦点，也不清除列表选择。
+5. 使用 `工具` 中的 `检查上游更新`、`Cookie 设置`、`代理设置` 和 `引擎诊断`。这些命令在 Presenter 忙碌时禁用，且没有隐藏快捷键。
+6. 使用 `帮助` → `键盘说明` 查看快捷键摘要。
 
-### Phase 2 dialog workflows
+### Phase 2 对话框工作流
 
-- **引擎诊断:** `引擎诊断信息` is one read-only text stop. Tab order is the text, `复制诊断信息`, `关闭`, `打开日志文件夹`. `打开日志文件夹` only opens the verified local log directory; it does not launch a log file.
-- **Cookie 设置:** tab order is `QQ音乐 Cookie`, `保存 Cookie`, `清除全部`, `关闭`. The input is masked. The local-only/personal-use explanation is readable but not an action. Save/clear are the only transfer actions.
-- **代理设置:** tab order is `代理类型`, `代理主机`, `代理端口`, `代理用户名`, `代理密码`, `保存代理设置`, `清除代理设置`, `关闭`. Password input is masked. `none` disables dependent fields; changing the mode or moving focus does not save or transfer anything.
+- **引擎诊断：** `引擎诊断信息` 是一个只读文本停靠点。Tab 顺序为文本、`复制诊断信息`、`关闭`、`打开日志文件夹`。`打开日志文件夹` 只打开已验证的本地日志目录，不会启动日志文件。
+- **Cookie 设置：** Tab 顺序为 `QQ音乐 Cookie`、`保存 Cookie`、`清除全部`、`关闭`。输入已遮蔽。本机使用/个人用途说明可读，但不是动作。保存/清除是仅有的传输动作。
+- **代理设置：** Tab 顺序为 `代理类型`、`代理主机`、`代理端口`、`代理用户名`、`代理密码`、`保存代理设置`、`清除代理设置`、`关闭`。密码输入已遮蔽。`none` 会禁用相关字段；更改模式或移动焦点不会保存或传输任何内容。
 
-### Phase 2 verification boundary
+### Phase 2 验证边界
 
-The recorded UIA/MSAA/window evidence and automated activation tests support the navigation, progress, cancellation, download, and safe folder-opening workflow above. Human keyboard-only completion and physical `Ctrl+Shift+C` confirmation remain required before accessibility certification. NVDA was only a PARTIAL PASS, while Narrator, High Contrast, and DPI checks remain BLOCKED. See `windows-phase2-usability-verification.md`.
+已记录的 UIA/MSAA/窗口证据和自动化激活测试支持上述导航、进度、取消、下载和安全打开文件夹流程。在无障碍认证之前，仍需人工完成纯键盘流程并确认实体 `Ctrl+Shift+C`。NVDA 仅为部分通过；Narrator、高对比度和 DPI 检查仍为阻塞。参见 `windows-phase2-usability-verification.md`。

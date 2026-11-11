@@ -1,84 +1,84 @@
-# Windows Phase 2 usability verification record
+# Windows Phase 2 可用性验证记录
 
-Date: 2026-11-10
-Branch/commit: `release/final-audit` at `e1cc7eab2ec7cccfbf24d109a9cbd7024ff9b94a`
-Scope: Phase 2 cancellation, source progress, error handling, diagnostics, rolling logs, localized source names, download file management, encrypted Cookies, encrypted proxy settings, privacy, keyboard, screen reader, High Contrast, and DPI.
+日期：2026-11-10
+分支/提交：`release/final-audit`，提交 `e1cc7eab2ec7cccfbf24d109a9cbd7024ff9b94a`
+范围：Phase 2 取消搜索、音源进度、错误处理、诊断、滚动日志、中文音源名称、下载文件管理、Cookie 加密、代理加密设置、隐私、键盘、读屏器、高对比度和 DPI。
 
-## Final verdict
+## 最终结论
 
-**PARTIAL PASS / NOT RELEASE CERTIFIED.**
+**部分通过 / 未通过发布认证。**
 
-The implementation and automated criteria pass, and the recorded application/UI evidence supports the Phase 2 behavior and privacy results below. Explicit manual accessibility blockers remain: human keyboard-only confirmation, the physical `Ctrl+Shift+C` key delivery limitation, full NVDA workflow confirmation, Narrator confirmation, High Contrast, and DPI. This record is evidence of the observed run and is not an accessibility or release certification.
+实现和自动化验收标准均已通过，已记录的应用/UI 证据支持下文列出的 Phase 2 行为与隐私结果。但人工无障碍阻塞项仍然存在：需要人工完成的纯键盘确认、`Ctrl+Shift+C` 实体按键送达限制、完整 NVDA 流程确认、Narrator 确认、高对比度确认和 DPI 确认。本记录只是对已观察运行过程的证据记录，不构成无障碍认证或发布认证。
 
-Raw local evidence for the final audit run is in `docs/superpowers/reports/2026-11-07-phase2-usability/reports/manual-audit-evidence.raw.json` (app PID 15732; engine PIDs 2216 and 18856). It contains only local non-secret paths, counts, PIDs, and status text.
+最终审计运行的原始本地证据位于 `docs/superpowers/reports/2026-11-07-phase2-usability/reports/manual-audit-evidence.raw.json`（应用 PID 15732；引擎 PID 2216 和 18856）。该文件只包含本地非敏感路径、计数、PID 和状态文本。
 
-## Automated verification - final run
+## 自动化验证 - 最终运行
 
-| Command | Working directory | Exit | Exact observed result | Status |
+| 命令 | 工作目录 | 退出码 | 实际观察结果 | 状态 |
 |---|---|---:|---|---|
-| `.venv\Scripts\python.exe -m pytest -q` | `musicdl-accessible/engine` | 0 | **202 passed**, 0 failed; **1 warning**; `202 passed, 1 warning in 5.52s` | PASS |
-| `dotnet build WindowsCore.sln -c Release` | `musicdl-accessible/desktop` | 0 | **0 warnings / 0 errors** | PASS |
-| `dotnet test WindowsCore.sln -c Release --no-build` | `musicdl-accessible/desktop` | 0 | **250/250 passed**: Models 30, ApiClient 30, Presentation 190; 0 failed, 0 skipped | PASS |
+| `.venv\Scripts\python.exe -m pytest -q` | `musicdl-accessible/engine` | 0 | **202 通过**，0 失败；**1 个警告**；`202 passed, 1 warning in 5.52s` | 通过 |
+| `dotnet build WindowsCore.sln -c Release` | `musicdl-accessible/desktop` | 0 | **0 个警告 / 0 个错误** | 通过 |
+| `dotnet test WindowsCore.sln -c Release --no-build` | `musicdl-accessible/desktop` | 0 | **250/250 通过**：Models 30，ApiClient 30，Presentation 190；0 失败，0 跳过 | 通过 |
 
-The Python warning is the pre-existing third-party FastAPI/TestClient `StarletteDeprecationWarning` that recommends `httpx2`. It is not a Phase 2 test failure.
+Python 警告是既有的第三方 FastAPI/TestClient `StarletteDeprecationWarning`，它建议使用 `httpx2`。这不是 Phase 2 测试失败。
 
-## Application and privacy evidence
+## 应用与隐私证据
 
-| Area | Observed result | Status |
+| 领域 | 观察结果 | 状态 |
 |---|---|---|
-| Portable startup | Release app and the engine it owned started successfully. | PASS |
-| UIA/MSAA structure | Main controls, source progress, queue columns, diagnostics, Cookie dialog, and proxy dialog exposed accessible names, labels, and states. Token, Cookie, and proxy inputs were masked or did not expose their values. | PASS |
-| Diagnostics dialog | Exposed **20 normalized fields**. `复制诊断信息` copied **648 characters**. Copied text contained no token, Cookie, or proxy credential and showed only the intended safe log paths. | PASS |
-| Cookie dialog | QQ音乐 input was masked; the local-only warning was exposed. Save and clear succeeded. Settings contained only `EncryptedSourceCookies`; no synthetic plaintext Cookie remained. | PASS |
-| Proxy dialog | In `none` mode, dependent controls were disabled. Selecting HTTP enabled its fields. Save reported exactly `代理设置将在重启应用后生效。`; clear succeeded. Settings contained only `EncryptedProxyConfiguration`; no synthetic host, username, or password remained. | PASS |
-| Real multi-source search/cancel | All 5 stable source IDs were selected. Running status was `正在搜索`; cancellation reported `取消中：3/5 个音源完成，已找到 27 条结果。`; a separate run finalized exactly as `搜索已取消：5/5 个音源完成，已找到 27 条结果。`; results completed or failed before cancellation remained preserved. | PASS |
-| Completed search | Another run reached exactly `搜索完成：5/5 个音源完成，找到 47 条结果。` | PASS |
-| Real download | A `QianqianMusicClient` task completed at 100%. It downloaded **37,273,296 bytes**; total size was **37,056,208 bytes**; `file_available` was true. | PASS |
-| Open folder | Explorer opened the download root and selected the audio file through Explorer `/select`. The audio file was **not launched**. | PASS |
-| Log privacy | Engine logs were scanned; synthetic audit values were absent. Cookie and proxy events contained only counts or booleans. | PASS |
-| Token privacy | After the final encryption fix, real settings migrated to `EncryptedToken` and the plaintext `Token` key was removed. | PASS |
+| 便携启动 | Release 应用及其拥有的引擎成功启动。 | 通过 |
+| UIA/MSAA 结构 | 主控件、音源进度、队列列、诊断、Cookie 对话框和代理对话框暴露了可访问名称、标签和状态。Token、Cookie 和代理输入均已遮蔽，或未暴露值。 | 通过 |
+| 诊断对话框 | 暴露 **20 个规范化字段**。`复制诊断信息` 复制了 **648 个字符**。复制内容不含 Token、Cookie 或代理凭据，只显示预期的安全日志路径。 | 通过 |
+| Cookie 对话框 | QQ音乐输入已遮蔽；本机使用警告可读。保存和清除成功。设置中只包含 `EncryptedSourceCookies`，没有残留任何合成的明文 Cookie。 | 通过 |
+| 代理对话框 | 在 `none` 模式下，相关控件被禁用。选择 HTTP 后字段启用。保存时报告了确切的 `代理设置将在重启应用后生效。`；清除成功。设置中只包含 `EncryptedProxyConfiguration`，没有残留合成主机、用户名或密码。 | 通过 |
+| 真实多音源搜索/取消 | 选择了全部 5 个稳定音源 ID。运行状态为 `正在搜索`；取消时报告 `取消中：3/5 个音源完成，已找到 27 条结果。`；另一次运行最终正好显示 `搜索已取消：5/5 个音源完成，已找到 27 条结果。`。取消前已完成或失败的结果保持保留。 | 通过 |
+| 完成搜索 | 另一次运行最终正好显示 `搜索完成：5/5 个音源完成，找到 47 条结果。` | 通过 |
+| 真实下载 | 一个 `QianqianMusicClient` 任务达到 100%。实际下载 **37,273,296 字节**；总大小为 **37,056,208 字节**；`file_available` 为 true。 | 通过 |
+| 打开文件夹 | Explorer 打开下载根目录，并通过 Explorer `/select` 参数选中音频文件。音频文件**未被自动启动**。 | 通过 |
+| 日志隐私 | 已扫描引擎日志；合成审计值未出现。Cookie 和代理事件只包含计数或布尔值。 | 通过 |
+| Token 隐私 | 在最终加密修复后，真实设置已迁移到 `EncryptedToken`，明文 `Token` 键被移除。 | 通过 |
 
-## Keyboard verification
+## 键盘验证
 
-| Check | Observed result | Status |
+| 检查项 | 观察结果 | 状态 |
 |---|---|---|
-| Phase 2 menu/dialog navigation, progress review, cancellation, download, and open-folder workflow | Supported by the observed UIA/MSAA/window evidence: explicit named controls/menu items, exposed enabled/disabled states, dialog labels/states, queue selection, and real window actions. Automated tests also cover activation and focus/selection preservation. | **PASS (evidence-assisted)** |
-| Human keyboard-only certification | A human must still complete the complete workflow with physical keyboard input and perceive the result. This was not completed. | **BLOCKED** |
-| `Ctrl+Shift+C` physical shortcut | During a running search the menu item `取消搜索` was enabled and automated tests cover activation. Two independent physical `SendInput`/`keybd_event` attempts did not reach the app. This reproducible environment limitation prevented a physical shortcut PASS. | **BLOCKED** |
+| Phase 2 菜单/对话框导航、进度查看、取消、下载和打开文件夹流程 | 由观察到的 UIA/MSAA/窗口证据支持：显式命名控件/菜单项、暴露启用/禁用状态、对话框标签/状态、队列选择和真实窗口动作。自动化测试也覆盖了激活和焦点/选择保持。 | **通过（有证据辅助）** |
+| 人工纯键盘认证 | 仍必须由人工使用实体键盘完成整个流程并感知结果。该项未完成。 | **阻塞** |
+| `Ctrl+Shift+C` 实体快捷键 | 搜索运行期间，菜单项 `取消搜索` 已启用，自动化测试覆盖了激活。但两次独立的 `SendInput`/`keybd_event` 注入尝试均未送达应用。这一可复现的环境限制导致实体快捷键无法标记为通过。 | **阻塞** |
 
-The keyboard workflow PASS above must not be presented as certification. It is limited to behavior supported by recorded UIA/MSAA/window evidence and automated activation coverage.
+上表的键盘流程“通过”不得表述为认证。它仅限于已记录的 UIA/MSAA/窗口证据和自动化激活覆盖所支持的行为。
 
-## Screen reader verification
+## 读屏器验证
 
-| Screen reader | Observed result | Status |
+| 读屏器 | 观察结果 | 状态 |
 |---|---|---|
-| NVDA | NVDA initialized and its debug log showed that it actually spoke startup, queue-list, and menu text. Full NVDA workflow verification was blocked by a third-party NVDA plugin-update modal and the need for human perception confirmation. | **PARTIAL PASS** |
-| Narrator | The process was present, but no human speech confirmation or full workflow evidence was captured. | **BLOCKED** |
+| NVDA | NVDA 已初始化，其调试日志显示它实际朗读了启动文本、队列列表和菜单文本。完整 NVDA 流程验证被第三方 NVDA 插件更新模态框以及人工感知确认需求阻塞。 | **部分通过** |
+| Narrator | 进程存在，但没有捕获到人工语音确认或完整流程证据。 | **阻塞** |
 
-## High Contrast and DPI
+## 高对比度和 DPI
 
-| Check | Result | Reason |
+| 检查项 | 结果 | 原因 |
 |---|---|---|
-| High Contrast | **BLOCKED** | Requires a user-approved global system appearance change and human visual confirmation. |
-| 100% DPI | **BLOCKED** | Requires user-approved global scaling changes and human visual confirmation. |
-| 125% DPI | **BLOCKED** | Requires user-approved global scaling changes and human visual confirmation. |
-| 150% DPI | **BLOCKED** | Requires user-approved global scaling changes and human visual confirmation. |
+| 高对比度 | **阻塞** | 需要用户批准的全局系统外观更改，以及人工视觉确认。 |
+| 100% DPI | **阻塞** | 需要用户批准的全局缩放更改，以及人工视觉确认。 |
+| 125% DPI | **阻塞** | 需要用户批准的全局缩放更改，以及人工视觉确认。 |
+| 150% DPI | **阻塞** | 需要用户批准的全局缩放更改，以及人工视觉确认。 |
 
-## Known limitations and release constraints
+## 已知限制与发布约束
 
-- The application does not claim support for every upstream source.
-- Sources may fail, return no results, or be slow.
-- Cookie capability is limited to the supported QQ音乐 source.
-- Proxy changes require an application restart to affect cached clients.
-- Search cancellation is cooperative and may wait for in-flight HTTP futures to finish.
-- Use is personal and noncommercial.
-- No public redistribution artifact was produced.
+- 应用不声称支持每一个上游音源。
+- 音源可能失败、无结果或响应缓慢。
+- Cookie 能力仅限支持的 QQ音乐音源。
+- 代理更改需要重启应用才能影响已缓存的客户端。
+- 搜索取消是协作式取消，可能需要等待进行中的 HTTP future 完成。
+- 仅供个人和非商业用途。
+- 未产生公开发布制品。
 
-## Final Phase 2 checklist outcome
+## Phase 2 最终清单结论
 
-- Automated engine, Release build, and desktop criteria: **PASS**.
-- Functional Phase 2 search/cancel/download/open-folder evidence: **PASS**.
-- Diagnostics, logs, Cookies, proxy, and token privacy evidence: **PASS**.
-- UIA/MSAA structure and evidence-assisted keyboard behavior: **PASS where stated above**.
-- Physical `Ctrl+Shift+C`, human keyboard-only certification, full NVDA, Narrator, High Contrast, and 100/125/150% DPI: **BLOCKED** (NVDA is PARTIAL PASS for initialization and observed spoken fragments only).
-- Release certification: **NOT CERTIFIED**.
+- 自动化引擎、Release 构建和桌面标准：**通过**。
+- Phase 2 功能搜索/取消/下载/打开文件夹证据：**通过**。
+- 诊断、日志、Cookie、代理和 Token 隐私证据：**通过**。
+- UIA/MSAA 结构和有证据辅助的键盘行为：**在上述明确说明处通过**。
+- 实体 `Ctrl+Shift+C`、人工纯键盘认证、完整 NVDA、Narrator、高对比度和 100/125/150% DPI：**阻塞**（NVDA 仅在初始化和已观察朗读片段方面为部分通过）。
+- 发布认证：**未认证**。

@@ -1,188 +1,188 @@
-# Windows client verification record
+# Windows 客户端验证记录
 
-Date: 2026-11-05
-Evidence revision: `hotfix/search-latency`
-Hotfix scope: concurrent selected-source searches, a five-minute desktop engine search timeout, and a visible/searchable long-running status.
+日期：2026-11-05
+证据修订：`hotfix/search-latency`
+热修复范围：并发搜索已选音源、桌面引擎搜索 5 分钟超时，以及可见且可读屏的长时搜索状态。
 
-## Automated verification
+## 自动化验证
 
-- Engine pytest: PASS - 69 tests passed with Python 3.13.12 (`musicdl-accessible\engine\.venv\Scripts\python.exe -m pytest -q` from `musicdl-accessible\engine`, exit code 0).
-- Desktop build: PASS - `dotnet build musicdl-accessible\desktop\WindowsCore.sln -c Debug` completed with 0 warnings and 0 errors, exit code 0.
-- Desktop tests: PASS - 4 + 21 + 80 = 105 tests passed with `dotnet test musicdl-accessible\desktop\WindowsCore.sln -c Debug --no-build`, exit code 0.
-- Repository check: PASS - `git diff --check` exited 0.
+- 引擎 pytest：通过 - Python 3.13.12 下 69 个测试通过（在 `musicdl-accessible\engine` 中运行 `musicdl-accessible\engine\.venv\Scripts\python.exe -m pytest -q`，退出码 0）。
+- 桌面构建：通过 - `dotnet build musicdl-accessible\desktop\WindowsCore.sln -c Debug` 完成，0 个警告和 0 个错误，退出码 0。
+- 桌面测试：通过 - 4 + 21 + 80 = 105 个测试通过，运行 `dotnet test musicdl-accessible\desktop\WindowsCore.sln -c Debug --no-build`，退出码 0。
+- 仓库检查：通过 - `git diff --check` 退出码 0。
 
-### Search latency correction
+### 搜索延迟修正
 
-The engine previously searched each selected source sequentially. The desktop HttpClient also used its default 100-second timeout, so a real multi-source search could return `连接失败：引擎未响应。` while the engine continued working.
+引擎此前按顺序搜索每个已选音源。桌面 HttpClient 也使用默认 100 秒超时，因此真实多音源搜索可能在引擎仍继续工作时返回 `连接失败：引擎未响应。`。
 
-The real adapter now searches selected sources concurrently, keeps per-source failure isolation, and protects cached-client creation with a lock. The desktop search timeout is five minutes. While a search is active, status now reads `正在搜索，最多可能需要约 5 分钟。`.
+真实适配器现在并发搜索已选音源，保持每个音源的失败隔离，并使用锁保护缓存客户端创建。桌面搜索超时为 5 分钟。搜索活动期间，状态显示为 `正在搜索，最多可能需要约 5 分钟。`。
 
-### Search smoke evidence
+### 搜索冒烟证据
 
-The rebuilt executable was launched directly and authenticated `/health` returned `status=ok` with `musicdl_version=2.14.0`.
+重建后的可执行文件被直接启动，经过身份验证的 `/health` 返回 `status=ok`，`musicdl_version=2.14.0`。
 
-Search keyword: `周杰伦`
-Per-source limit: 5
+搜索关键词：`周杰伦`
+每个音源结果数：5
 
-- Wall time: 200.3 seconds.
-- Migu: 5 results.
-- NetEase: 5 results.
-- QQ: 5 results.
-- Kuwo: 0 results.
-- Qianqian: 0 results.
-- Source failures: 0.
-- Main-window transition: observed as `MusicDLAccessible`.
+- 实际耗时：200.3 秒。
+- 咪咕：5 条结果。
+- 网易云：5 条结果。
+- QQ：5 条结果。
+- 酷我：0 条结果。
+- 千千：0 条结果。
+- 音源失败：0。
+- 主窗口切换：观察到窗口标题为 `MusicDLAccessible`。
 
-No download, cancel, retry, NVDA, Narrator, or screen-reader PASS was performed or claimed.
+本次运行没有执行或声称下载、取消、重试、NVDA、Narrator 或读屏器通过。
 
-## 2026-11-06 search-job streaming verification
+## 2026-11-06 搜索任务流式验证
 
-Evidence revision: `feature/search-job-streaming`
+证据修订：`feature/search-job-streaming`
 
-### Automated verification
+### 自动化验证
 
-- Engine pytest: PASS - 82 tests passed in 6.64s with Python 3.13.12 (`.venv\Scripts\python.exe -m pytest` from `musicdl-accessible\engine`, exit code 0).
-- Desktop build: PASS - `dotnet build musicdl-accessible\desktop\WindowsCore.sln -c Debug` completed with 0 warnings and 0 errors, exit code 0.
-- Desktop tests: PASS - 12 + 23 + 100 = 135 tests passed with `dotnet test musicdl-accessible\desktop\WindowsCore.sln -c Debug --no-build`, exit code 0.
-- Focused Presentation suite before full verification: PASS - 100/100 tests passed.
-- `git diff --check`: exit code 0.
+- 引擎 pytest：通过 - Python 3.13.12 下 82 个测试在 6.64 秒内通过（从 `musicdl-accessible\engine` 运行 `.venv\Scripts\python.exe -m pytest`，退出码 0）。
+- 桌面构建：通过 - `dotnet build musicdl-accessible\desktop\WindowsCore.sln -c Debug` 完成，0 个警告和 0 个错误，退出码 0。
+- 桌面测试：通过 - 12 + 23 + 100 = 135 个测试通过，运行 `dotnet test musicdl-accessible\desktop\WindowsCore.sln -c Debug --no-build`，退出码 0。
+- 完整验证前的焦点 Presentation 套件：通过 - 100/100 个测试通过。
+- `git diff --check`：退出码 0。
 
-### Streaming GUI smoke
+### 流式 GUI 冒烟
 
-The executable was closed before rebuilding, then launched from the Debug build. PIDs were:
+重建前先关闭可执行文件，然后从 Debug 构建启动。PID 为：
 
-- App: `MusicDLAccessible.exe` PID 22356.
-- Owned engine process tree: venv Python PID 23728 and its base Python PID 24988 running `-m uvicorn engine.app:create_app --factory --host 127.0.0.1 --port 8765`.
-- Authenticated `GET /health`: PASS; response `status=ok`, `musicdl_version=2.14.0`.
+- 应用：`MusicDLAccessible.exe`，PID 22356。
+- 拥有的引擎进程树：venv Python PID 23728 及其基础 Python PID 24988，运行 `-m uvicorn engine.app:create_app --factory --host 127.0.0.1 --port 8765`。
+- 经过身份验证的 `GET /health`：通过；响应 `status=ok`，`musicdl_version=2.14.0`。
 
-Search keyword: `周杰伦`; enabled sources: 5; per-source limit: 10; no downloads were triggered.
+搜索关键词：`周杰伦`；启用音源：5；每个音源结果数：10；未触发下载。
 
-The keyword was entered into the real app through `WM_SETTEXT`, and search was activated with `BM_CLICK` on the app's real Search button. Managed UIA patterns for the WinForms edit/button were unavailable, so the smoke used native Win32 control messages plus UIA observation for status and focus. This remained a real GUI activation and did not invoke a search API directly.
+关键词通过 `WM_SETTEXT` 输入到真实应用，搜索通过真实 Search 按钮上的 `BM_CLICK` 激活。WinForms 编辑框/按钮的托管 UIA 模式不可用，因此冒烟测试使用原生 Win32 控件消息，并用 UIA 观察状态和焦点。这仍是真实 GUI 激活，没有直接调用搜索 API。
 
-Observed UI status while the job was still running:
+任务仍在运行时观察到的 UI 状态：
 
-| Elapsed | Status | ListView rows | Keyboard focus |
+| 已用时间 | 状态 | ListView 行数 | 键盘焦点 |
 |---:|---|---:|---|
-| 0.07s | `正在搜索：0/5 个音源完成，已找到 0 条结果。` | 0 | URL control, runtime `42:46926938` |
-| 14.03s | `正在搜索：1/5 个音源完成，已找到 10 条结果。` | native list not sampled here | URL control, runtime `42:46926938` |
-| 14.95s | `正在搜索：2/5 个音源完成，已找到 10 条结果。` | native list not sampled here | URL control, runtime `42:46926938` |
-| 16.22s | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | native list not sampled here | URL control, runtime `42:46926938` |
-| 19.01s | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 by `LVM_GETITEMCOUNT` while one source ran | URL control, runtime `42:46926938` |
-| 121.01s | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 by `LVM_GETITEMCOUNT` | URL control, runtime `42:46926938` |
+| 0.07 秒 | `正在搜索：0/5 个音源完成，已找到 0 条结果。` | 0 | URL 控件，运行时 ID `42:46926938` |
+| 14.03 秒 | `正在搜索：1/5 个音源完成，已找到 10 条结果。` | 此处未采样原生列表 | URL 控件，运行时 ID `42:46926938` |
+| 14.95 秒 | `正在搜索：2/5 个音源完成，已找到 10 条结果。` | 此处未采样原生列表 | URL 控件，运行时 ID `42:46926938` |
+| 16.22 秒 | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 此处未采样原生列表 | URL 控件，运行时 ID `42:46926938` |
+| 19.01 秒 | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 第五个音源运行期间通过 `LVM_GETITEMCOUNT` 得到 30 | URL 控件，运行时 ID `42:46926938` |
+| 121.01 秒 | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 通过 `LVM_GETITEMCOUNT` 得到 40 | URL 控件，运行时 ID `42:46926938` |
 
-Incremental display: PASS. The result count increased before completed state, and `LVM_GETITEMCOUNT` reported 30 while the fifth source was still running. Focus: PASS - UIA reported the same focused URL control at every sample, including completion; polling did not move focus. Selection: PASS - no rows were selected, and selection remained empty through completion; automated WinForms tests additionally cover preservation of a selected SongId while appending. The managed UIA tree exposed only the ListView header, not row elements, so row counts were verified with the native ListView item-count message.
+增量显示：通过。结果数在进入完成状态前增加，并且第五个音源仍在运行时 `LVM_GETITEMCOUNT` 报告 30。焦点：通过 - UIA 在包括完成在内的每个采样点都报告同一个焦点 URL 控件；轮询没有移动焦点。选择：通过 - 没有行被选中，选择在整个完成过程中保持为空；自动化 WinForms 测试额外覆盖了追加结果时保持已选 `SongId`。托管 UIA 树只暴露 ListView 表头，不暴露行元素，因此行数使用原生 ListView 条目计数消息验证。
 
-Additional per-source evidence came from the authenticated streaming API after the GUI search, using the same keyword and source/limit configuration. Known job ID `5293566015a44f4587d2540eebd134a5` completed in about 74 seconds:
+GUI 搜索后，使用相同关键词、音源和结果数配置，通过经过身份验证的流式 API 获得了额外的每音源证据。已知任务 ID `5293566015a44f4587d2540eebd134a5` 在约 74 秒内完成：
 
-- Migu: 10 results, completed, no failure.
-- NetEase: 10 results, completed, no failure.
-- QQ: 10 results, completed, no failure.
-- Kuwo: 10 results, completed, no failure.
-- Qianqian: 0 results, completed, no failure.
-- Total: 40 results. Source failures: 0.
+- 咪咕：10 条结果，完成，无失败。
+- 网易云：10 条结果，完成，无失败。
+- QQ：10 条结果，完成，无失败。
+- 酷我：10 条结果，完成，无失败。
+- 千千：0 条结果，完成，无失败。
+- 合计：40 条结果。音源失败：0。
 
-Cleanup: PASS - `MusicDLAccessible.exe` PID 22356 was closed gracefully. After cleanup, no MusicDLAccessible or musicdl engine/Uvicorn/Python process remained.
+清理：通过 - `MusicDLAccessible.exe` PID 22356 被正常关闭。清理后不再有 MusicDLAccessible 或 musicdl 引擎/Uvicorn/Python 进程。
 
-No NVDA, Narrator, keyboard-only, High Contrast, or DPI accessibility PASS was personally observed in this run.
+本次运行没有亲自观察到 NVDA、Narrator、纯键盘、高对比度或 DPI 无障碍通过。
 
-### 2026-11-06 re-review focus correction
+### 2026-11-06 复审焦点修正
 
-The completed/error polling path now uses `CompleteOperationWithoutFocus` instead of directly setting `IsBusy = false`. The form clears busy state and menus but explicitly suppresses restoration of the control saved before the search began. Ordinary operations continue to use normal busy completion and may restore focus.
+完成/失败轮询路径现在使用 `CompleteOperationWithoutFocus`，而不是直接设置 `IsBusy = false`。窗体会清除忙碌状态和菜单，但显式抑制恢复搜索开始前保存的控件。普通操作继续使用正常忙碌完成，并且可以恢复焦点。
 
-A rebuilt executable was launched directly as PID 25376. Its owned engine process tree included Python PIDs 12904 and 23532. Authenticated health readiness was established before search.
+重建后的可执行文件直接启动为 PID 25376。其拥有的引擎进程树包含 Python PID 12904 和 23532。搜索前先确认经过身份验证的健康检查就绪。
 
-Automated verification after the correction: engine 82 passed; desktop build 0 warnings/errors; desktop tests 138 passed (12 + 23 + 103).
+修正后的自动化验证：引擎 82 通过；桌面构建 0 警告/错误；桌面测试 138 通过（12 + 23 + 103）。
 
-A real `周杰伦` search was activated in the app. While the job was running, focus was moved from the URL control (handle `46402468`) to the token control (handle `790596`). The completed poll left focus on the same token control; post-completion UIA observed process 25376, handle `790596`. Two seconds later, status/list/focus remained unchanged.
+在应用中激活了真实 `周杰伦` 搜索。任务运行期间，焦点从 URL 控件（句柄 `46402468`）移动到 Token 控件（句柄 `790596`）。完成轮询后，焦点仍在同一个 Token 控件上；完成后 UIA 观察到进程 25376、句柄 `790596`。两秒后，状态/列表/焦点保持不变。
 
-Observed streaming timeline:
+观察到的流式时间线：
 
-| Elapsed | Status | ListView rows |
+| 已用时间 | 状态 | ListView 行数 |
 |---:|---|---:|
-| 12.45s | `正在搜索：1/5 个音源完成，已找到 0 条结果。` | 0 |
-| 13.23s | `正在搜索：2/5 个音源完成，已找到 10 条结果。` | 10 |
-| 16.37s | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 20 |
-| 40.39s | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 |
-| 89.43s | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 |
+| 12.45 秒 | `正在搜索：1/5 个音源完成，已找到 0 条结果。` | 0 |
+| 13.23 秒 | `正在搜索：2/5 个音源完成，已找到 10 条结果。` | 10 |
+| 16.37 秒 | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 20 |
+| 40.39 秒 | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 |
+| 89.43 秒 | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 |
 
-Incremental result display, final result count, and timer-stop behavior PASSed; the focused automated test asserts `SearchTimerForTests.Enabled` is false after completed polling. No downloads were requested. The app PID 25376 was closed gracefully, and no MusicDLAccessible or musicdl engine/Uvicorn/Python process remained.
+增量结果显示、最终结果数和计时器停止行为均通过；焦点自动化测试断言完成轮询后 `SearchTimerForTests.Enabled` 为 false。未请求下载。应用 PID 25376 被正常关闭，之后没有 MusicDLAccessible 或 musicdl 引擎/Uvicorn/Python 进程残留。
 
-## 2026-11-06 final-review search streaming fixes
+## 2026-11-06 终审搜索流式修复
 
-Evidence revision: `feature/search-job-streaming` final-review fixes (HEAD before commit: `7f83624`).
+证据修订：`feature/search-job-streaming` 终审修复（提交前 HEAD：`7f83624`）。
 
-### Automated verification
+### 自动化验证
 
-- Focused engine manager tests: PASS - 9/9 passed (`& .venv\Scripts\python.exe -m pytest -q tests\test_search_job_manager.py`, exit code 0).
-- Focused Presentation/MainForm tests: PASS - 71/71 passed (`dotnet test Desktop.Presentation.Tests.csproj -c Debug --filter "FullyQualifiedName~MainPresenterTests|FullyQualifiedName~MainFormTests"`, exit code 0).
-- Full engine suite: PASS - 83 passed, 1 pre-existing FastAPI TestClient deprecation warning (`& .venv\Scripts\python.exe -m pytest -q` from `musicdl-accessible\engine`, exit code 0).
-- Desktop build: PASS - 0 warnings, 0 errors (`dotnet build WindowsCore.sln -c Debug`, exit code 0).
-- Desktop tests: PASS - 12 + 23 + 106 = 141 passed (`dotnet test WindowsCore.sln -c Debug --no-build`, exit code 0).
-- `git diff --check`: PASS - exit code 0.
-- TDD red evidence: the new post-adapter manager test failed because the job stayed running (`1 failed`); the new running-failure and repeated-search-notification tests failed with 3 failures before the production changes. They passed after the fixes.
+- 焦点引擎管理器测试：通过 - 9/9 通过（`& .venv\Scripts\python.exe -m pytest -q tests\test_search_job_manager.py`，退出码 0）。
+- 焦点 Presentation/MainForm 测试：通过 - 71/71 通过（`dotnet test Desktop.Presentation.Tests.csproj -c Debug --filter "FullyQualifiedName~MainPresenterTests|FullyQualifiedName~MainFormTests"`，退出码 0）。
+- 完整引擎套件：通过 - 83 通过，1 个既有 FastAPI TestClient deprecation warning（从 `musicdl-accessible\engine` 运行 `& .venv\Scripts\python.exe -m pytest -q`，退出码 0）。
+- 桌面构建：通过 - 0 个警告，0 个错误（`dotnet build WindowsCore.sln -c Debug`，退出码 0）。
+- 桌面测试：通过 - 12 + 23 + 106 = 141 个测试通过（`dotnet test WindowsCore.sln -c Debug --no-build`，退出码 0）。
+- `git diff --check`：通过 - 退出码 0。
+- TDD 红灯证据：新的后置适配器管理器测试失败，因为任务保持运行（`1 failed`）；新的运行中失败和重复搜索通知测试在生产修改前出现 3 个失败。修复后全部通过。
 
-### Search smoke evidence
+### 搜索冒烟证据
 
-A clean launch of the rebuilt executable used PID 24172 and owned the local engine process tree. `GET /health` passed with `status=ok`, `musicdl_version=2.14.0`. Keyword was `周杰伦`; all five enabled sources and limit 10 were used; no download action was requested.
+重建后的可执行文件干净启动，PID 24172，拥有本地引擎进程树。`GET /health` 通过，返回 `status=ok`，`musicdl_version=2.14.0`。关键词为 `周杰伦`；使用全部 5 个启用音源和结果数 10；未请求下载。
 
-The keyword was entered with `WM_SETTEXT` and Search was activated with `BM_CLICK` on the real app controls. Status text was read with `WM_GETTEXT`; result rows were read with `LVM_GETITEMCOUNT`; focus was sampled with UIA.
+关键词通过 `WM_SETTEXT` 输入，搜索通过真实应用控件上的 `BM_CLICK` 激活。状态文本通过 `WM_GETTEXT` 读取；结果行通过 `LVM_GETITEMCOUNT` 读取；焦点通过 UIA 采样。
 
-| Elapsed | Status | ListView rows | Focus runtime ID |
+| 已用时间 | 状态 | ListView 行数 | 焦点运行时 ID |
 |---:|---|---:|---|
-| 0.29s | `正在搜索：0/5 个音源完成，已找到 0 条结果。` | 0 | `42:131438` |
-| 13.23s | `正在搜索：1/5 个音源完成，已找到 10 条结果。` | 10 | `42:131438` |
-| 15.09s | `正在搜索：2/5 个音源完成，已找到 20 条结果。` | 20 | `42:131438` |
-| 16.13s | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 20 | `42:131438` |
-| 19.04s | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 | `42:131438` |
-| 58.13s | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 | `42:131438` |
+| 0.29 秒 | `正在搜索：0/5 个音源完成，已找到 0 条结果。` | 0 | `42:131438` |
+| 13.23 秒 | `正在搜索：1/5 个音源完成，已找到 10 条结果。` | 10 | `42:131438` |
+| 15.09 秒 | `正在搜索：2/5 个音源完成，已找到 20 条结果。` | 20 | `42:131438` |
+| 16.13 秒 | `正在搜索：3/5 个音源完成，已找到 20 条结果。` | 20 | `42:131438` |
+| 19.04 秒 | `正在搜索：4/5 个音源完成，已找到 30 条结果。` | 30 | `42:131438` |
+| 58.13 秒 | `搜索完成：5/5 个音源完成，找到 40 条结果。` | 40 | `42:131438` |
 
-Incremental result display PASS: rows increased 0 → 10 → 20 → 30 before the completed status. Poll completion focus PASS: the same focused element runtime ID remained across completion. The automated `Search_timer_polls_incrementally_and_stops_after_completion` MainForm test directly verifies the search timer is disabled after completion. App PID 24172 was closed gracefully in 0.58 seconds; afterward no `MusicDLAccessible.exe` or owned `python.exe`/Uvicorn process remained. The checked desktop settings were restored to their pre-smoke values.
+增量结果显示通过：行数在完成状态前依次从 0 增加到 10、20、30。轮询完成焦点通过：同一个焦点元素运行时 ID 在完成期间保持不变。自动化测试 `Search_timer_polls_incrementally_and_stops_after_completion` 直接验证搜索计时器在完成后禁用。应用 PID 24172 在 0.58 秒内正常关闭；之后没有 `MusicDLAccessible.exe` 或拥有的 `python.exe`/Uvicorn 进程残留。已检查的桌面设置恢复为冒烟测试前的值。
 
-This smoke had no real source failures, so it did not itself exercise a running job with failure data. That exact running wording and failure-suffix exclusion are covered deterministically by `Running_poll_with_failed_source_excludes_failure_suffix`; completed failure naming remains covered by `Completed_poll_with_failures_includes_source_names`.
+这次冒烟没有真实音源失败，因此它本身没有演练带有失败数据的运行任务。确切的运行中文案和失败后缀排除由 `Running_poll_with_failed_source_excludes_failure_suffix` 确定性覆盖；完成失败命名由 `Completed_poll_with_failures_includes_source_names` 覆盖。
 
-Managed UIA subscribed to `AutomationElement.NotificationEvent` on the app subtree. It received zero notification events even though the app code attempted notifications; therefore this GUI run could not externally count runtime notification attempts. The required attempt suppression is covered by MainForm tests: three identical running polls increased status attempts from one baseline by only 1, while changed progress increased it to 2 and visible status always matched the polled value. This runtime UIA event observability remains a concern and was not manually verified with NVDA/Narrator.
+托管 UIA 订阅了应用子树上的 `AutomationElement.NotificationEvent`。尽管应用代码尝试发送通知，它收到零个通知事件。因此这次 GUI 运行无法从外部统计运行时通知尝试次数。所需的尝试抑制由 MainForm 测试覆盖：三次相同的运行中轮询使状态尝试次数只从一个基线增加 1，而进度变化使其增加 2，可见状态始终与轮询值一致。这一运行时 UIA 事件可观察性仍是关注点，且未通过 NVDA/Narrator 人工验证。
 
-No downloads were triggered. NVDA, Narrator, keyboard-only, High Contrast, and DPI checks remain PENDING.
+未触发下载。NVDA、Narrator、纯键盘、高对比度和 DPI 检查保持待执行。
 
-## Manual accessibility verification
+## 人工无障碍验证
 
-- NVDA portable startup: PENDING
-- NVDA search/download/cancel/retry workflow: PENDING
-- Narrator portable startup: PENDING
-- Narrator search/download/cancel/retry workflow: PENDING
-- Keyboard-only workflow: PENDING
-- High Contrast: PENDING
-- DPI scaling: PENDING
+- NVDA 便携启动：待执行
+- NVDA 搜索/下载/取消/重试流程：待执行
+- Narrator 便携启动：待执行
+- Narrator 搜索/下载/取消/重试流程：待执行
+- 纯键盘流程：待执行
+- 高对比度：待执行
+- DPI 缩放：待执行
 
-Manual checks are not complete. Do not describe the MVP as released or accessibility-certified until every PENDING item is replaced by observed PASS evidence or an explicit blocker with reproduction data.
+人工检查尚未完成。在每个待执行项替换为观察到的通过证据，或替换为带复现数据的明确阻塞说明之前，不要将 MVP 描述为已发布或已通过无障碍认证。
 
-## Download directory and encoding hotfix - 2026-11-07
+## 2026-11-07 下载目录与编码热修复
 
-### Root causes found
+### 找到的根因
 
-1. Windows Controlled Folder Access allowed normal shell writes to `Music\MusicDLAccessible` but denied the engine's Python process. It also denied writes to `LocalAppData\MusicDLAccessible`.
-2. The default download directory therefore had to be probed at engine startup, with a writable engine-local fallback persisted in settings.
-3. Search metadata normalized file extensions as `.flac` and `.mp3`, but `musicdl` download filtering expects `flac` and `mp3`. This caused every real task to be filtered out before download.
-4. A download worker subprocess also failed when console encoding could not represent certain progress characters.
+1. Windows 受控文件夹访问允许普通 shell 写入 `Music\MusicDLAccessible`，但拒绝了引擎的 Python 进程。它也拒绝写入 `LocalAppData\MusicDLAccessible`。
+2. 因此必须在引擎启动时探测默认下载目录，并把可写的引擎本地回退目录持久化到设置中。
+3. 搜索元数据将文件扩展名规范化为 `.flac` 和 `.mp3`，但 `musicdl` 下载过滤期望 `flac` 和 `mp3`。这导致每个真实任务都在下载前被过滤掉。
+4. 当控制台编码无法表示某些进度字符时，下载工作进程子进程也会失败。
 
-### Fixes
+### 修复
 
-- Probe the configured download directory with the actual engine Python process.
-- If denied, switch settings to `<engine-root>\downloads` and save the fallback.
-- Convert filesystem permission failures into an actionable Chinese error with directory-change and Windows Security guidance.
-- Force the download worker to use UTF-8 and Python UTF-8 mode.
-- Remove the leading dot before passing audio extensions to `musicdl`.
+- 使用实际引擎 Python 进程探测配置的下载目录。
+- 如果被拒绝，将设置切换到 `<engine-root>\downloads` 并保存回退目录。
+- 将文件系统权限失败转换为可操作的中文错误，并提供更改目录和 Windows 安全中心指导。
+- 强制下载工作进程使用 UTF-8 和 Python UTF-8 模式。
+- 在把音频扩展名传给 `musicdl` 前移除前导点。
 
-### Verification
+### 验证
 
-- Engine pytest: PASS - 86 tests passed.
-- Desktop build: PASS - 0 warnings, 0 errors.
-- Desktop tests: PASS - 146 tests passed (12 Models + 23 ApiClient + 111 Presentation).
-- Real download smoke: PASS.
-  - Source: `NeteaseMusicClient`.
-  - Task completed at 100%.
-  - Bytes written: 32,084,167.
-  - Expected size: 31,819,259 bytes.
-  - File exists at `D:\000\codex\musicdl-accessible\engine\downloads\NULL - 346b3874-b694-47dc-b0ec-47c25516c2f2-NeteaseMusicClient.flac`.
-  - Effective engine download directory: `D:\000\codex\musicdl-accessible\engine\downloads`.
-  - App closed cleanly and no app/Uvicorn/Python processes remained.
+- 引擎 pytest：通过 - 86 个测试通过。
+- 桌面构建：通过 - 0 个警告，0 个错误。
+- 桌面测试：通过 - 146 个测试通过（12 Models + 23 ApiClient + 111 Presentation）。
+- 真实下载冒烟：通过。
+  - 音源：`NeteaseMusicClient`。
+  - 任务达到 100% 完成。
+  - 写入字节：32,084,167。
+  - 预期大小：31,819,259 字节。
+  - 文件位于 `D:\000\codex\musicdl-accessible\engine\downloads\NULL - 346b3874-b694-47dc-b0ec-47c25516c2f2-NeteaseMusicClient.flac`。
+  - 生效引擎下载目录：`D:\000\codex\musicdl-accessible\engine\downloads`。
+  - 应用干净关闭，之后没有应用/Uvicorn/Python 进程残留。
