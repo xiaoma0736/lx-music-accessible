@@ -560,7 +560,7 @@ namespace Desktop.UI.Forms
                         item.SubItems.Add(FormatProgress(task));
                         item.SubItems.Add(FormatMegabytes(task.DownloadedBytes));
                         item.SubItems.Add(FormatQueuePath(task));
-                        item.SubItems.Add(task.ErrorMessage ?? task.ErrorCode ?? string.Empty);
+                        item.SubItems.Add(FormatQueueError(task));
                         item.Name = task.TaskId;
                         item.Tag = task;
                         _queue.Items.Add(item);
@@ -1512,6 +1512,16 @@ namespace Desktop.UI.Forms
                 && task.Status == TaskStatus.Completed
                 && task.FileAvailable
                 && !string.IsNullOrWhiteSpace(task.FilePath);
+        }
+
+        private static string FormatQueueError(DownloadTask task)
+        {
+            if (task == null || string.IsNullOrWhiteSpace(task.ErrorCode))
+            {
+                return string.Empty;
+            }
+
+            return ErrorCatalog.Normalize(task.ErrorCode).Message;
         }
 
         private static string FormatQueuePath(DownloadTask task)

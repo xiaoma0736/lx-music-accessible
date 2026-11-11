@@ -8,6 +8,7 @@ from pathlib import Path
 from .adapter import MusicDLAdapterLike, SongRecord
 from .event_bus import EventBus, time_iso_now
 from .logging_setup import ENGINE_LOGGER_NAME, log_event
+from .redaction import redact_exception
 from .error_catalog import ErrorCategory, normalize_failure
 from .errors import EngineError, EngineErrorCode
 from .models import DownloadRequest, DownloadTask, TaskStatus
@@ -129,11 +130,16 @@ class TaskManager:
             try:
                 handle.poll()
             except Exception as error:
-                self._fail(
-                    task,
-                    "download_start_failed",
-                    f"poll failed: {type(error).__name__}: {error}",
+                error_code, error_message = classify_download_failure(redact_exception(error))
+                log_event(
+                    self._event_logger,
+                    "download.poll_failed",
+                    component="download",
+                    message=f"download poll failed: {redact_exception(error)}",
+                    task_id=task_id,
+                    error_code=error_code,
                 )
+                self._fail(task, error_code, error_message)
                 continue
             downloaded = handle.downloaded_bytes()
             now = time.monotonic()
@@ -166,8 +172,9 @@ class TaskManager:
                     task.speed_bytes_per_second = 0
                 else:
                     task.status = TaskStatus.failed
-                    task.error_code = "file_not_available"
-                    task.error_message = "Download reported success but file is unavailable."
+                    task.error_code, task.error_message = classify_download_failure(
+                        ErrorCategory.file_not_available.value
+                    )
                 task.completed_at = time_iso_now()
                 self._log_task_finished(task)
                 self.bus.publish(

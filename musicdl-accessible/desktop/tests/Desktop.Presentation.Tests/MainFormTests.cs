@@ -196,6 +196,52 @@ namespace Desktop.Presentation.Tests
         }
 
         [Fact]
+        public async Task Queue_rendering_maps_known_failure_codes_and_hides_raw_engine_error_text()
+        {
+            var client = new FakeEngineClient
+            {
+                TasksResult = new[]
+                {
+                    new DownloadTask
+                    {
+                        TaskId = "task-unavailable",
+                        Title = "缺失文件",
+                        Status = TaskStatus.Failed,
+                        ErrorCode = "file_not_available",
+                        ErrorMessage = "Download reported success but file is unavailable."
+                    },
+                    new DownloadTask
+                    {
+                        TaskId = "task-poll",
+                        Title = "轮询失败",
+                        Status = TaskStatus.Failed,
+                        ErrorCode = "unknown",
+                        ErrorMessage = "RuntimeError: poll failed token=audit-token-secret Cookie: audit-cookie-secret"
+                    }
+                }
+            };
+            using (MainForm form = CreateForm(client))
+            {
+                form.Show();
+                SwitchToQueueView(form);
+
+                await GetPresenter(form).PollTickAsync();
+
+                ListView queue = Find<ListView>(form, "Queue");
+                string unavailableText = queue.Items[0].SubItems[6].Text;
+                string pollText = queue.Items[1].SubItems[6].Text;
+                string renderedText = unavailableText + pollText;
+
+                Assert.Equal("下载文件不存在或不可访问。请重试下载；如果持续失败，请检查下载目录。", unavailableText);
+                Assert.Equal("发生未分类错误。请重试；如果持续失败，请查看诊断信息。", pollText);
+                Assert.DoesNotContain("Download reported success but file is unavailable.", renderedText);
+                Assert.DoesNotContain("RuntimeError", renderedText);
+                Assert.DoesNotContain("audit-token-secret", renderedText);
+                Assert.DoesNotContain("audit-cookie-secret", renderedText);
+            }
+        }
+
+        [Fact]
         public void Main_form_shows_add_button_in_search_view()
         {
             MainForm form = CreateForm();

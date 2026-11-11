@@ -12,6 +12,7 @@ class ErrorCategory(str, Enum):
     source_no_results = "source_no_results"
     disk_space_low = "disk_space_low"
     file_name_invalid = "file_name_invalid"
+    file_not_available = "file_not_available"
     upstream_changed = "upstream_changed"
     unknown = "unknown"
 
@@ -25,6 +26,7 @@ _MESSAGES = {
     ErrorCategory.source_no_results: "该关键词在此音源没有返回结果。",
     ErrorCategory.disk_space_low: "磁盘空间不足。请清理下载目录所在磁盘。",
     ErrorCategory.file_name_invalid: "文件名无效。请修改歌曲名称后重试。",
+    ErrorCategory.file_not_available: "下载文件不存在或不可访问。请重试下载；如果持续失败，请检查下载目录。",
     ErrorCategory.upstream_changed: "音源接口已变化。请更新引擎或选择其他音源。",
     ErrorCategory.unknown: "发生未分类错误。请重试；如果持续失败，请查看诊断信息。",
 }
