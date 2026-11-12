@@ -157,12 +157,11 @@ public static class CueParser
 
         if (command == "INDEX")
         {
-            // CueIndexNode models indexed access using the complete INDEX token list.
             var commandNode = new CueCommandNode(
                 lineNumber,
                 rawLine,
                 command,
-                new[] { command }.Concat(commandArguments).ToArray(),
+                commandArguments,
                 true);
             var index = new CueIndexNode(commandNode);
 

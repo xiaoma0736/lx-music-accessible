@@ -113,17 +113,17 @@ public sealed class CueIndexNode : CueNode
     public CueCommandNode Command { get; }
 
     public int IndexNumber =>
-        Command.Arguments.Count > 1 && int.TryParse(Command.Arguments[1], out var number)
+        Command.Arguments.Count > 0 && int.TryParse(Command.Arguments[0], out var number)
             ? number
             : 0;
 
     public CueTime Time =>
-        Command.Arguments.Count > 2 && CueTime.TryParse(Command.Arguments[2], out var time)
+        Command.Arguments.Count > 1 && CueTime.TryParse(Command.Arguments[1], out var time)
             ? time
             : default;
 
     public bool HasValidTime =>
-        Command.Arguments.Count > 2 && CueTime.TryParse(Command.Arguments[2], out _);
+        Command.Arguments.Count > 1 && CueTime.TryParse(Command.Arguments[1], out _);
 
     public CueIndexNode(CueCommandNode command)
     {

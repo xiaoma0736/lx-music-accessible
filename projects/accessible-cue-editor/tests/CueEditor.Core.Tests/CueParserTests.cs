@@ -61,4 +61,18 @@ FILE ""disk two.flac"" WAVE
         Assert.Contains(result.Issues, issue => issue.Code == "CUE001");
         Assert.Contains(result.Issues, issue => issue.Code == "CUE004");
     }
+
+    [Fact]
+    public void ParseText_treats_index_arguments_as_operands()
+    {
+        const string text = "FILE \"a.flac\" FLAC\r\nTRACK 01 AUDIO\r\nINDEX 01 02:03:04\r\n";
+
+        var result = CueParser.ParseText(text);
+        var index = result.Document.Files.Single().Tracks.Single().Entries.OfType<CueIndexNode>().Single();
+
+        Assert.True(result.Document.Issues.All(issue => issue.Severity != CueIssueSeverity.Error));
+        Assert.Equal(1, index.IndexNumber);
+        Assert.Equal(new CueTime(2, 3, 4), index.Time);
+        Assert.Equal(new[] { "01", "02:03:04" }, index.Command.Arguments);
+    }
 }
