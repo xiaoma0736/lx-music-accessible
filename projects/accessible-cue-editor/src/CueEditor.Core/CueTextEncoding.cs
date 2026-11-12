@@ -35,12 +35,12 @@ public static class CueTextEncoding
 
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
         {
-            return new CueEncodingInfo("UTF-16 LE", new UnicodeEncoding(false, true), true);
+            return new CueEncodingInfo("UTF-16 LE", Encoding.Unicode, true);
         }
 
         if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
         {
-            return new CueEncodingInfo("UTF-16 BE", new UnicodeEncoding(true, false), true);
+            return new CueEncodingInfo("UTF-16 BE", Encoding.BigEndianUnicode, true);
         }
 
         try

@@ -104,4 +104,45 @@ INDEX 01 00:00:00
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Theory]
+    [InlineData("UTF-16 LE")]
+    [InlineData("UTF-16 BE")]
+    public void Load_and_save_preserve_utf16_bom_and_non_ascii(string encodingName)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
+        const string text = "TITLE \u4e2d\u6587\u4e13\u8f91\r\nFILE \"\u4e13\u8f91.flac\" FLAC\r\nTRACK 01 AUDIO\r\nTITLE \u4e2d\u6587\u6b4c\u540d\r\nINDEX 01 00:00:00\r\n";
+        var encoding = encodingName == "UTF-16 LE"
+            ? new CueEncodingInfo("UTF-16 LE", Encoding.Unicode, true)
+            : new CueEncodingInfo("UTF-16 BE", Encoding.BigEndianUnicode, true);
+
+        try
+        {
+            var contentBytes = encoding.Encoding.GetBytes(text);
+            File.WriteAllBytes(path, encoding.Encoding.GetPreamble().Concat(contentBytes).ToArray());
+            var loaded = CueStorage.Load(path);
+
+            Assert.Equal(encodingName, loaded.SourceEncoding.Name);
+            Assert.True(loaded.SourceEncoding.HasBom);
+            Assert.Equal(
+                "\u4e2d\u6587\u6b4c\u540d",
+                CueModel.GetTrackText(loaded.Document.Files[0].Tracks[0], "TITLE"));
+
+            CueStorage.Save(loaded.Document, path, loaded.SourceEncoding, false);
+            var savedBytes = File.ReadAllBytes(path);
+
+            Assert.Equal(encoding.Encoding.GetPreamble(), savedBytes.Take(2).ToArray());
+            var reloaded = CueStorage.Load(path);
+
+            Assert.Equal(encodingName, reloaded.SourceEncoding.Name);
+            Assert.Equal(text, CueWriter.Write(reloaded.Document));
+            Assert.Equal(
+                "\u4e2d\u6587\u6b4c\u540d",
+                CueModel.GetTrackText(reloaded.Document.Files[0].Tracks[0], "TITLE"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }
