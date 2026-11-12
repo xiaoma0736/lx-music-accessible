@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace CueEditor.Core;
 
@@ -22,26 +23,29 @@ public static class CueParser
     {
         if (text == null) throw new ArgumentNullException(nameof(text));
 
-        var newLine = DetectNewLine(text);
-        var endsWithNewLine = text.EndsWith("\r\n", StringComparison.Ordinal) ||
-            text.EndsWith("\n", StringComparison.Ordinal);
-
-        var normalized = text
-            .Replace("\r\n", "\n")
-            .Replace('\r', '\n');
-        var rawLines = normalized.Split('\n');
-        if (endsWithNewLine && rawLines.Length > 0 && rawLines[rawLines.Length - 1].Length == 0)
+        var lines = new List<SourceLine>();
+        foreach (Match match in Regex.Matches(text, @"([^\r\n]*)(\r\n|\n|\r)?"))
         {
-            rawLines = rawLines.Take(rawLines.Length - 1).ToArray();
+            if (match.Length == 0) continue;
+            lines.Add(new SourceLine(match.Groups[1].Value, match.Groups[2].Value));
         }
 
-        var result = ParseLines(rawLines);
-        result.Document.NewLine = newLine;
-        result.Document.EndsWithNewLine = endsWithNewLine;
+        var result = ParseSourceLines(lines);
+        result.Document.NewLine = lines.Count > 0 && !string.IsNullOrEmpty(lines[0].Ending)
+            ? lines[0].Ending
+            : "\r\n";
+        result.Document.EndsWithNewLine = lines.Count > 0 && !string.IsNullOrEmpty(lines[lines.Count - 1].Ending);
         return result;
     }
 
     public static CueParseResult ParseLines(IEnumerable<string> lines)
+    {
+        if (lines == null) throw new ArgumentNullException(nameof(lines));
+
+        return ParseSourceLines(lines.Select(text => new SourceLine(text, string.Empty)));
+    }
+
+    private static CueParseResult ParseSourceLines(IEnumerable<SourceLine> lines)
     {
         if (lines == null) throw new ArgumentNullException(nameof(lines));
 
@@ -50,10 +54,11 @@ public static class CueParser
         CueTrackNode? currentTrack = null;
         var lineNumber = 0;
 
-        foreach (var rawLine in lines)
+        foreach (var sourceLine in lines)
         {
             lineNumber++;
-            var node = ParseNode(lineNumber, rawLine, document);
+            var node = ParseNode(lineNumber, sourceLine.Text, document);
+            node.LineEnding = sourceLine.Ending;
 
             if (node is CueFileNode fileNode)
             {
@@ -185,6 +190,18 @@ public static class CueParser
         }
 
         return genericCommand;
+    }
+
+    private sealed class SourceLine
+    {
+        public SourceLine(string text, string ending)
+        {
+            Text = text;
+            Ending = ending;
+        }
+
+        public string Text { get; }
+        public string Ending { get; }
     }
 
     public static string DetectNewLine(string text)

@@ -61,4 +61,26 @@ FILE ""first disk.flac"" WAVE
             CueModel.GetTrackText(reparsed.Document.Files[0].Tracks[0], "TITLE"));
         Assert.Equal(written, CueWriter.Write(reparsed.Document));
     }
+    [Fact]
+    public void Write_preserves_mixed_original_line_endings_for_unedited_documents()
+    {
+        const string text = "REM LF\nFILE \"a.flac\" FLAC\rTRACK 01 AUDIO\r\nTITLE Song\nINDEX 01 00:00:00";
+
+        var parsed = CueParser.ParseText(text);
+
+        Assert.Equal(text, CueWriter.Write(parsed.Document));
+    }
+
+    [Fact]
+    public void Write_uses_document_new_line_for_added_nodes()
+    {
+        const string text = "FILE \"a.flac\" FLAC\nTRACK 01 AUDIO";
+        var parsed = CueParser.ParseText(text);
+        var track = parsed.Document.Files[0].Tracks[0];
+
+        CueModel.SetTrackText(track, "TITLE", "Song");
+        var written = CueWriter.Write(parsed.Document);
+
+        Assert.Equal("FILE \"a.flac\" FLAC\nTRACK 01 AUDIO\nTITLE Song", written);
+    }
 }

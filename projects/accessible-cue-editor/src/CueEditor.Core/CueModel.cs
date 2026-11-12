@@ -18,6 +18,7 @@ public abstract class CueNode
     public abstract CueNodeKind Kind { get; }
     public int LineNumber { get; set; }
     public string RawText { get; set; } = string.Empty;
+    public string LineEnding { get; set; } = string.Empty;
 }
 
 public sealed class CueRawNode : CueNode
@@ -55,7 +56,9 @@ public sealed class CueCommandNode : CueNode
         bool isKnown)
     {
         LineNumber = lineNumber;
-        RawText = rawText;
+        RawText = string.IsNullOrEmpty(rawText)
+            ? CueText.FormatCommand(command, arguments)
+            : rawText;
         Command = command;
         this.arguments = arguments?.Count == 0 || arguments == null
             ? Array.Empty<string>()
