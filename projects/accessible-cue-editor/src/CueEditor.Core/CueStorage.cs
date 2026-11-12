@@ -21,6 +21,8 @@ public sealed class CueLoadResult
 
 public static class CueStorage
 {
+    public static CueEncodingInfo NewDocumentEncoding => CueEncodingInfo.Utf8WithBom;
+
     public static CueLoadResult Load(string path)
     {
         if (string.IsNullOrWhiteSpace(path))

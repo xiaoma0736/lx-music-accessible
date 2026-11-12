@@ -145,4 +145,26 @@ INDEX 01 00:00:00
             if (File.Exists(path)) File.Delete(path);
         }
     }
+    [Fact]
+    public void New_document_save_has_explicit_utf8_bom_default()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
+
+        try
+        {
+            Assert.Same(CueEncodingInfo.Utf8WithBom, CueStorage.NewDocumentEncoding);
+            CueStorage.Save(
+                CueParser.ParseText("FILE \"\u4e13\u8f91.flac\" FLAC\r\n").Document,
+                path,
+                CueStorage.NewDocumentEncoding,
+                false);
+            var bytes = File.ReadAllBytes(path);
+
+            Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes.Take(3).ToArray());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }
