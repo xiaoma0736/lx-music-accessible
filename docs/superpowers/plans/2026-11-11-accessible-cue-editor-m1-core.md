@@ -199,11 +199,23 @@ git commit -m "chore: scaffold cue core and tests"
 **Files:**
 - Create: `src/CueEditor.Core/CueTime.cs`
 - Modify: `tests/CueEditor.Core.Tests/CueTimeTests.cs`
+- Modify: `tests/CueEditor.Core.Tests/CueEditor.Core.Tests.csproj`
 
 **Interfaces:**
+- Consumes: `CueEditor.Core.csproj` through a new `ProjectReference`.
 - Produces: `CueTime`, `CueTime.TryParse(string?, out CueTime)`, comparison operators, subtraction, and `FromTotalFrames`.
 
-- [ ] **Step 1: Add boundary tests**
+- [ ] **Step 1: Add the core project reference**
+
+In `tests/CueEditor.Core.Tests/CueEditor.Core.Tests.csproj`, add this item group immediately before the package references:
+
+```xml
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CueEditor.Core\CueEditor.Core.csproj" />
+  </ItemGroup>
+```
+
+- [ ] **Step 2: Add boundary tests**
 
 Append to `CueTimeTests`:
 
@@ -240,11 +252,11 @@ Append to `CueTimeTests`:
     }
 ```
 
-- [ ] **Step 2: Run tests and verify failure**
+- [ ] **Step 3: Run tests and verify failure**
 
 Run `dotnet test --configuration Debug --nologo`. Expected: compilation fails because comparison/subtraction members do not exist.
 
-- [ ] **Step 3: Implement `CueTime`**
+- [ ] **Step 4: Implement `CueTime`**
 
 Create `src/CueEditor.Core/CueTime.cs`:
 
@@ -335,14 +347,15 @@ public readonly struct CueTime : IEquatable<CueTime>, IComparable<CueTime>
 }
 ```
 
-- [ ] **Step 4: Run tests and verify pass**
+- [ ] **Step 5: Run tests and verify pass**
 
 Run `dotnet test --configuration Debug --nologo`. Expected: all tests pass.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```powershell
 git add -- 'projects/accessible-cue-editor/src/CueEditor.Core/CueTime.cs' 'projects/accessible-cue-editor/tests/CueEditor.Core.Tests/CueTimeTests.cs'
+git add -f -- 'projects/accessible-cue-editor/tests/CueEditor.Core.Tests/CueEditor.Core.Tests.csproj'
 git commit -m "feat: parse cue cdda times"
 ```
 
