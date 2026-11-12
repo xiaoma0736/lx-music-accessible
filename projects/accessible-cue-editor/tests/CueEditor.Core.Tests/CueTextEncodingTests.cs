@@ -48,6 +48,56 @@ public sealed class CueTextEncodingTests
         Assert.Equal(source.Length - 3, content.Length);
     }
     [Fact]
+    public void Detect_rejects_invalid_utf8_after_bom()
+    {
+        var bytes = new byte[] { 0xEF, 0xBB, 0xBF, 0xC3, 0x28 };
+
+        var exception = Assert.Throws<DecoderFallbackException>(
+            () => CueTextEncoding.Detect(bytes));
+
+        Assert.Contains("UTF-8 BOM", exception.Message);
+        Assert.Contains("manual encoding selection", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("UTF-16 LE")]
+    [InlineData("UTF-16 BE")]
+    public void Detect_rejects_odd_length_utf16_bom_payload(string encodingName)
+    {
+        var encoding = encodingName == "UTF-16 LE"
+            ? new CueEncodingInfo(encodingName, Encoding.Unicode, true)
+            : new CueEncodingInfo(encodingName, Encoding.BigEndianUnicode, true);
+        var bytes = encoding.Encoding.GetPreamble().Concat(new byte[] { 0x41 }).ToArray();
+
+        var exception = Assert.Throws<DecoderFallbackException>(
+            () => CueTextEncoding.Detect(bytes));
+
+        Assert.Contains(encodingName, exception.Message);
+        Assert.Contains("odd byte count", exception.Message);
+        Assert.Contains("manual encoding selection", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("UTF-16 LE")]
+    [InlineData("UTF-16 BE")]
+    public void Detect_rejects_malformed_utf16_bom_payload(string encodingName)
+    {
+        var encoding = encodingName == "UTF-16 LE"
+            ? new CueEncodingInfo(encodingName, Encoding.Unicode, true)
+            : new CueEncodingInfo(encodingName, Encoding.BigEndianUnicode, true);
+        var bytes = encoding.Encoding.GetPreamble()
+            .Concat(encoding.Encoding.GetBytes("\uD800"))
+            .ToArray();
+
+        var exception = Assert.Throws<DecoderFallbackException>(
+            () => CueTextEncoding.Detect(bytes));
+
+        Assert.Contains(encodingName, exception.Message);
+        Assert.Contains("invalid UTF-16", exception.Message);
+        Assert.Contains("manual encoding selection", exception.Message);
+    }
+
+    [Fact]
     public void Detect_rejects_bytes_that_cannot_be_decoded_without_replacement()
     {
         // This sequence is not strict UTF-8 or strict GB18030.
