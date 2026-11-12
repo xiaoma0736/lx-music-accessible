@@ -87,6 +87,7 @@ public static class CueStorage
                 else
                 {
                     File.Replace(temporaryPath, fullPath, null);
+                    if (File.Exists(backupPath)) File.Delete(backupPath);
                 }
             }
             else

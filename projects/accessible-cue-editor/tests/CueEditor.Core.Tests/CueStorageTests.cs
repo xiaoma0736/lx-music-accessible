@@ -167,4 +167,27 @@ INDEX 01 00:00:00
             if (File.Exists(path)) File.Delete(path);
         }
     }
+    [Fact]
+    public void Save_without_backup_removes_stale_backup()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
+
+        try
+        {
+            File.WriteAllText(path, "FILE \"old.flac\" FLAC\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\n");
+            File.WriteAllText(path + ".bak", "FILE \"stale.flac\" FLAC\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\n");
+            var loaded = CueStorage.Load(path);
+            loaded.Document.Files[0].RawText = "FILE \"new.flac\" FLAC\r\n";
+
+            CueStorage.Save(loaded.Document, path, loaded.SourceEncoding, false);
+
+            Assert.Contains("new.flac", File.ReadAllText(path));
+            Assert.False(File.Exists(path + ".bak"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }
