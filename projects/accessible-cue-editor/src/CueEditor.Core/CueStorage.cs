@@ -87,7 +87,21 @@ public static class CueStorage
                 else
                 {
                     File.Replace(temporaryPath, fullPath, null);
-                    if (File.Exists(backupPath)) File.Delete(backupPath);
+                    if (File.Exists(backupPath))
+                    {
+                        try
+                        {
+                            File.Delete(backupPath);
+                        }
+                        catch (IOException)
+                        {
+                            // The replacement is committed; cleanup is best effort.
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            // The replacement is committed; cleanup is best effort.
+                        }
+                    }
                 }
             }
             else

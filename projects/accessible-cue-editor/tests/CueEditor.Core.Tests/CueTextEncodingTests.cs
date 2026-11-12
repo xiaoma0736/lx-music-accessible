@@ -56,7 +56,7 @@ public sealed class CueTextEncodingTests
             () => CueTextEncoding.Detect(bytes));
 
         Assert.Contains("UTF-8 BOM", exception.Message);
-        Assert.Contains("manual encoding selection", exception.Message);
+        Assert.Contains("Manual encoding selection", exception.Message);
     }
 
     [Theory]
@@ -74,7 +74,7 @@ public sealed class CueTextEncodingTests
 
         Assert.Contains(encodingName, exception.Message);
         Assert.Contains("odd byte count", exception.Message);
-        Assert.Contains("manual encoding selection", exception.Message);
+        Assert.Contains("Manual encoding selection", exception.Message);
     }
 
     [Theory]
@@ -86,7 +86,11 @@ public sealed class CueTextEncodingTests
             ? new CueEncodingInfo(encodingName, Encoding.Unicode, true)
             : new CueEncodingInfo(encodingName, Encoding.BigEndianUnicode, true);
         var bytes = encoding.Encoding.GetPreamble()
-            .Concat(encoding.Encoding.GetBytes("\uD800"))
+            .Concat(new[]
+            {
+                encodingName == "UTF-16 LE" ? (byte)0x00 : (byte)0xD8,
+                encodingName == "UTF-16 LE" ? (byte)0xD8 : (byte)0x00,
+            })
             .ToArray();
 
         var exception = Assert.Throws<DecoderFallbackException>(
@@ -94,7 +98,7 @@ public sealed class CueTextEncodingTests
 
         Assert.Contains(encodingName, exception.Message);
         Assert.Contains("invalid UTF-16", exception.Message);
-        Assert.Contains("manual encoding selection", exception.Message);
+        Assert.Contains("Manual encoding selection", exception.Message);
     }
 
     [Fact]

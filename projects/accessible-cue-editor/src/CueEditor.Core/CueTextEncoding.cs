@@ -30,16 +30,23 @@ public static class CueTextEncoding
 
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
         {
+            ValidateStrict(
+                CueEncodingInfo.Utf8WithBom.Encoding,
+                bytes,
+                3,
+                "UTF-8 BOM body contains invalid UTF-8.");
             return CueEncodingInfo.Utf8WithBom;
         }
 
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
         {
+            ValidateUtf16BomPayload(bytes, "UTF-16 LE");
             return new CueEncodingInfo("UTF-16 LE", Encoding.Unicode, true);
         }
 
         if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
         {
+            ValidateUtf16BomPayload(bytes, "UTF-16 BE");
             return new CueEncodingInfo("UTF-16 BE", Encoding.BigEndianUnicode, true);
         }
 
@@ -67,6 +74,49 @@ public static class CueTextEncoding
 
         throw new DecoderFallbackException(
             "The file is not valid UTF-8, GB18030, or Windows ANSI. It was not decoded with replacement characters.");
+    }
+
+    private static void ValidateUtf16BomPayload(byte[] bytes, string encodingName)
+    {
+        var payloadLength = bytes.Length - 2;
+        if ((payloadLength & 1) != 0)
+        {
+            throw new DecoderFallbackException(
+                $"{encodingName} BOM payload has an odd byte count ({payloadLength}). "
+                + "Manual encoding selection is required.");
+        }
+
+        ValidateStrict(
+            encodingName == "UTF-16 LE" ? Encoding.Unicode : Encoding.BigEndianUnicode,
+            bytes,
+            2,
+            $"{encodingName} BOM payload contains invalid UTF-16.");
+    }
+
+    private static void ValidateStrict(
+        Encoding encoding,
+        byte[] bytes,
+        int offset,
+        string failureReason)
+    {
+        try
+        {
+            var strictEncoding = Encoding.GetEncoding(
+                encoding.CodePage,
+                EncoderFallback.ExceptionFallback,
+                DecoderFallback.ExceptionFallback);
+            strictEncoding.GetString(bytes, offset, bytes.Length - offset);
+        }
+        catch (DecoderFallbackException exception)
+        {
+            var unknownBytes = exception.BytesUnknown;
+            var unknownBytesText = unknownBytes == null
+                ? string.Empty
+                : $" Unknown bytes: {BitConverter.ToString(unknownBytes)}.";
+            throw new DecoderFallbackException(
+                $"{failureReason} Manual encoding selection is required.{unknownBytesText}",
+                exception);
+        }
     }
 
     private static bool TryDecodeStrict(Encoding encoding, byte[] bytes)
