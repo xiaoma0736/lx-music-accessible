@@ -26,6 +26,7 @@ public static class CueValidator
 
         var seenTrackNumbers = new Dictionary<int, int>();
         var seenUnknownCommand = false;
+        var nextTrackNumber = 1;
 
         foreach (var file in document.Files)
         {
@@ -55,7 +56,7 @@ public static class CueValidator
 
             foreach (var track in file.Tracks)
             {
-                ValidateTrack(track, seenTrackNumbers, issues, ref seenUnknownCommand);
+                ValidateTrack(track, seenTrackNumbers, issues, ref seenUnknownCommand, ref nextTrackNumber);
             }
 
             foreach (var node in file.TrailingNodes)
@@ -92,7 +93,8 @@ public static class CueValidator
         CueTrackNode track,
         Dictionary<int, int> seenTrackNumbers,
         List<CueIssue> issues,
-        ref bool seenUnknownCommand)
+        ref bool seenUnknownCommand,
+        ref int nextTrackNumber)
     {
         if (track.TrackNumber <= 0)
         {
@@ -113,6 +115,16 @@ public static class CueValidator
         else
         {
             seenTrackNumbers.Add(track.TrackNumber, track.Command.LineNumber);
+            if (track.TrackNumber != nextTrackNumber)
+            {
+                issues.Add(new CueIssue(
+                    track.Command.LineNumber,
+                    "VAL010",
+                    CueIssueSeverity.Warning,
+                    $"Track number {track.TrackNumber} breaks global continuity; expected track {nextTrackNumber}."));
+            }
+
+            nextTrackNumber = track.TrackNumber + 1;
         }
 
         if (string.IsNullOrWhiteSpace(CueModel.GetTrackText(track, "TITLE")))
