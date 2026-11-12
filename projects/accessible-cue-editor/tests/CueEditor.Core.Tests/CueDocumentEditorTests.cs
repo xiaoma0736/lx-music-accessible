@@ -535,6 +535,78 @@ public sealed class CueDocumentEditorTests
     }
 
     [Fact]
+    public void GetAlbumText_reads_only_first_file_header_in_multi_file_document()
+    {
+        var document = Parse(
+            "FILE \"first.flac\" WAVE\r\n" +
+            "PERFORMER First Header Artist\r\n" +
+            "TRACK 01 AUDIO\r\n" +
+            "INDEX 01 00:00:00\r\n" +
+            "FILE \"second.flac\" FLAC\r\n" +
+            "PERFORMER Second Header Artist\r\n" +
+            "TRACK 02 AUDIO\r\n" +
+            "INDEX 01 00:00:00\r\n");
+        Assert.Equal("First Header Artist", CueDocumentEditor.GetAlbumText(document, "PERFORMER"));
+
+        document.Files[0].HeaderNodes.Clear();
+        Assert.Null(CueDocumentEditor.GetAlbumText(document, "PERFORMER"));
+    }
+
+    [Fact]
+    public void SetAlbumText_ignores_later_file_headers_and_creates_in_preamble()
+    {
+        var document = Parse(
+            "FILE \"first.flac\" WAVE\r\n" +
+            "TRACK 01 AUDIO\r\n" +
+            "INDEX 01 00:00:00\r\n" +
+            "FILE \"second.flac\" FLAC\r\n" +
+            "TITLE Later Album\r\n" +
+            "TRACK 02 AUDIO\r\n" +
+            "INDEX 01 00:00:00\r\n");
+        var laterTitle = document.Files[1].HeaderNodes.OfType<CueCommandNode>().Single();
+
+        CueDocumentEditor.SetAlbumText(document, "TITLE", "New Album");
+
+        var created = Assert.IsType<CueCommandNode>(Assert.Single(document.PreambleNodes));
+        Assert.Equal("TITLE", created.Command);
+        Assert.Equal(new[] { "New Album" }, created.Arguments);
+        Assert.Equal(new[] { "Later Album" }, laterTitle.Arguments);
+    }
+
+    [Fact]
+    public void AddTrack_without_file_rejects_blank_path_and_creates_file_for_valid_path()
+    {
+        var rejectedDocument = Parse("TRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\n");
+        foreach (var audioPath in new[] { null, string.Empty, "   " })
+        {
+            Assert.Throws<ArgumentException>(() => CueDocumentEditor.AddTrack(
+                rejectedDocument,
+                new CueTrackEdit { TrackNumber = 2, TrackType = "AUDIO" },
+                audioPath));
+        }
+
+        var document = Parse("TRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\n");
+        CueDocumentEditor.AddTrack(document, new CueTrackEdit
+        {
+            TrackNumber = 2,
+            TrackType = "AUDIO",
+            Title = "New Song",
+            Performer = string.Empty,
+            Songwriter = string.Empty,
+            Index00 = string.Empty,
+            Index01 = "00:01:00"
+        }, "album.flac");
+
+        var file = Assert.IsType<CueFileNode>(Assert.Single(CueDocumentEditor.GetFiles(document)));
+        Assert.False(file.IsSynthetic);
+        Assert.Equal("album.flac", file.FilePath);
+        Assert.Equal("FLAC", file.FileType);
+        Assert.Equal(0, document.Files.IndexOf(file));
+        Assert.Single(file.Tracks);
+        Assert.Equal(new[] { 2, 1 }, CueDocumentEditor.GetTracks(document).Select(track => track.TrackNumber));
+    }
+
+    [Fact]
     public void Editor_rejects_invalid_required_arguments()
     {
         var document = Parse(MultiFileCue);

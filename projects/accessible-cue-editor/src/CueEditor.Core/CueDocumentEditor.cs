@@ -77,8 +77,18 @@ public static class CueDocumentEditor
         if (edit == null) throw new ArgumentNullException(nameof(edit));
 
         var target = GetFiles(document).FirstOrDefault(file => MatchesAudioPath(document, file, targetAudioFilePath))
-            ?? GetFiles(document).FirstOrDefault()
-            ?? CreateFile(document, targetAudioFilePath);
+            ?? GetFiles(document).FirstOrDefault();
+        if (target == null)
+        {
+            if (string.IsNullOrWhiteSpace(targetAudioFilePath))
+            {
+                throw new ArgumentException(
+                    "An audio file path is required when the CUE document has no FILE section.",
+                    nameof(targetAudioFilePath));
+            }
+
+            target = CreateFile(document, targetAudioFilePath);
+        }
 
         var command = new CueCommandNode(
             0,
@@ -313,8 +323,10 @@ public static class CueDocumentEditor
             .FirstOrDefault(node => MatchesCommand(node.Command, command));
         if (preambleCommand != null) return preambleCommand;
 
-        return document.Files
-            .SelectMany(file => file.HeaderNodes)
+        var firstFile = GetFiles(document).FirstOrDefault();
+        if (firstFile == null) return null;
+
+        return firstFile.HeaderNodes
             .OfType<CueCommandNode>()
             .FirstOrDefault(node => MatchesCommand(node.Command, command));
     }
