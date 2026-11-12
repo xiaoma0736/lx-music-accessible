@@ -27,4 +27,35 @@ public sealed class CueTimeTests
     {
         Assert.False(CueTime.TryParse("04:12:75", out _));
     }
+
+    [Theory]
+    [InlineData("00:00:00", 0, 0, 0)]
+    [InlineData("9:8:7", 9, 8, 7)]
+    [InlineData("100:00:00", 100, 0, 0)]
+    public void TryParse_accepts_valid_values(string text, int minutes, int seconds, int frames)
+    {
+        Assert.True(CueTime.TryParse(text, out var value));
+        Assert.Equal(new CueTime(minutes, seconds, frames), value);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("1:2")]
+    [InlineData("01:60:00")]
+    [InlineData("-1:00:00")]
+    public void TryParse_rejects_invalid_values(string? text)
+    {
+        Assert.False(CueTime.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void Times_compare_by_total_frames()
+    {
+        var earlier = new CueTime(1, 0, 0);
+        var later = new CueTime(1, 1, 0);
+
+        Assert.True(earlier < later);
+        Assert.Equal(75, (later - earlier).TotalFrames);
+    }
 }
