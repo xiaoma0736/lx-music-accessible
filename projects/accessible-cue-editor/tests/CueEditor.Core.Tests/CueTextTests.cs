@@ -46,4 +46,41 @@ public sealed class CueTextTests
             new[] { "FILE", @"D:\Music Files\first disk.flac", "WAVE" },
             values.ToArray());
     }
+
+    [Fact]
+    public void FormatCommand_quotes_each_argument_for_round_trip()
+    {
+        Assert.Equal(
+            "TITLE \"My Edited Song\"",
+            CueText.FormatCommand("TITLE", new[] { "My Edited Song" }));
+        Assert.Equal(
+            "FILE \"D:\\Music Files\\\u4e13\u8f91.flac\" FLAC",
+            CueText.FormatCommand(
+                "FILE",
+                new[] { "D:\\Music Files\\\u4e13\u8f91.flac", "FLAC" }));
+    }
+
+    [Fact]
+    public void Command_arguments_accept_null_lists()
+    {
+        var command = new CueCommandNode(
+            1,
+            "TITLE",
+            "TITLE",
+            null!,
+            true);
+
+        Assert.Empty(command.Arguments);
+        command.Arguments = null!;
+        Assert.Empty(command.Arguments);
+        Assert.Equal("TITLE", command.RawText);
+    }
+    [Fact]
+    public void Quote_arguments_round_trip_with_embedded_quotes()
+    {
+        const string value = "He said \"Hi\"";
+
+        Assert.Equal("\"He said \"\"Hi\"\"\"", CueText.FormatArgument(value));
+        Assert.Equal(new[] { "TITLE", value }, CueText.SplitArguments("TITLE " + CueText.FormatArgument(value)));
+    }
 }

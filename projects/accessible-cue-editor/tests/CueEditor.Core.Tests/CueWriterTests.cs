@@ -1,4 +1,4 @@
-using CueEditor.Core;
+﻿using CueEditor.Core;
 using Xunit;
 
 namespace CueEditor.Core.Tests;
@@ -40,5 +40,25 @@ FILE ""first disk.flac"" WAVE
 
         Assert.Equal(text, written);
         Assert.False(parsed.Document.EndsWithNewLine);
+    }
+
+
+    [Fact]
+    public void SetTrackText_round_trips_quoted_and_non_ascii_edits()
+    {
+        const string original = "FILE \"a.flac\" FLAC\r\nTRACK 01 AUDIO\r\nTITLE Old Song\r\nINDEX 01 00:00:00\r\n";
+        var parsed = CueParser.ParseText(original);
+        var track = parsed.Document.Files[0].Tracks[0];
+
+        CueModel.SetTrackText(track, "TITLE", "My Edited Song \u4e13\u8f91");
+        var written = CueWriter.Write(parsed.Document);
+
+        Assert.Contains("TITLE \"My Edited Song \u4e13\u8f91\"", written);
+        var reparsed = CueParser.ParseText(written);
+
+        Assert.Equal(
+            "My Edited Song \u4e13\u8f91",
+            CueModel.GetTrackText(reparsed.Document.Files[0].Tracks[0], "TITLE"));
+        Assert.Equal(written, CueWriter.Write(reparsed.Document));
     }
 }

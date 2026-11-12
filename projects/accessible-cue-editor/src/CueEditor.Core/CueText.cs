@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace CueEditor.Core;
@@ -15,12 +16,25 @@ public static class CueText
 
         if (value is null) return tokens.ToArray();
 
-        foreach (var character in value)
+        var index = 0;
+        while (index < value.Length)
         {
+            var character = value[index];
             if (character == '"')
             {
+                if (insideQuotes &&
+                    index + 1 < value.Length &&
+                    value[index + 1] == '"')
+                {
+                    current.Append('"');
+                    hasCurrent = true;
+                    index += 2;
+                    continue;
+                }
+
                 insideQuotes = !insideQuotes;
                 hasCurrent = true;
+                index++;
                 continue;
             }
 
@@ -33,11 +47,13 @@ public static class CueText
                     hasCurrent = false;
                 }
 
+                index++;
                 continue;
             }
 
             current.Append(character);
             hasCurrent = true;
+            index++;
         }
 
         if (hasCurrent) tokens.Add(current.ToString());
@@ -52,15 +68,16 @@ public static class CueText
             value.IndexOf('"') >= 0 ||
             value.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) >= 0)
         {
-            return "\"" + value + "\"";
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
 
         return value;
     }
 
-    public static string FormatCommand(string command, IReadOnlyList<string> arguments)
+    public static string FormatCommand(string? command, IReadOnlyList<string>? arguments)
     {
-        if (arguments.Count == 0) return command;
-        return command + " " + string.Join(" ", arguments);
+        command ??= string.Empty;
+        if (arguments == null || arguments.Count == 0) return command;
+        return command + " " + string.Join(" ", arguments.Select(FormatArgument));
     }
 }

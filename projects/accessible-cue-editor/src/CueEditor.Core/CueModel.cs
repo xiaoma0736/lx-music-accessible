@@ -39,8 +39,11 @@ public sealed class CueCommandNode : CueNode
 
         set
         {
-            arguments = value.Count == 0 ? Array.Empty<string>() : value.ToArray();
-            RawText = CueText.FormatCommand(Command, arguments);
+            var normalizedArguments = value?.Count == 0 || value == null
+                ? Array.Empty<string>()
+                : value.ToArray();
+            arguments = normalizedArguments;
+            RawText = CueText.FormatCommand(Command, value);
         }
     }
 
@@ -54,7 +57,9 @@ public sealed class CueCommandNode : CueNode
         LineNumber = lineNumber;
         RawText = rawText;
         Command = command;
-        this.arguments = arguments.Count == 0 ? Array.Empty<string>() : arguments.ToArray();
+        this.arguments = arguments?.Count == 0 || arguments == null
+            ? Array.Empty<string>()
+            : arguments.ToArray();
         IsKnown = isKnown;
     }
 }
