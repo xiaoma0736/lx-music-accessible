@@ -67,7 +67,12 @@ public static class CueStorage
         try
         {
             var text = CueWriter.Write(document);
-            File.WriteAllBytes(temporaryPath, encoding.Encoding.GetBytes(text));
+            var contentBytes = encoding.Encoding.GetBytes(text);
+            var preamble = encoding.Encoding.GetPreamble();
+            var outputBytes = preamble.Length == 0
+                ? contentBytes
+                : preamble.Concat(contentBytes).ToArray();
+            File.WriteAllBytes(temporaryPath, outputBytes);
             wroteTemporaryFile = true;
 
             if (File.Exists(fullPath))

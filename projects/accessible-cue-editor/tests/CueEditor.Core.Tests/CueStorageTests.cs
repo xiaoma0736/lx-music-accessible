@@ -16,9 +16,9 @@ public sealed class CueStorageTests
         {
             File.WriteAllBytes(
                 path,
-                Encoding.GetEncoding("GB18030").GetBytes(@"FILE ""涓撹緫.flac"" FLAC
+                Encoding.GetEncoding("GB18030").GetBytes(@"FILE ""专辑.flac"" FLAC
 TRACK 01 AUDIO
-TITLE 涓枃姝屽悕
+TITLE 中文歌名
 INDEX 01 00:00:00
 "));
 
@@ -27,7 +27,7 @@ INDEX 01 00:00:00
 
             Assert.False(loaded.HasErrors);
             Assert.Equal("GB18030", loaded.SourceEncoding.Name);
-            Assert.Equal("涓枃姝屽悕", CueModel.GetTrackText(track, "TITLE"));
+            Assert.Equal("中文歌名", CueModel.GetTrackText(track, "TITLE"));
         }
         finally
         {
@@ -43,10 +43,10 @@ INDEX 01 00:00:00
         {
             File.WriteAllBytes(
                 path,
-                Encoding.GetEncoding("GB18030").GetBytes(@"TITLE 涓枃涓撹緫
-FILE ""涓撹緫.flac"" FLAC
+                Encoding.GetEncoding("GB18030").GetBytes(@"TITLE 中文专辑
+FILE ""专辑.flac"" FLAC
 TRACK 01 AUDIO
-TITLE 涓枃姝屽悕
+TITLE 中文歌名
 INDEX 01 00:00:00
 "));
 
@@ -72,7 +72,7 @@ INDEX 01 00:00:00
         {
             File.WriteAllText(path, "FILE \"old.flac\" FLAC\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\n");
             var loaded = CueStorage.Load(path);
-            loaded.Document.Files[0].Command.RawText = "FILE \"new.flac\" FLAC\r\n";
+            loaded.Document.Files[0].RawText = "FILE \"new.flac\" FLAC\r\n";
 
             CueStorage.Save(loaded.Document, path, CueEncodingInfo.Utf8WithoutBom, true);
 
@@ -92,7 +92,7 @@ INDEX 01 00:00:00
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
         try
         {
-            var document = CueParser.ParseText("TITLE 涓枃涓撹緫\r\nFILE \"涓撹緫.flac\" FLAC\r\n").Document;
+            var document = CueParser.ParseText("TITLE 中文专辑\r\nFILE \"专辑.flac\" FLAC\r\n").Document;
             CueStorage.Save(document, path, CueEncodingInfo.Utf8WithBom, true);
             var bytes = File.ReadAllBytes(path);
 
