@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Text;
 
@@ -24,7 +24,7 @@ public sealed record CueEncodingInfo(
 
 public static class CueTextEncoding
 {
-    public static CueEncodingInfo Detect(byte[] bytes)
+    public static CueEncodingInfo Detect(byte[] bytes, CueEncodingInfo? ansi = null)
     {
         if (bytes == null) throw new ArgumentNullException(nameof(bytes));
 
@@ -51,7 +51,42 @@ public static class CueTextEncoding
         }
         catch (DecoderFallbackException)
         {
+        }
+
+        if (TryDecodeStrict(CueEncodingInfo.Gb18030.Encoding, bytes))
+        {
             return CueEncodingInfo.Gb18030;
+        }
+
+        return DetectWithAnsi(bytes, ansi ?? CueEncodingInfo.Ansi);
+    }
+
+    private static CueEncodingInfo DetectWithAnsi(byte[] bytes, CueEncodingInfo ansi)
+    {
+        if (TryDecodeStrict(ansi.Encoding, bytes)) return ansi;
+
+        throw new DecoderFallbackException(
+            "The file is not valid UTF-8, GB18030, or Windows ANSI. It was not decoded with replacement characters.");
+    }
+
+    private static bool TryDecodeStrict(Encoding encoding, byte[] bytes)
+    {
+        try
+        {
+            var strictEncoding = Encoding.GetEncoding(
+                encoding.CodePage,
+                EncoderFallback.ExceptionFallback,
+                DecoderFallback.ExceptionFallback);
+            strictEncoding.GetString(bytes);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 
