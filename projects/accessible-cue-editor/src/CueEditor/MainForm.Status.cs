@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 using CueEditor.Core;
@@ -41,8 +43,9 @@ public partial class MainForm : Form
 
         if (workspace != null)
         {
-            foreach (var row in workspace.TrackRows)
+            for (var index = 0; index < workspace.TrackRows.Count; index++)
             {
+                var row = workspace.TrackRows[index];
                 var item = new ListViewItem(
                     row.TrackNumber.ToString("00", CultureInfo.InvariantCulture))
                 {
@@ -52,7 +55,7 @@ public partial class MainForm : Form
                         row.Performer,
                         row.StartTime,
                         row.AudioFilePath,
-                        row.Status
+                        GetTrackStatus(workspace, index)
                     }
                 };
                 trackList.Items.Add(item);
@@ -106,9 +109,12 @@ public partial class MainForm : Form
         }
 
         diagnosticsList.EndUpdate();
-        diagnosticsList.AccessibleDescription = diagnosticsList.Items.Count == 0
-            ? "No diagnostics."
-            : null;
+        diagnosticsList.AccessibleDescription = workspace == null
+            ? "Open a CUE document to see diagnostics."
+            : diagnosticsList.Items.Count == 0
+                ? "No diagnostics."
+                : diagnosticsList.Items.Count.ToString(CultureInfo.InvariantCulture)
+                    + (diagnosticsList.Items.Count == 1 ? " diagnostic." : " diagnostics.");
     }
 
     private void UpdateEnabledState()
@@ -126,9 +132,14 @@ public partial class MainForm : Form
             createBackupCheckBox.Enabled = hasDocument;
         }
 
+        var hasAddTarget = CanAddTrack();
+
         trackMenu.Enabled = hasDocument;
         editSelectedMenu.Enabled = hasSelection;
-        addTrackMenu.Enabled = hasDocument;
+        addTrackMenu.Enabled = hasAddTarget;
+        addTrackMenu.Text = hasAddTarget
+            ? "&Add Track"
+            : "&Add Track (needs FILE)";
         deleteSelectedMenu.Enabled = hasSelection;
         moveUpMenu.Enabled = hasSelection && CanMoveSelectedTrack(-1);
         moveDownMenu.Enabled = hasSelection && CanMoveSelectedTrack(1);
@@ -139,37 +150,131 @@ public partial class MainForm : Form
 
         applyAlbumInfoButton.Enabled = hasDocument;
         editTrackButton.Enabled = hasSelection;
-        addTrackButton.Enabled = hasDocument;
+        addTrackButton.Enabled = hasAddTarget;
+        addTrackButton.Text = hasAddTarget
+            ? "Add"
+            : "Add (needs FILE)";
         deleteTrackButton.Enabled = hasSelection;
         moveTrackUpButton.Enabled = hasSelection && CanMoveSelectedTrack(-1);
         moveTrackDownButton.Enabled = hasSelection && CanMoveSelectedTrack(1);
     }
 
-    private void SetStatus(string status, bool isError = false)
+    private void SetStatus(
+        string status,
+        bool isError = false,
+        bool appendEmptyDiagnostics = true)
     {
-        statusText.Text = isError ? "Error: " + status : status;
+        var emptyDiagnostics = !isError
+            && appendEmptyDiagnostics
+            && workspace != null
+            && workspace.Issues.Count == 0
+            && status.IndexOf("Diagnostics:", StringComparison.OrdinalIgnoreCase) < 0
+            ? " No diagnostics."
+            : string.Empty;
+
+        statusText.Text = (isError ? "Error: " + status : status) + emptyDiagnostics;
         statusText.ForeColor = SystemColors.ControlText;
         statusText.BackColor = SystemColors.Window;
     }
 
     private void RunAction(string operation, Action action)
     {
+        RunAction(operation, null, action);
+    }
+
+    private void RunAction(string operation, Control? invokingControl, Action action)
+    {
+        var returnFocus = invokingControl ?? ActiveControl;
         try
         {
             action();
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            ReportError(operation, error);
+            ReportError(operation, error, returnFocus);
         }
     }
 
-    private void ReportError(string operation, Exception error)
+    private void ReportError(string operation, Exception error, Control? returnFocus = null)
     {
         var nextAction = GetNextAction(error);
         ShowError(operation, error, nextAction);
         SetStatus($"{operation} failed. {nextAction}", isError: true);
-        RestoreFocusAfterDialog();
+        RestoreFocusAfterDialog(returnFocus);
+    }
+
+    private string GetTrackStatus(CueWorkspace current, int trackIndex)
+    {
+        var tracks = CueDocumentEditor.GetTracks(current.Document);
+        if (trackIndex < 0 || trackIndex >= tracks.Count)
+        {
+            return "OK";
+        }
+
+        var track = tracks[trackIndex];
+        var owner = current.Document.Files.FirstOrDefault(file => file.Tracks.Contains(track));
+        var relevantLines = new HashSet<int>
+        {
+            track.Command.LineNumber
+        };
+        if (owner != null)
+        {
+            _ = relevantLines.Add(owner.Command.LineNumber);
+        }
+
+        var issues = current.Issues
+            .Where(issue => relevantLines.Contains(issue.LineNumber))
+            .ToArray();
+        var errors = issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
+        var warnings = issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
+
+        return FormatStatusSummary(errors, warnings);
+    }
+
+    private static string FormatStatusSummary(int errors, int warnings)
+    {
+        if (errors == 0 && warnings == 0)
+        {
+            return "OK";
+        }
+
+        var parts = new List<string>();
+        if (errors > 0)
+        {
+            parts.Add(errors.ToString(CultureInfo.InvariantCulture) + (errors == 1 ? " error" : " errors"));
+        }
+
+        if (warnings > 0)
+        {
+            parts.Add(warnings.ToString(CultureInfo.InvariantCulture) + (warnings == 1 ? " warning" : " warnings"));
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    private bool CanAddTrack()
+    {
+        if (workspace == null)
+        {
+            return false;
+        }
+
+        var nextTrackNumber = workspace.TrackRows.Count == 0
+            ? 1
+            : workspace.TrackRows.Max(row => row.TrackNumber) + 1;
+        if (nextTrackNumber > 99)
+        {
+            return false;
+        }
+
+        if (RequireSelectedTrackCore(out var index))
+        {
+            var track = CueDocumentEditor.GetTracks(workspace.Document)[index];
+            var owner = workspace.Document.Files.FirstOrDefault(file => file.Tracks.Contains(track));
+            return owner is { IsSynthetic: false };
+        }
+
+        return workspace.Document.Files.Any(file => !file.IsSynthetic);
     }
 
     private void ShowError(string operation, Exception error, string nextAction)
@@ -206,7 +311,7 @@ public partial class MainForm : Form
         };
     }
 
-    private void RestoreFocusAfterDialog()
+    private void RestoreFocusAfterDialog(Control? preferredControl = null)
     {
         if (IsDisposed || Disposing)
         {
@@ -220,11 +325,35 @@ public partial class MainForm : Form
                 return;
             }
 
-            Activate();
-            if (statusText.CanFocus)
+            var target = preferredControl;
+            if (!IsUsableFocusTarget(target))
             {
-                statusText.Focus();
+                target = ActiveControl;
+            }
+
+            if (!IsUsableFocusTarget(target))
+            {
+                target = trackList;
+            }
+
+            if (!IsUsableFocusTarget(target))
+            {
+                target = statusText;
+            }
+
+            if (IsUsableFocusTarget(target))
+            {
+                target!.Focus();
             }
         }));
+    }
+
+    private bool IsUsableFocusTarget(Control? control)
+    {
+        return control != null
+            && !control.IsDisposed
+            && control.Enabled
+            && control.CanFocus
+            && control.Visible;
     }
 }

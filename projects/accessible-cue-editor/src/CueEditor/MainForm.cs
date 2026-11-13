@@ -36,6 +36,13 @@ public partial class MainForm : Form
 
     private void AddTrack()
     {
+        if (!CanAddTrack())
+        {
+            SetStatus("Add Track needs a real FILE section. Check diagnostics, then add or select a track under a FILE.");
+            RestoreFocusAfterTrackAction();
+            return;
+        }
+
         RunAction("Add Track", () =>
         {
             var current = RequireWorkspace();
@@ -131,7 +138,7 @@ public partial class MainForm : Form
             RefreshAll(selectedTrackIndex);
             var errors = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
             var warnings = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
-            SetStatus($"Validation complete: {errors} errors, {warnings} warnings.");
+            SetStatus($"Validation complete: {errors} errors, {warnings} warnings.", appendEmptyDiagnostics: false);
         });
     }
 
@@ -139,15 +146,22 @@ public partial class MainForm : Form
     {
         MessageBox.Show(
             this,
-            "Keyboard shortcuts:" + Environment.NewLine +
-            "Ctrl+O: Open" + Environment.NewLine +
-            "Ctrl+S: Save" + Environment.NewLine +
-            "Ctrl+Shift+S: Save As" + Environment.NewLine +
-            "Insert: Add Track" + Environment.NewLine +
-            "Delete: Delete Selected" + Environment.NewLine +
-            "Alt+Up: Move Up" + Environment.NewLine +
-            "Alt+Down: Move Down" + Environment.NewLine +
-            "F1: Keyboard Help",
+            "Shortcut: menu command" + Environment.NewLine +
+            "Ctrl+O: File > Open" + Environment.NewLine +
+            "Ctrl+S: File > Save" + Environment.NewLine +
+            "Ctrl+Shift+S: File > Save As" + Environment.NewLine +
+            "Insert: Track > Add Track" + Environment.NewLine +
+            "Delete: Track > Delete Selected" + Environment.NewLine +
+            "Alt+Up: Track > Move Up" + Environment.NewLine +
+            "Alt+Down: Track > Move Down" + Environment.NewLine +
+            "F1: Help > Keyboard Help" + Environment.NewLine +
+            "Alt+F: File menu" + Environment.NewLine +
+            "Alt+T: Track menu" + Environment.NewLine +
+            "Alt+D: Diagnostics menu" + Environment.NewLine +
+            "Alt+H: Help menu" + Environment.NewLine +
+            "Alt or F10: activate the menu bar" + Environment.NewLine +
+            "Arrow keys: move among menus and commands" + Environment.NewLine +
+            "Tab: move between controls",
             "Keyboard Help",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);

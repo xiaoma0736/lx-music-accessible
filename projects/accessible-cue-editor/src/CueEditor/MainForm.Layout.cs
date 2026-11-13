@@ -174,7 +174,7 @@ public partial class MainForm : Form
         statusText = new TextBox
         {
             AccessibleName = "Operation status",
-            Text = "Ready.",
+            Text = "Ready. Open a CUE document.",
             ReadOnly = true,
             BackColor = System.Drawing.SystemColors.Window,
             ForeColor = System.Drawing.SystemColors.ControlText,
