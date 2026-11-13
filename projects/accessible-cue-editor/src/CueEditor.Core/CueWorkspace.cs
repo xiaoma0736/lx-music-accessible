@@ -1,0 +1,203 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace CueEditor.Core;
+
+public sealed class CueWorkspace
+{
+    private readonly CueDocument document;
+    private readonly IReadOnlyList<CueIssue> parserIssues;
+    private readonly List<CueIssue> issues = new();
+    private readonly List<CueTrackRow> trackRows = new();
+    private string filePath = string.Empty;
+    private CueEncodingInfo encoding;
+    private string albumTitle = string.Empty;
+    private string albumPerformer = string.Empty;
+
+    private CueWorkspace(CueDocument document, CueEncodingInfo encoding)
+    {
+        this.document = document ?? throw new ArgumentNullException(nameof(document));
+        this.encoding = encoding ?? throw new ArgumentNullException(nameof(encoding));
+        filePath = document.SourcePath;
+        parserIssues = document.Issues.ToArray();
+        Refresh();
+    }
+
+    public CueDocument Document => document;
+    public string FilePath => filePath;
+    public CueEncodingInfo Encoding => encoding;
+    public bool CreateBackup { get; set; } = true;
+    public bool IsDirty { get; private set; }
+    public IReadOnlyList<CueIssue> Issues => issues;
+    public IReadOnlyList<CueTrackRow> TrackRows => trackRows;
+    public string AlbumTitle => albumTitle;
+    public string AlbumPerformer => albumPerformer;
+
+    public static CueWorkspace Load(string path)
+    {
+        var result = CueStorage.Load(path);
+        return new CueWorkspace(result.Document, result.SourceEncoding);
+    }
+
+    public static CueWorkspace NewDocument()
+    {
+        var document = new CueDocument
+        {
+            NewLine = "\r\n",
+            EndsWithNewLine = true
+        };
+
+        return new CueWorkspace(document, CueStorage.NewDocumentEncoding);
+    }
+
+    public void Refresh()
+    {
+        var validationIssues = CueValidator.Validate(document, filePath);
+        var relevantParserIssues = parserIssues
+            .Where(issue => issue.Severity != CueIssueSeverity.Information)
+            .Where(IsParserIssueStillRelevant);
+
+        issues.Clear();
+        issues.AddRange(validationIssues);
+        issues.AddRange(relevantParserIssues);
+
+        trackRows.Clear();
+        var tracks = CueDocumentEditor.GetTracks(document);
+        for (var index = 0; index < tracks.Count; index++)
+        {
+            trackRows.Add(CueDocumentEditor.GetTrackRow(document, index));
+        }
+
+        albumTitle = CueDocumentEditor.GetAlbumText(document, "TITLE") ?? string.Empty;
+        albumPerformer = CueDocumentEditor.GetAlbumText(document, "PERFORMER") ?? string.Empty;
+    }
+
+    public void Save()
+    {
+        CueStorage.Save(document, filePath, encoding, CreateBackup);
+        AdoptStorageMetadata(encoding);
+    }
+
+    public void SaveAs(string path, CueEncodingInfo encoding, bool createBackup)
+    {
+        CueStorage.Save(document, path, encoding, createBackup);
+        AdoptStorageMetadata(encoding);
+    }
+
+    public void SetAlbumInfo(string title, string performer)
+    {
+        CueDocumentEditor.SetAlbumText(document, "TITLE", title);
+        CueDocumentEditor.SetAlbumText(document, "PERFORMER", performer);
+        MarkDirty();
+    }
+
+    public void UpdateTrack(int trackIndex, CueTrackEdit edit)
+    {
+        CueDocumentEditor.UpdateTrack(document, trackIndex, edit);
+        MarkDirty();
+    }
+
+    public void AddTrack(CueTrackEdit edit, string? targetAudioFilePath = null)
+    {
+        CueDocumentEditor.AddTrack(document, edit, targetAudioFilePath);
+        MarkDirty();
+    }
+
+    public void DeleteTrack(int trackIndex)
+    {
+        CueDocumentEditor.DeleteTrack(document, trackIndex);
+        MarkDirty();
+    }
+
+    public void MoveTrack(int trackIndex, int offset)
+    {
+        CueDocumentEditor.MoveTrack(document, trackIndex, offset);
+        MarkDirty();
+    }
+
+    private void AdoptStorageMetadata(CueEncodingInfo adoptedEncoding)
+    {
+        filePath = document.SourcePath;
+        encoding = adoptedEncoding ?? throw new ArgumentNullException(nameof(adoptedEncoding));
+        IsDirty = false;
+        Refresh();
+    }
+
+    private void MarkDirty()
+    {
+        IsDirty = true;
+        Refresh();
+    }
+
+    private bool IsParserIssueStillRelevant(CueIssue issue)
+    {
+        return issue.Code switch
+        {
+            "CUE001" => document.Files.Any(file => file.IsSynthetic),
+            "CUE002" => ContainsCommandIssue(
+                issue.LineNumber,
+                "TRACK",
+                node =>
+                {
+                    var track = node as CueTrackNode;
+                    return track == null
+                        || track.Command.Arguments.Count != 2
+                        || track.TrackNumber <= 0;
+                }),
+            "CUE003" => ContainsCommandIssue(
+                issue.LineNumber,
+                "INDEX",
+                node =>
+                {
+                    var index = node as CueIndexNode;
+                    return index == null
+                        || index.Command.Arguments.Count != 2
+                        || index.IndexNumber < 0
+                        || !index.HasValidTime;
+                }),
+            "CUE004" => ContainsCommandIssue(
+                issue.LineNumber,
+                null,
+                node => node is CueCommandNode command && !command.IsKnown),
+            _ => true
+        };
+    }
+
+    private bool ContainsCommandIssue(
+        int lineNumber,
+        string? commandName,
+        Func<CueNode, bool> isInvalid)
+    {
+        return CueModel.EnumerateNodes(document).Any(node =>
+            node.LineNumber == lineNumber
+            && isInvalid(node)
+            && MatchesCommand(node, commandName));
+    }
+
+    private static bool MatchesCommand(CueNode node, string? commandName)
+    {
+        if (commandName == null) return true;
+
+        return node switch
+        {
+            CueTrackNode track => string.Equals(
+                track.Command.Command,
+                commandName,
+                StringComparison.OrdinalIgnoreCase),
+            CueCommandNode command => string.Equals(
+                command.Command,
+                commandName,
+                StringComparison.OrdinalIgnoreCase),
+            CueIndexNode index => string.Equals(
+                index.Command.Command,
+                commandName,
+                StringComparison.OrdinalIgnoreCase),
+            CueFileNode file => string.Equals(
+                file.Command.Command,
+                commandName,
+                StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+    }
+}
