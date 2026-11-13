@@ -24,13 +24,14 @@ Exercise the complete workflow without touching the mouse:
 
 Using another disposable CUE copy:
 
-- Add a track with `Insert` or `Track > Add Track`; complete the editor with keyboard only.
+- With focus in the Tracks list, add a track with `Insert` or `Track > Add Track`; complete the editor with keyboard only.
 - Select the new track with keyboard and move it up/down with `Alt+Up` / `Alt+Down`.
-- Delete it with `Delete` or `Track > Delete Selected`; answer the confirmation without a mouse.
+- With focus in the Tracks list, delete it with `Delete` or `Track > Delete Selected`; answer the confirmation without a mouse.
 
 - [ ] Expected: Add is available only when a valid FILE target exists, and disabled otherwise; disabled state and reason can be determined without relying on color.
 - [ ] Expected: add, move, and delete completion changes the Tracks list, diagnostics, and status as applicable; focus remains usable after every action.
-- [ ] Expected: Delete requires explicit confirmation, defaults safely to **No**, and canceled delete changes no document data.
+- [ ] Expected: Tracks-list `Delete` requires explicit confirmation, defaults safely to **No**, and canceled delete changes no document data.
+- [ ] Expected: In editable album fields, `Insert` and `Delete` retain normal text-editing behavior.
 
 ## 3. Tab order and focus restoration
 

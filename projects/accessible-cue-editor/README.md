@@ -44,8 +44,8 @@ The app targets .NET Framework 4.8 on Windows. Run tests from the repository roo
 ### Track menu
 
 - **Edit Selected** - edit the selected global track.
-- **Add Track** - append a track under the selected FILE target when it matches; otherwise the first FILE target (`Insert`). This is disabled when no suitable target exists or track 99 is reached.
-- **Delete Selected** - delete the selected global track after explicit confirmation (`Delete`).
+- **Add Track** - append a track under the selected FILE target when it matches; otherwise the first FILE target (`Insert`; Tracks list only). This is disabled when no suitable target exists or track 99 is reached.
+- **Delete Selected** - delete the selected global track after explicit confirmation (`Delete`; Tracks list only).
 - **Move Up / Move Down** - move the selected track within its owning FILE (`Alt+Up` / `Alt+Down`).
 
 ### Diagnostics and Help menus
@@ -62,8 +62,8 @@ Track editing supports track number 1-99, track type `AUDIO`, `MODE1/2352`, or `
 | File > Open | `Ctrl+O` |
 | File > Save | `Ctrl+S` |
 | File > Save As | `Ctrl+Shift+S` |
-| Track > Add Track | `Insert` |
-| Track > Delete Selected | `Delete` |
+| Track > Add Track, Tracks list focused | `Insert` |
+| Track > Delete Selected, Tracks list focused | `Delete` |
 | Track > Move Up | `Alt+Up` |
 | Track > Move Down | `Alt+Down` |
 | Help > Keyboard Help | `F1` |
@@ -73,7 +73,7 @@ Track editing supports track number 1-99, track type `AUDIO`, `MODE1/2352`, or `
 | Main controls | `Tab` / `Shift+Tab` |
 | Track Editor OK / Cancel | `Enter` / `Esc` |
 
-Track selection uses arrow keys and does not open an editor or mutate the document. Edit requires an explicit menu, command button, or double-click. Delete always asks for confirmation, with **No** as the safe default. Unsaved-change prompts offer Save, discard, or Cancel with Cancel as the safe default.
+Track selection uses arrow keys and does not open an editor or mutate the document. Edit requires an explicit menu, command button, or double-click. A Tracks-list `Delete` always asks for confirmation, with **No** as the safe default. In editable album fields, `Insert` and `Delete` retain normal text-editing behavior. Unsaved-change prompts offer Save, discard, or Cancel with Cancel as the safe default.
 
 ## Encoding choices
 
