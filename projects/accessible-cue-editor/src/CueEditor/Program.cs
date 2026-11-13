@@ -25,4 +25,3 @@ internal static class Program
             MessageBoxIcon.Error);
     }
 }
-

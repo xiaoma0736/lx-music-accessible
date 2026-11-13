@@ -139,6 +139,46 @@ public sealed class CueDocumentEditorTests
     }
 
     [Fact]
+    public void UpdateTrack_preserves_leading_indentation_when_track_arguments_are_edited()
+    {
+        var document = Parse(
+            "FILE \"album.flac\" FLAC\r\n" +
+            "    TRACK 01 AUDIO\r\n" +
+            "    TITLE Old Song\r\n" +
+            "    INDEX 01 00:00:00\r\n");
+
+        CueDocumentEditor.UpdateTrack(document, 0, new CueTrackEdit
+        {
+            TrackNumber = 2,
+            TrackType = "MODE1/2352",
+            Index01 = "00:01:00"
+        });
+
+        Assert.Equal("    TRACK 02 MODE1/2352", document.Files[0].Tracks[0].Command.RawText);
+    }
+
+    [Fact]
+    public void UpdateTrack_preserves_leading_indentation_when_title_arguments_are_edited()
+    {
+        var document = Parse(
+            "FILE \"album.flac\" FLAC\r\n" +
+            "\tTRACK 01 AUDIO\r\n" +
+            "\tTITLE Old Song\r\n" +
+            "\tINDEX 01 00:00:00\r\n");
+        var title = document.Files[0].Tracks[0].Entries.OfType<CueCommandNode>().Single(node => node.Command == "TITLE");
+
+        CueDocumentEditor.UpdateTrack(document, 0, new CueTrackEdit
+        {
+            TrackNumber = 1,
+            TrackType = "AUDIO",
+            Title = "New Song",
+            Index01 = "00:00:00"
+        });
+
+        Assert.Equal("\tTITLE \"New Song\"", title.RawText);
+    }
+
+    [Fact]
     public void UpdateTrack_creates_missing_commands_and_indexes()
     {
         var document = Parse(

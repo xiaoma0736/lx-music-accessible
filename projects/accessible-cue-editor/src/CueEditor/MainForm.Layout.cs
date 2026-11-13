@@ -311,7 +311,6 @@ public partial class MainForm : Form
         {
             Text = "&Add Track",
             AccessibleName = "Add Track",
-            Shortcut = Shortcut.Ins,
             Enabled = false
         };
         addTrackMenu.Click += (_, _) => AddTrack();
@@ -320,7 +319,6 @@ public partial class MainForm : Form
         {
             Text = "&Delete Selected",
             AccessibleName = "Delete Selected",
-            Shortcut = Shortcut.Del,
             Enabled = false
         };
         deleteSelectedMenu.Click += (_, _) => DeleteSelectedTrack();

@@ -142,6 +142,34 @@ public partial class MainForm : Form
         });
     }
 
+    protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+    {
+        if ((keyData & Keys.Modifiers) == 0
+            && IsTrackListKeyboardScope()
+            && (keyData == Keys.Insert || keyData == Keys.Delete))
+        {
+            if (keyData == Keys.Insert)
+            {
+                AddTrack();
+            }
+            else
+            {
+                DeleteSelectedTrack();
+            }
+
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref message, keyData);
+    }
+
+    private bool IsTrackListKeyboardScope()
+    {
+        return trackList.ContainsFocus
+            || ReferenceEquals(ActiveControl, trackList)
+            || trackList.Contains(ActiveControl);
+    }
+
     private void ShowKeyboardHelp()
     {
         MessageBox.Show(
@@ -150,8 +178,7 @@ public partial class MainForm : Form
             "Ctrl+O: File > Open" + Environment.NewLine +
             "Ctrl+S: File > Save" + Environment.NewLine +
             "Ctrl+Shift+S: File > Save As" + Environment.NewLine +
-            "Insert: Track > Add Track" + Environment.NewLine +
-            "Delete: Track > Delete Selected" + Environment.NewLine +
+            "Insert/Delete: track commands when Tracks has focus" + Environment.NewLine +
             "Alt+Up: Track > Move Up" + Environment.NewLine +
             "Alt+Down: Track > Move Down" + Environment.NewLine +
             "F1: Help > Keyboard Help" + Environment.NewLine +

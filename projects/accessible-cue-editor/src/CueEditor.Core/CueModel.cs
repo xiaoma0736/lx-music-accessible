@@ -29,6 +29,7 @@ public sealed class CueRawNode : CueNode
 public sealed class CueCommandNode : CueNode
 {
     private IReadOnlyList<string> arguments;
+    private readonly string commandIndentation;
 
     public override CueNodeKind Kind => CueNodeKind.Command;
     public string Command { get; set; }
@@ -44,7 +45,7 @@ public sealed class CueCommandNode : CueNode
                 ? Array.Empty<string>()
                 : value.ToArray();
             arguments = normalizedArguments;
-            RawText = CueText.FormatCommand(Command, value);
+            RawText = commandIndentation + CueText.FormatCommand(Command, normalizedArguments);
         }
     }
 
@@ -56,6 +57,7 @@ public sealed class CueCommandNode : CueNode
         bool isKnown)
     {
         LineNumber = lineNumber;
+        commandIndentation = GetLeadingWhitespace(rawText);
         RawText = string.IsNullOrEmpty(rawText)
             ? CueText.FormatCommand(command, arguments)
             : rawText;
@@ -64,6 +66,13 @@ public sealed class CueCommandNode : CueNode
             ? Array.Empty<string>()
             : arguments.ToArray();
         IsKnown = isKnown;
+    }
+
+    private static string GetLeadingWhitespace(string value)
+    {
+        var count = 0;
+        while (count < value.Length && char.IsWhiteSpace(value[count])) count++;
+        return count == 0 ? string.Empty : value.Substring(0, count);
     }
 }
 
