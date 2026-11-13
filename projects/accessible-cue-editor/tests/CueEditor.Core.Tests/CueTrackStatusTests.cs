@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using CueEditor.Core;
 using Xunit;
 
@@ -16,7 +16,7 @@ INDEX 01 invalid
 
         var document = CueParser.ParseText(text).Document;
 
-        Assert.Equal("1 error", CueTrackStatus.GetSummary(document, 0, document.Issues));
+        Assert.Equal("1 个错误", CueTrackStatus.GetSummary(document, 0, document.Issues));
     }
 
     [Fact]
@@ -31,8 +31,8 @@ INDEX 01 00:01:00
 
         var document = CueParser.ParseText(text).Document;
 
-        Assert.Equal("1 error", CueTrackStatus.GetSummary(document, 0, document.Issues));
-        Assert.Equal("OK", CueTrackStatus.GetSummary(document, 1, document.Issues));
+        Assert.Equal("1 个错误", CueTrackStatus.GetSummary(document, 0, document.Issues));
+        Assert.Equal("正常", CueTrackStatus.GetSummary(document, 1, document.Issues));
     }
 
     [Fact]
@@ -48,8 +48,8 @@ INDEX 01 00:01:00
 
         var document = CueParser.ParseText(text).Document;
 
-        Assert.Equal("1 error", CueTrackStatus.GetSummary(document, 0, document.Issues));
-        Assert.Equal("OK", CueTrackStatus.GetSummary(document, 1, document.Issues));
+        Assert.Equal("1 个错误", CueTrackStatus.GetSummary(document, 0, document.Issues));
+        Assert.Equal("正常", CueTrackStatus.GetSummary(document, 1, document.Issues));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ INDEX 01 00:00:00
         var document = CueParser.ParseText(text).Document;
         document.Issues.Add(new CueIssue(1, "TEST", CueIssueSeverity.Error, "File issue."));
 
-        Assert.Equal("1 error", CueTrackStatus.GetSummary(document, 0, document.Issues));
+        Assert.Equal("1 个错误", CueTrackStatus.GetSummary(document, 0, document.Issues));
     }
 
     [Fact]
@@ -78,6 +78,6 @@ INDEX 01 00:00:00
         document.Issues.Add(new CueIssue(2, "TEST", CueIssueSeverity.Warning, "Warning issue."));
         document.Issues.Add(new CueIssue(2, "TEST", CueIssueSeverity.Error, "Error issue."));
 
-        Assert.Equal("1 error, 1 warning", CueTrackStatus.GetSummary(document, 0, document.Issues));
+        Assert.Equal("1 个错误，1 个警告", CueTrackStatus.GetSummary(document, 0, document.Issues));
     }
 }

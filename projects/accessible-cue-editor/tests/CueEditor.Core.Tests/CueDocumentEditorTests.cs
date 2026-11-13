@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using CueEditor.Core;
 using Xunit;
@@ -84,12 +84,12 @@ public sealed class CueDocumentEditorTests
         Assert.Equal("Artist One", row.Performer);
         Assert.Equal("00:00:00", row.StartTime);
         Assert.Equal("album.flac", row.AudioFilePath);
-        Assert.Equal("OK", row.Status);
+        Assert.Equal("正常", row.Status);
 
         var index = document.Files[0].Tracks[0].Entries.OfType<CueIndexNode>().Single();
         document.Files[0].Tracks[0].Entries.Remove(index);
 
-        Assert.Equal("Error", CueDocumentEditor.GetTrackRow(document, 0).Status);
+        Assert.Equal("错误", CueDocumentEditor.GetTrackRow(document, 0).Status);
     }
 
     [Fact]

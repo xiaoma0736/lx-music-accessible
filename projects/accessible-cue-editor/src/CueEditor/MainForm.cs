@@ -14,7 +14,7 @@ public partial class MainForm : Form
             return;
         }
 
-        RunAction("Edit Track", () =>
+        RunAction("编辑曲目", () =>
         {
             var current = RequireWorkspace();
             var originalTrack = CueDocumentEditor.GetTrackEdit(current.Document, index);
@@ -22,14 +22,14 @@ public partial class MainForm : Form
             using var dialog = new TrackEditorForm(originalTrack);
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
-                SetStatus("Edit canceled.");
+                SetStatus("编辑已取消。");
                 RestoreFocusAfterTrackAction();
                 return;
             }
 
             current.UpdateTrack(index, dialog.EditedTrack);
             RefreshAll(index);
-            SetStatus($"Edited track {current.TrackRows[index].TrackNumber:00}.");
+            SetStatus($"已编辑曲目 {current.TrackRows[index].TrackNumber:00}。");
             RestoreFocusAfterTrackAction();
         });
     }
@@ -38,12 +38,12 @@ public partial class MainForm : Form
     {
         if (!CanAddTrack())
         {
-            SetStatus("Add Track needs a real FILE section. Check diagnostics, then add or select a track under a FILE.");
+            SetStatus("新增曲目需要有效的 FILE 段。请检查诊断，然后在 FILE 下新增或选择曲目。");
             RestoreFocusAfterTrackAction();
             return;
         }
 
-        RunAction("Add Track", () =>
+        RunAction("新增曲目", () =>
         {
             var current = RequireWorkspace();
             var newTrack = CreateNewTrackEdit(current);
@@ -51,7 +51,7 @@ public partial class MainForm : Form
 
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
-                SetStatus("Add canceled.");
+                SetStatus("新增已取消。");
                 RestoreFocusAfterTrackAction();
                 return;
             }
@@ -60,7 +60,7 @@ public partial class MainForm : Form
             current.AddTrack(dialog.EditedTrack, targetAudioFilePath);
             var newIndex = current.TrackRows.Count - 1;
             RefreshAll(newIndex);
-            SetStatus($"Added track {dialog.EditedTrack.TrackNumber:00}.");
+            SetStatus($"已新增曲目 {dialog.EditedTrack.TrackNumber:00}。");
             RestoreFocusAfterTrackAction();
         });
     }
@@ -75,25 +75,25 @@ public partial class MainForm : Form
         var trackNumber = workspace!.TrackRows[index].TrackNumber;
         var confirmation = MessageBox.Show(
             this,
-            $"Delete track {trackNumber:00}? This action cannot be undone until the document is saved.",
-            "Confirm Delete",
+            $"是否删除曲目 {trackNumber:00}？在保存文档前，可以通过不保存来撤销此操作。",
+            "确认删除",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning,
             MessageBoxDefaultButton.Button2);
 
         if (confirmation != DialogResult.Yes)
         {
-            SetStatus("Delete canceled.");
+            SetStatus("删除已取消。");
             RestoreFocusAfterTrackAction();
             return;
         }
 
-        RunAction("Delete", () =>
+        RunAction("删除", () =>
         {
             var current = RequireWorkspace();
             current.DeleteTrack(index);
             RefreshAll(Math.Min(index, current.TrackRows.Count - 1));
-            SetStatus($"Deleted track {trackNumber:00}.");
+            SetStatus($"已删除曲目 {trackNumber:00}。");
             RestoreFocusAfterTrackAction();
         });
     }
@@ -109,36 +109,36 @@ public partial class MainForm : Form
         {
             SetStatus(
                 offset < 0
-                    ? $"Track {workspace!.TrackRows[index].TrackNumber:00} cannot move up."
-                    : $"Track {workspace!.TrackRows[index].TrackNumber:00} cannot move down.",
+                    ? $"曲目 {workspace!.TrackRows[index].TrackNumber:00} 无法上移。"
+                    : $"曲目 {workspace!.TrackRows[index].TrackNumber:00} 无法下移。",
                 isError: true);
             RestoreFocusAfterTrackAction();
             return;
         }
 
         var trackNumber = workspace!.TrackRows[index].TrackNumber;
-        RunAction(offset < 0 ? "Move Up" : "Move Down", () =>
+        RunAction(offset < 0 ? "上移" : "下移", () =>
         {
             var current = RequireWorkspace();
             current.MoveTrack(index, offset);
             RefreshAll(index + offset);
-            SetStatus($"Moved track {trackNumber:00} {GetNameForOffset(offset)}.");
+            SetStatus($"已将曲目 {trackNumber:00} {GetNameForOffset(offset)}。");
             RestoreFocusAfterTrackAction(offset < 0 ? moveTrackUpButton : moveTrackDownButton);
         });
 
-        static string GetNameForOffset(int moveOffset) => moveOffset < 0 ? "up" : "down";
+        static string GetNameForOffset(int moveOffset) => moveOffset < 0 ? "上移" : "下移";
     }
 
     private void ValidateDocument()
     {
-        RunAction("Validate", () =>
+        RunAction("验证", () =>
         {
             var current = RequireWorkspace();
             current.Refresh();
             RefreshAll(selectedTrackIndex);
             var errors = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
             var warnings = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
-            SetStatus($"Validation complete: {errors} errors, {warnings} warnings.", appendEmptyDiagnostics: false);
+            SetStatus($"验证完成：{errors} 个错误，{warnings} 个警告。", appendEmptyDiagnostics: false);
         });
     }
 
@@ -174,22 +174,22 @@ public partial class MainForm : Form
     {
         MessageBox.Show(
             this,
-            "Shortcut: menu command" + Environment.NewLine +
-            "Ctrl+O: File > Open" + Environment.NewLine +
-            "Ctrl+S: File > Save" + Environment.NewLine +
-            "Ctrl+Shift+S: File > Save As" + Environment.NewLine +
-            "Insert/Delete: track commands when Tracks has focus" + Environment.NewLine +
-            "Alt+Up: Track > Move Up" + Environment.NewLine +
-            "Alt+Down: Track > Move Down" + Environment.NewLine +
-            "F1: Help > Keyboard Help" + Environment.NewLine +
-            "Alt+F: File menu" + Environment.NewLine +
-            "Alt+T: Track menu" + Environment.NewLine +
-            "Alt+D: Diagnostics menu" + Environment.NewLine +
-            "Alt+H: Help menu" + Environment.NewLine +
-            "Alt or F10: activate the menu bar" + Environment.NewLine +
-            "Arrow keys: move among menus and commands" + Environment.NewLine +
-            "Tab: move between controls",
-            "Keyboard Help",
+            "快捷键：菜单命令" + Environment.NewLine +
+            "Ctrl+O：文件 > 打开" + Environment.NewLine +
+            "Ctrl+S：文件 > 保存" + Environment.NewLine +
+            "Ctrl+Shift+S：文件 > 另存为" + Environment.NewLine +
+            "Insert/Delete：曲目列表获得焦点时的曲目命令" + Environment.NewLine +
+            "Alt+Up：曲目 > 上移" + Environment.NewLine +
+            "Alt+Down：曲目 > 下移" + Environment.NewLine +
+            "F1：帮助 > 键盘帮助" + Environment.NewLine +
+            "Alt+F：文件菜单" + Environment.NewLine +
+            "Alt+T：曲目菜单" + Environment.NewLine +
+            "Alt+D：诊断菜单" + Environment.NewLine +
+            "Alt+H：帮助菜单" + Environment.NewLine +
+            "Alt 或 F10：激活菜单栏" + Environment.NewLine +
+            "方向键：在菜单和命令之间移动" + Environment.NewLine +
+            "Tab：在控件之间移动",
+            "键盘帮助",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
     }
@@ -199,7 +199,7 @@ public partial class MainForm : Form
         index = selectedTrackIndex;
         if (workspace == null || index < 0 || index >= workspace.TrackRows.Count)
         {
-            SetStatus("Select a track first.", isError: true);
+            SetStatus("请先选择曲目。", isError: true);
             return false;
         }
 
@@ -294,12 +294,12 @@ public partial class MainForm : Form
 
     private void ApplyAlbumInfo()
     {
-        RunAction("Apply album info", () =>
+        RunAction("应用专辑信息", () =>
         {
             var current = RequireWorkspace();
             current.SetAlbumInfo(albumTitleText.Text, albumPerformerText.Text);
             RefreshAll(selectedTrackIndex);
-            SetStatus("Album info applied.");
+            SetStatus("已应用专辑信息。");
             RestoreFocusAfterTrackAction(applyAlbumInfoButton);
         });
     }

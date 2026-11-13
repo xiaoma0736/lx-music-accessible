@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Text;
@@ -10,8 +10,8 @@ namespace CueEditor;
 internal sealed class EncodingDialog : Form
 {
     private const string HelpText =
-        "UTF-8 BOM adds a byte order mark. UTF-8 does not add a mark. " +
-        "GB18030 supports Chinese text. Windows ANSI uses the system default code page.";
+        "UTF-8 BOM 会添加字节顺序标记；UTF-8 不添加标记。" +
+        "GB18030 支持中文文本；Windows ANSI 使用系统默认代码页。";
 
     private readonly ComboBox encodingComboBox;
     private readonly TextBox helpTextBox;
@@ -25,7 +25,7 @@ internal sealed class EncodingDialog : Form
             throw new ArgumentNullException(nameof(workspaceEncoding));
         }
 
-        Text = "Select CUE Encoding";
+        Text = "选择 CUE 编码";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -51,8 +51,8 @@ internal sealed class EncodingDialog : Form
 
         var encodingLabel = new Label
         {
-            Text = "&Encoding",
-            AccessibleName = "Encoding",
+            Text = "编码(&E)",
+            AccessibleName = "编码",
             AutoSize = true,
             Margin = new Padding(3, 9, 3, 3),
             TabIndex = 0
@@ -60,7 +60,7 @@ internal sealed class EncodingDialog : Form
 
         encodingComboBox = new ComboBox
         {
-            AccessibleName = "Encoding",
+            AccessibleName = "编码",
             AccessibleDescription = HelpText,
             DropDownStyle = ComboBoxStyle.DropDownList,
             FormattingEnabled = true,
@@ -89,8 +89,8 @@ internal sealed class EncodingDialog : Form
 
         var currentLabel = new Label
         {
-            Text = $"Current workspace encoding: {workspaceEncoding.Name}" +
-                (workspaceEncoding.HasBom ? " with BOM" : " without BOM"),
+            Text = $"当前工作区编码：{workspaceEncoding.Name}" +
+                (workspaceEncoding.HasBom ? "（含 BOM）" : "（不含 BOM）"),
             AutoSize = true,
             Margin = new Padding(3, 3, 3, 3),
             TabIndex = 2
@@ -98,7 +98,7 @@ internal sealed class EncodingDialog : Form
 
         helpTextBox = new TextBox
         {
-            AccessibleName = "Encoding help",
+            AccessibleName = "编码帮助",
             Multiline = true,
             ReadOnly = true,
             BackColor = SystemColors.Window,
@@ -113,16 +113,16 @@ internal sealed class EncodingDialog : Form
 
         var okButton = new Button
         {
-            Text = "OK",
-            AccessibleName = "OK",
+            Text = "确定",
+            AccessibleName = "确定",
             DialogResult = DialogResult.OK,
             AutoSize = true,
             TabIndex = 4
         };
         var cancelButton = new Button
         {
-            Text = "Cancel",
-            AccessibleName = "Cancel",
+            Text = "取消",
+            AccessibleName = "取消",
             DialogResult = DialogResult.Cancel,
             AutoSize = true,
             TabIndex = 5

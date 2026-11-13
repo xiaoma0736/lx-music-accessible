@@ -22,15 +22,15 @@ public partial class MainForm : Form
     private void RefreshDocumentInfo()
     {
         currentCueText.Text = workspace == null
-            ? "No CUE document open."
+            ? "尚未打开 CUE 文件。"
             : string.IsNullOrEmpty(workspace.FilePath)
-                ? "Untitled CUE document."
+                ? "未命名 CUE 文件。"
                 : workspace.FilePath;
         currentEncodingText.Text = workspace == null
-            ? "No encoding selected."
+            ? "尚未选择编码。"
             : workspace.Encoding.Name + (workspace.Encoding.HasBom
-                ? " with BOM"
-                : " without BOM");
+                ? "（含 BOM）"
+                : "（不含 BOM）");
         albumTitleText.Text = workspace?.AlbumTitle ?? string.Empty;
         albumPerformerText.Text = workspace?.AlbumPerformer ?? string.Empty;
     }
@@ -63,7 +63,7 @@ public partial class MainForm : Form
 
         trackList.EndUpdate();
         trackList.AccessibleDescription = trackList.Items.Count == 0
-            ? "No tracks."
+            ? "无曲目。"
             : null;
 
         if (selectedIndex >= 0 && selectedIndex < trackList.Items.Count)
@@ -90,9 +90,9 @@ public partial class MainForm : Form
             {
                 var severity = issue.Severity switch
                 {
-                    CueIssueSeverity.Error => "Error",
-                    CueIssueSeverity.Warning => "Warning",
-                    _ => "Information"
+                    CueIssueSeverity.Error => "错误",
+                    CueIssueSeverity.Warning => "警告",
+                    _ => "信息"
                 };
                 var item = new ListViewItem(severity)
                 {
@@ -109,11 +109,11 @@ public partial class MainForm : Form
 
         diagnosticsList.EndUpdate();
         diagnosticsList.AccessibleDescription = workspace == null
-            ? "Open a CUE document to see diagnostics."
+            ? "请打开 CUE 文件以查看诊断信息。"
             : diagnosticsList.Items.Count == 0
-                ? "No diagnostics."
+                ? "无诊断信息。"
                 : diagnosticsList.Items.Count.ToString(CultureInfo.InvariantCulture)
-                    + (diagnosticsList.Items.Count == 1 ? " diagnostic." : " diagnostics.");
+                    + " 条诊断信息。";
     }
 
     private void UpdateEnabledState()
@@ -136,15 +136,15 @@ public partial class MainForm : Form
             && workspace!.TrackRows.Count > 0
             && workspace.TrackRows.Max(row => row.TrackNumber) >= 99;
         var addDisabledReason = hasMaximumTrack
-            ? "maximum track number reached"
-            : "needs FILE";
+            ? "曲目编号已达上限"
+            : "缺少 FILE 段";
 
         trackMenu.Enabled = hasDocument;
         editSelectedMenu.Enabled = hasSelection;
         addTrackMenu.Enabled = hasAddTarget;
         addTrackMenu.Text = hasAddTarget
-            ? "&Add Track"
-            : $"&Add Track ({addDisabledReason})";
+            ? "新增曲目(&N)"
+            : $"新增曲目（{addDisabledReason}）";
         deleteSelectedMenu.Enabled = hasSelection;
         moveUpMenu.Enabled = hasSelection && CanMoveSelectedTrack(-1);
         moveDownMenu.Enabled = hasSelection && CanMoveSelectedTrack(1);
@@ -157,8 +157,8 @@ public partial class MainForm : Form
         editTrackButton.Enabled = hasSelection;
         addTrackButton.Enabled = hasAddTarget;
         addTrackButton.Text = hasAddTarget
-            ? "Add"
-            : $"Add ({addDisabledReason})";
+            ? "新增"
+            : $"新增（{addDisabledReason}）";
         deleteTrackButton.Enabled = hasSelection;
         moveTrackUpButton.Enabled = hasSelection && CanMoveSelectedTrack(-1);
         moveTrackDownButton.Enabled = hasSelection && CanMoveSelectedTrack(1);
@@ -173,11 +173,11 @@ public partial class MainForm : Form
             && appendEmptyDiagnostics
             && workspace != null
             && workspace.Issues.Count == 0
-            && status.IndexOf("Diagnostics:", StringComparison.OrdinalIgnoreCase) < 0
-            ? " No diagnostics."
+            && status.IndexOf("诊断信息：", StringComparison.OrdinalIgnoreCase) < 0
+            ? " 无诊断信息。"
             : string.Empty;
 
-        statusText.Text = (isError ? "Error: " + status : status) + emptyDiagnostics;
+        statusText.Text = (isError ? "错误：" + status : status) + emptyDiagnostics;
         statusText.ForeColor = SystemColors.ControlText;
         statusText.BackColor = SystemColors.Window;
     }
@@ -204,7 +204,7 @@ public partial class MainForm : Form
     {
         var nextAction = GetNextAction(error);
         ShowError(operation, error, nextAction);
-        SetStatus($"{operation} failed. {nextAction}", isError: true);
+        SetStatus($"执行{operation}时失败。{nextAction}", isError: true);
         RestoreFocusAfterDialog(returnFocus);
     }
 
@@ -243,7 +243,7 @@ public partial class MainForm : Form
         MessageBox.Show(
             owner: this,
             text: error.Message + Environment.NewLine + Environment.NewLine + nextAction,
-            caption: $"{operation} Error",
+            caption: $"执行{operation}时发生错误",
             buttons: MessageBoxButtons.OK,
             icon: MessageBoxIcon.Error,
             defaultButton: MessageBoxDefaultButton.Button1);
@@ -254,21 +254,21 @@ public partial class MainForm : Form
         return error switch
         {
             DecoderFallbackException =>
-                "Choose UTF-8 BOM, UTF-8, GB18030, or Windows ANSI, then try again.",
+                "请选择 UTF-8 BOM、UTF-8、GB18030 或 Windows ANSI，然后重试。",
             EncoderFallbackException =>
-                "Choose an encoding that supports every CUE character, then save again.",
+                "请选择支持所有 CUE 字符的编码，然后重新保存。",
             InvalidDataException =>
-                "Correct the reported CUE syntax, then open the file again.",
+                "请更正报告的 CUE 语法，然后重新打开文件。",
             UnauthorizedAccessException =>
-                "Choose a location with write permission, or get access to the current file, then try again.",
+                "请选择具有写权限的位置，或获取当前文件访问权限，然后重试。",
             IOException =>
-                "Close the file in another program or choose a writable location, then try again.",
+                "请先在其他程序中关闭该文件，或选择可写入的位置，然后重试。",
             ArgumentException =>
-                "Check the file path and input values, then try again.",
+                "请检查文件路径和输入值，然后重试。",
             InvalidOperationException =>
-                "Complete the required step, then try again.",
+                "请完成所需步骤，然后重试。",
             _ =>
-                "Review the error details, address the problem, then try again."
+                "请查看错误详细信息，解决问题后重试。"
         };
     }
 

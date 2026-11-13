@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -20,7 +20,7 @@ internal static class Program
     {
         MessageBox.Show(
             e.Exception.Message,
-            "Unexpected Error",
+            "意外错误",
             MessageBoxButtons.OK,
             MessageBoxIcon.Error);
     }

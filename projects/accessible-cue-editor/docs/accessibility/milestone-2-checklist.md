@@ -1,126 +1,155 @@
-# Milestone 2 Accessibility Verification Checklist
+﻿# Milestone 2 无障碍验证清单
 
-This checklist is **required manual verification**, not evidence of compliance. Perform each check on the built M2 executable with the named tools and real content. Leave a checkbox unchecked when the expected result is not observed, and record the exact reproducers and screen-reader behavior as defects. Do not mark a check from source inspection alone.
+本清单是发布前必须完成的人工验证记录。源代码检查和自动化测试不能替代屏幕阅读器验证。不要只根据实现推断通过结果。
 
-## Preparation
+## 使用方式
 
-1. Build and launch the executable as described in the project README.
-2. Prepare a copy of a CUE document with at least two tracks and a separate copy that has an error (for example, invalid CUE syntax or a missing INDEX 01).
-3. Prepare an editable album title and a selected track before each applicable workflow.
-4. Record Windows version, Narrator/NVDA version, display scaling, high-contrast theme, and tool versions with the results.
+- 使用当前 Windows 讲述人和当前 NVDA 分别完成检查。
+- 每轮验证前构建并启动最新版本。
+- 准备一个包含中文标题、英文标题、未知 `REM` 命令、多个 `FILE` 段和混合换行的 CUE 文件。
+- 记录操作系统版本、屏幕阅读器版本、显示缩放、主题和发现的问题。
+- 任何“预期结果”不成立时，先记录缺陷，不要用其他方式绕过。
 
-## 1. Keyboard-only open / edit / save workflow
+## 1. 键盘打开、编辑和保存
 
-Exercise the complete workflow without touching the mouse:
+不使用鼠标完成：
 
-- Launch the app, then open an existing CUE with `Alt+F`, `O`.
-- Select a track and open its editor with `Tab`, arrow keys, and `Enter` on **Edit**, or `Track > Edit Selected`.
-- Change a value, activate **OK**, save with `Ctrl+S`, and close/reopen to inspect the result.
+1. 按 `Ctrl+O` 打开准备好的 CUE。
+2. 检查当前文件、编码、专辑标题、专辑表演者、曲目列表和诊断信息。
+3. 用 `Tab` 到“专辑标题”和“专辑表演者”，修改内容后执行“应用专辑信息”。
+4. 选择曲目，按 `Enter` 或使用“编辑”打开曲目编辑器。
+5. 修改标题、表演者、INDEX 00、INDEX 01，用 `Enter` 确定并保存。
+6. 按 `Ctrl+S` 保存；再用 `Ctrl+Shift+S` 另存为。
+7. 确认状态栏显示成功，重新打开文件检查修改。
 
-- [ ] Expected: every dialog, field, command, confirmation, and error can be reached and operated from the keyboard; no step requires mouse, hover, or undiscoverable pointer interaction.
-- [ ] Expected: operation status identifies the open, edit, and save result; the saved and reopened document contains the intended change.
+- [ ] 预期：全程无需鼠标。
+- [ ] 预期：每个控件都有可见标签或清晰的无障碍名称。
+- [ ] 预期：焦点顺序为当前文件、当前编码、专辑标题、专辑表演者、应用专辑信息、曲目列表、曲目操作按钮、诊断信息、操作状态。
+- [ ] 预期：保存后重新打开，专辑和曲目修改仍然存在。
 
-## 2. Keyboard-only add / delete / move workflow
+## 2. 键盘新增、删除和移动
 
-Using another disposable CUE copy:
+打开包含至少三首曲目的 CUE：
 
-- With focus in the Tracks list, add a track with `Insert` or `Track > Add Track`; complete the editor with keyboard only.
-- Select the new track with keyboard and move it up/down with `Alt+Up` / `Alt+Down`.
-- With focus in the Tracks list, delete it with `Delete` or `Track > Delete Selected`; answer the confirmation without a mouse.
+1. 将焦点移动到曲目列表。
+2. 用方向键选择曲目。
+3. 按 `Insert` 新增曲目，填写字段并确定。
+4. 用“下移”按钮或 `Alt+Down` 移动新增曲目。
+5. 用“上移”按钮或 `Alt+Up` 移回。
+6. 按 `Delete` 或使用“删除”删除曲目，确认默认按钮是“否”。
+7. 先取消一次，再明确确认删除一次。
 
-- [ ] Expected: Add is available only when a valid FILE target exists, and disabled otherwise; disabled state and reason can be determined without relying on color.
-- [ ] Expected: add, move, and delete completion changes the Tracks list, diagnostics, and status as applicable; focus remains usable after every action.
-- [ ] Expected: Tracks-list `Delete` requires explicit confirmation, defaults safely to **No**, and canceled delete changes no document data.
-- [ ] Expected: In editable album fields, `Insert` and `Delete` retain normal text-editing behavior.
+- [ ] 预期：`Insert` 和 `Delete` 只在曲目列表或其子项有焦点时触发曲目命令。
+- [ ] 预期：在专辑标题、表演者等文本字段中，两个键保持普通文本编辑行为。
+- [ ] 预期：新增、移动、删除后曲目列表和诊断信息更新。
+- [ ] 预期：删除必须明确确认，取消不会改变文档。
+- [ ] 预期：操作后焦点回到可预测的曲目行或操作控件。
 
-## 3. Tab order and focus restoration
+## 3. 名称、角色、值和列表朗读
 
-Starting from a fully open document:
+用讲述人和 NVDA 分别检查：
 
-- Press `Tab` repeatedly in both directions through the main controls.
-- Repeat after opening and canceling Open, Save As, Track Editor, encoding, confirmation, error, and Keyboard Help dialogs.
-- Trigger successful and failed operations, then inspect focus.
+- 当前 CUE 文件
+- 当前编码
+- 专辑标题
+- 专辑表演者
+- 应用专辑信息
+- 曲目列表和每一列
+- 编辑、新增、删除、上移、下移
+- 诊断列表和每一列
+- 操作状态
 
-- [ ] Expected: focus follows task order - Current CUE, Current encoding, Album title, Album performer, Apply album info, Tracks, Edit, Add, Delete, Move Up, Move Down, Diagnostics, Operation status - with no hidden or inaccessible stops; the backup checkbox participates predictably at the start of form traversal.
-- [ ] Expected: after each dialog and action, focus returns to the invoking control or another predictable enabled target such as the selected Tracks row; focus is never lost to the desktop, an invisible control, or an unrelated control.
-- [ ] Expected: focus and selection are visibly and programmatically retained when lists and action buttons are refreshed.
+- [ ] 预期：没有未命名控件、模糊名称或重复控件类型词。
+- [ ] 预期：曲目行能完整朗读曲目编号、标题、表演者、开始时间、音频文件和状态。
+- [ ] 预期：选中行、禁用命令、复选框状态、列表行数和对话框状态可以由屏幕阅读器获得。
 
-## 4. Accessible names and list reading
+## 4. 空状态和无鼠标操作
 
-Use Narrator and NVDA separately, then Inspect or Accessibility Insights:
+在未打开文档时检查主界面；打开后创建无曲目或无诊断的文档状态。
 
-- Read every main-window control, Track Editor control, encoding control, and button.
-- Read Track and Diagnostics with at least one populated row and with an empty list.
-- Navigate the Track columns: Track, Title, Performer, Start, Audio, Status; then Diagnostics columns: Severity, Code, Line, Message.
+- [ ] 预期：空曲目状态朗读为“无曲目。”。
+- [ ] 预期：空诊断状态朗读为“无诊断信息。”或显示诊断数量。
+- [ ] 预期：全部工作流无需鼠标探索即可完成。
+- [ ] 预期：状态和错误不只用颜色表达。
 
-- [ ] Expected: controls expose short semantic names without redundant or missing control-type wording; paired labels identify their fields; menus expose their commands unambiguously.
-- [ ] Expected: each list identifies itself as Tracks or Diagnostics, exposes its column headers, and reads populated rows cell-by-cell or as usable complete rows without requiring mouse exploration.
-- [ ] Expected: empty Tracks states as **No tracks.**, and empty or populated Diagnostics expose explicit text such as **No diagnostics.** or a diagnostic count.
+## 5. 错误和状态通知
 
-## 5. Error and status announcements
+在讲述人和 NVDA 中分别触发：
 
-Use Narrator in one pass and NVDA in another:
+- 可恢复的操作错误
+- 校验错误和警告
+- 打开/保存取消
+- 成功保存
+- 编辑、新增、删除、移动成功
+- 清洁校验结果
 
-- Trigger a recoverable operation error, a validation warning/error, a canceled save/open, a successful save, a completed edit/add/delete/move, and clean validation.
-- Observe behavior immediately after the event, then navigate to **Operation status** and read it manually.
-- Repeat one error while focus is in the Track Editor and one while focus is in the main Tracks list.
+先立即听通知，再手动导航到“操作状态”读取。
 
-- [ ] Expected: the status text is text-based, concise, and does not rely on color alone; errors are explicitly prefixed **Error:** and include a next action.
-- [ ] Expected: the screen reader exposes status changes without requiring unrelated navigation. If it does not, record the exact tools and contexts as an accessibility defect before release.
-- [ ] Expected: modal error dialogs expose their operation, error message, next step, and focused/default button; dismissal returns usable focus.
+- [ ] 预期：状态文本简洁，错误以“错误：”开头，并包含下一步建议。
+- [ ] 预期：屏幕阅读器能感知状态变化；如果不能，记录为发布前缺陷。
+- [ ] 预期：模态错误对话框包含操作、错误消息、下一步和默认按钮。
+- [ ] 预期：对话框关闭后焦点回到可用控件。
 
-## 6. Narrator manual checks
+## 6. Windows 讲述人人工检查
 
-Repeat the open/edit/save and add/delete/move workflows with Narrator only.
+只用讲述人重复打开/编辑/保存和新增/删除/移动流程。
 
-- [ ] Expected: Narrator scan mode and object navigation can discover all controls, commands, lists, dialog text, status, and states needed to complete each workflow.
-- [ ] Expected: Narrator announces control names, values, selected rows, disabled command states, dialog titles, and required confirmation choices accurately; defects are recorded rather than worked around silently.
+- [ ] 预期：浏览模式或对象导航能发现所有控件、列表、对话框、状态和命令。
+- [ ] 预期：名称、值、选中行、禁用状态、对话框标题和确认选项朗读准确。
+- [ ] 预期：发现的问题完整记录，不做静默绕过。
 
-## 7. NVDA manual checks
+## 7. NVDA 人工检查
 
-Repeat the same workflows with current NVDA only.
+只用当前版 NVDA 重复相同流程。
 
-- [ ] Expected: NVDA object navigation, focus mode, and review cursor can discover the same controls, commands, lists, dialog text, status, and states.
-- [ ] Expected: NVDA announces control names, values, selected rows, disabled states, dialog titles, and confirmation choices consistently and does not read ambiguous or unlabeled controls.
+- [ ] 预期：对象导航、焦点模式和浏览光标能发现相同控件和状态。
+- [ ] 预期：没有未标记控件或模糊朗读。
+- [ ] 预期：禁用状态、选中状态、对话框标题和确认选项朗读一致。
 
-## 8. Alt / F10 menu navigation
+## 8. Alt / F10 菜单导航
 
-Use keyboard only, with both a document open and no document open:
+分别在未打开文档和已打开文档时测试：
 
-- Press `Alt`, then `F10`; test arrow navigation among File, Track, Diagnostics, and Help.
-- Test `Alt+F`, `Alt+T`, `Alt+D`, and `Alt+H`; arrow through each menu and activate commands with `Enter`.
-- Cancel menus with `Esc` and `Alt`, then verify focus.
+1. 按 `Alt` 和 `F10` 激活菜单栏。
+2. 用方向键检查“文件”“曲目”“诊断”“帮助”。
+3. 测试 `Alt+F`、`Alt+T`、`Alt+D`、`Alt+H`。
+4. 用 `Enter` 执行命令，用 `Esc` 和 `Alt` 取消菜单。
 
-- [ ] Expected: Alt and F10 activate the traditional menu bar; mnemonics, arrows, `Esc`, and `Enter` work consistently; commands enabled for the current state can activate and invalid commands are disabled.
-- [ ] Expected: menu cancellation returns usable focus without invoking a command or changing the document.
+- [ ] 预期：传统菜单栏、中文助记键、方向键、`Enter` 和 `Esc` 正常。
+- [ ] 预期：取消菜单不会执行命令或修改文档，焦点可用。
 
-## 9. High contrast and large text
+## 9. 高对比度和大文本
 
-For each check, restart or relaunch the app after changing the system setting:
+每项检查后重新启动程序：
 
-- Enable Windows high contrast and inspect all windows, dialogs, lists, statuses, and disabled states.
-- Return the theme, then test at least 200% display scaling or an equivalent enlarged system font.
-- Repeat one save and one error-producing operation in both configurations.
+1. 启用 Windows 高对比度，检查所有窗口、对话框、列表、状态和禁用状态。
+2. 恢复主题后，测试 200% 显示缩放或等效放大系统字体。
+3. 在两种配置中各执行一次保存和一次错误操作。
 
-- [ ] Expected: no required text, border, focus indicator, selection state, or control state is lost or distinguished only by color; no content is clipped or inaccessible at large text/scaling.
-- [ ] Expected: status and error meaning remains available through text and accessible state, not color alone.
+- [ ] 预期：必要文本、边框、焦点指示、选中状态和禁用状态不丢失。
+- [ ] 预期：状态不只靠颜色表达，大文本下没有内容裁剪或不可达控件。
 
-## 10. UIA Inspect and Accessibility Insights
+## 10. UIA Inspect 和 Accessibility Insights
 
-Run Windows **Inspect** and **Accessibility Insights for Windows** against the launched app:
+使用 Windows **Inspect** 和 **Accessibility Insights for Windows** 检查运行中的程序：
 
-- Walk the main form, Track Editor, Encoding dialog, confirmation/error dialogs, and Keyboard Help.
-- Record Name, ControlType, State, patterns, hierarchy, focus, selection, and any accessibility errors or warnings.
-- Exercise populated and empty lists, enabled and disabled commands, success and error states.
+- 主界面
+- 曲目编辑器
+- 编码对话框
+- 确认和错误对话框
+- 键盘帮助
 
-- [ ] Expected: no unlabeled interactive controls, missing names, inaccessible containers, missing states, invalid hierarchy, or tools-reported critical failures are accepted silently.
-- [ ] Expected: tool observations and defects are recorded with reproducing state so fixes can be verified in the same configurations.
+记录 Name、ControlType、State、模式、层次、焦点和选择。
 
-## 11. Known M2 limitations
+- [ ] 预期：没有未标记交互控件、缺失状态、错误层次或工具报告的严重问题。
+- [ ] 预期：空列表、已填充列表、成功状态、错误状态和禁用命令都被检查。
+- [ ] 预期：工具结果和缺陷记录包含复现条件。
 
-The following limitations are intentional for M2 and are **not implemented**:
+## 11. Milestone 2 已知限制
 
-- [ ] **Audio creation remains disabled.** M2 cannot select audio files, read audio durations or metadata with TagLib#, use optional ffprobe, create a new CUE draft from audio, or validate INDEX times against audio duration. Add Track only edits the currently loaded CUE under an available FILE target.
-- [ ] **Document import remains disabled.** M2 cannot import TXT, LRC, CSV, or TSV song information, show an import preview, perform matching/field selection, or apply patch/replace operations.
+以下限制是当前阶段的有意范围，**尚未实现**：
 
-Record these limitations verbatim in release communications and do not present their absence as an accessibility result.
+- **音频创建未实现。** 不能选择音频文件，不能读取时长或元数据，不能使用 ffprobe，不能基于音频创建 CUE，也不能根据音频时长校验 INDEX。新增曲目只编辑已加载 CUE。
+- **歌曲说明导入未实现。** 不能导入 TXT、LRC、CSV、TSV，不能显示导入预览，也不能执行字段匹配、修补或替换。
+
+发布说明必须原样记录这些限制；不得把功能缺失描述为无障碍验证结果。

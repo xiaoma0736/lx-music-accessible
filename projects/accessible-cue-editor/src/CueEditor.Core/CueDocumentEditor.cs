@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -83,7 +83,7 @@ public static class CueDocumentEditor
             if (string.IsNullOrWhiteSpace(targetAudioFilePath))
             {
                 throw new ArgumentException(
-                    "An audio file path is required when the CUE document has no FILE section.",
+                    "当 CUE 文档没有 FILE 段时，必须提供音频文件路径。",
                     nameof(targetAudioFilePath));
             }
 
@@ -197,9 +197,9 @@ public static class CueDocumentEditor
             .Where(issue => issue.LineNumber == track.Command.LineNumber)
             .ToArray();
 
-        return issues.Any(issue => issue.Severity == CueIssueSeverity.Error) ? "Error"
-            : issues.Any(issue => issue.Severity == CueIssueSeverity.Warning) ? "Warning"
-            : "OK";
+        return issues.Any(issue => issue.Severity == CueIssueSeverity.Error) ? "错误"
+            : issues.Any(issue => issue.Severity == CueIssueSeverity.Warning) ? "警告"
+            : "正常";
     }
 
     private static string GetText(string? value) => value ?? string.Empty;

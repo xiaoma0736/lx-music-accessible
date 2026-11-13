@@ -38,7 +38,7 @@ public partial class MainForm : Form
     private void InitializeComponent()
     {
         AutoValidate = AutoValidate.Disable;
-        Text = "Accessible CUE Editor";
+        Text = "无障碍 CUE 编辑器";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Font;
         Size = new System.Drawing.Size(960, 720);
@@ -73,31 +73,31 @@ public partial class MainForm : Form
         AddRowStyle(mainLayout, SizeType.Percent, 32F);
         AddRowStyle(mainLayout, SizeType.AutoSize);
 
-        var currentCueLabel = CreateLabel("Current CUE", 0);
-        currentCueText = CreateReadOnlyText("Current CUE", 0);
-        var currentEncodingLabel = CreateLabel("Current encoding", 1);
-        currentEncodingText = CreateReadOnlyText("Current encoding", 1);
+        var currentCueLabel = CreateLabel("当前 CUE 文件", 0);
+        currentCueText = CreateReadOnlyText("当前 CUE 文件", 0);
+        var currentEncodingLabel = CreateLabel("当前编码", 1);
+        currentEncodingText = CreateReadOnlyText("当前编码", 1);
 
-        var albumTitleLabel = CreateLabel("Album title", 2);
+        var albumTitleLabel = CreateLabel("专辑标题", 2);
         albumTitleText = new TextBox
         {
-            AccessibleName = "Album title",
+            AccessibleName = "专辑标题",
             Dock = DockStyle.Fill,
             TabIndex = 2
         };
 
-        var albumPerformerLabel = CreateLabel("Album performer", 3);
+        var albumPerformerLabel = CreateLabel("专辑表演者", 3);
         albumPerformerText = new TextBox
         {
-            AccessibleName = "Album performer",
+            AccessibleName = "专辑表演者",
             Dock = DockStyle.Fill,
             TabIndex = 3
         };
 
         applyAlbumInfoButton = new Button
         {
-            Text = "Apply album info",
-            AccessibleName = "Apply album info",
+            Text = "应用专辑信息",
+            AccessibleName = "应用专辑信息",
             Dock = DockStyle.Fill,
             TabIndex = 4,
             Enabled = false
@@ -106,7 +106,7 @@ public partial class MainForm : Form
 
         trackList = new ListView
         {
-            AccessibleName = "Tracks",
+            AccessibleName = "曲目",
             View = View.Details,
             FullRowSelect = true,
             HideSelection = false,
@@ -115,12 +115,12 @@ public partial class MainForm : Form
             UseCompatibleStateImageBehavior = false,
             TabIndex = 5
         };
-        trackList.Columns.Add("Track", 80, HorizontalAlignment.Left);
-        trackList.Columns.Add("Title", 220, HorizontalAlignment.Left);
-        trackList.Columns.Add("Performer", 180, HorizontalAlignment.Left);
-        trackList.Columns.Add("Start", 110, HorizontalAlignment.Left);
-        trackList.Columns.Add("Audio", 220, HorizontalAlignment.Left);
-        trackList.Columns.Add("Status", 120, HorizontalAlignment.Left);
+        trackList.Columns.Add("曲目", 80, HorizontalAlignment.Left);
+        trackList.Columns.Add("标题", 220, HorizontalAlignment.Left);
+        trackList.Columns.Add("表演者", 180, HorizontalAlignment.Left);
+        trackList.Columns.Add("开始时间", 110, HorizontalAlignment.Left);
+        trackList.Columns.Add("音频文件", 220, HorizontalAlignment.Left);
+        trackList.Columns.Add("状态", 120, HorizontalAlignment.Left);
         trackList.DoubleClick += (_, _) => EditSelectedTrack();
 
         trackList.SelectedIndexChanged += (_, _) =>
@@ -140,11 +140,11 @@ public partial class MainForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             TabStop = false
         };
-        editTrackButton = CreateTrackButton("Edit", "Edit", 6, EditSelectedTrack);
-        addTrackButton = CreateTrackButton("Add", "Add", 7, AddTrack);
-        deleteTrackButton = CreateTrackButton("Delete", "Delete", 8, DeleteSelectedTrack);
-        moveTrackUpButton = CreateTrackButton("Move Up", "Move Up", 9, () => MoveSelectedTrack(-1));
-        moveTrackDownButton = CreateTrackButton("Move Down", "Move Down", 10, () => MoveSelectedTrack(1));
+        editTrackButton = CreateTrackButton("编辑", "编辑", 6, EditSelectedTrack);
+        addTrackButton = CreateTrackButton("新增", "新增", 7, AddTrack);
+        deleteTrackButton = CreateTrackButton("删除", "删除", 8, DeleteSelectedTrack);
+        moveTrackUpButton = CreateTrackButton("上移", "上移", 9, () => MoveSelectedTrack(-1));
+        moveTrackDownButton = CreateTrackButton("下移", "下移", 10, () => MoveSelectedTrack(1));
         trackButtons.Controls.AddRange(new Control[]
         {
             editTrackButton,
@@ -156,7 +156,7 @@ public partial class MainForm : Form
 
         diagnosticsList = new ListView
         {
-            AccessibleName = "Diagnostics",
+            AccessibleName = "诊断信息",
             View = View.Details,
             FullRowSelect = true,
             HideSelection = false,
@@ -165,16 +165,16 @@ public partial class MainForm : Form
             UseCompatibleStateImageBehavior = false,
             TabIndex = 11
         };
-        diagnosticsList.Columns.Add("Severity", 100, HorizontalAlignment.Left);
-        diagnosticsList.Columns.Add("Code", 100, HorizontalAlignment.Left);
-        diagnosticsList.Columns.Add("Line", 80, HorizontalAlignment.Left);
-        diagnosticsList.Columns.Add("Message", 500, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("严重级别", 100, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("代码", 100, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("行号", 80, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("消息", 500, HorizontalAlignment.Left);
         diagnosticsList.SelectedIndexChanged += (_, _) => UpdateEnabledState();
 
         statusText = new TextBox
         {
-            AccessibleName = "Operation status",
-            Text = "Ready. Open a CUE document.",
+            AccessibleName = "操作状态",
+            Text = "就绪。请打开一个 CUE 文件。",
             ReadOnly = true,
             BackColor = System.Drawing.SystemColors.Window,
             ForeColor = System.Drawing.SystemColors.ControlText,
@@ -252,8 +252,8 @@ public partial class MainForm : Form
     {
         openMenu = new AccessibleMenuItem
         {
-            Text = "&Open",
-            AccessibleName = "Open",
+            Text = "打开(&O)",
+            AccessibleName = "打开",
             Shortcut = Shortcut.CtrlO,
             Enabled = true
         };
@@ -261,8 +261,8 @@ public partial class MainForm : Form
 
         saveMenu = new AccessibleMenuItem
         {
-            Text = "&Save",
-            AccessibleName = "Save",
+            Text = "保存(&S)",
+            AccessibleName = "保存",
             Shortcut = Shortcut.CtrlS,
             Enabled = false
         };
@@ -270,8 +270,8 @@ public partial class MainForm : Form
 
         saveAsMenu = new AccessibleMenuItem
         {
-            Text = "Save &As",
-            AccessibleName = "Save As",
+            Text = "另存为(&A)",
+            AccessibleName = "另存为",
             Shortcut = Shortcut.CtrlShiftS,
             Enabled = false
         };
@@ -279,16 +279,16 @@ public partial class MainForm : Form
 
         exitMenu = new AccessibleMenuItem
         {
-            Text = "E&xit",
-            AccessibleName = "Exit",
+            Text = "退出(&X)",
+            AccessibleName = "退出",
             Enabled = true
         };
         exitMenu.Click += (_, _) => Close();
 
         fileMenu = new AccessibleMenuItem
         {
-            Text = "&File",
-            AccessibleName = "File"
+            Text = "文件(&F)",
+            AccessibleName = "文件"
         };
         _ = fileMenu.MenuItems.Add(openMenu);
         _ = fileMenu.MenuItems.Add(saveMenu);
@@ -301,32 +301,32 @@ public partial class MainForm : Form
     {
         editSelectedMenu = new AccessibleMenuItem
         {
-            Text = "&Edit Selected",
-            AccessibleName = "Edit Selected",
+            Text = "编辑选中曲目(&E)",
+            AccessibleName = "编辑选中曲目",
             Enabled = false
         };
         editSelectedMenu.Click += (_, _) => EditSelectedTrack();
 
         addTrackMenu = new AccessibleMenuItem
         {
-            Text = "&Add Track",
-            AccessibleName = "Add Track",
+            Text = "新增曲目(&N)",
+            AccessibleName = "新增曲目",
             Enabled = false
         };
         addTrackMenu.Click += (_, _) => AddTrack();
 
         deleteSelectedMenu = new AccessibleMenuItem
         {
-            Text = "&Delete Selected",
-            AccessibleName = "Delete Selected",
+            Text = "删除选中曲目(&D)",
+            AccessibleName = "删除选中曲目",
             Enabled = false
         };
         deleteSelectedMenu.Click += (_, _) => DeleteSelectedTrack();
 
         moveUpMenu = new AccessibleMenuItem
         {
-            Text = "Move &Up",
-            AccessibleName = "Move Up",
+            Text = "上移(&U)",
+            AccessibleName = "上移",
             Shortcut = Shortcut.AltUpArrow,
             Enabled = false
         };
@@ -334,8 +334,8 @@ public partial class MainForm : Form
 
         moveDownMenu = new AccessibleMenuItem
         {
-            Text = "Move &Down",
-            AccessibleName = "Move Down",
+            Text = "下移(&D)",
+            AccessibleName = "下移",
             Shortcut = Shortcut.AltDownArrow,
             Enabled = false
         };
@@ -343,8 +343,8 @@ public partial class MainForm : Form
 
         trackMenu = new AccessibleMenuItem
         {
-            Text = "&Track",
-            AccessibleName = "Track",
+            Text = "曲目(&T)",
+            AccessibleName = "曲目",
             Enabled = false
         };
         _ = trackMenu.MenuItems.Add(editSelectedMenu);
@@ -359,16 +359,16 @@ public partial class MainForm : Form
     {
         validateMenu = new AccessibleMenuItem
         {
-            Text = "&Validate Document",
-            AccessibleName = "Validate Document",
+            Text = "验证文档(&V)",
+            AccessibleName = "验证文档",
             Enabled = false
         };
         validateMenu.Click += (_, _) => ValidateDocument();
 
         diagnosticsMenu = new AccessibleMenuItem
         {
-            Text = "&Diagnostics",
-            AccessibleName = "Diagnostics",
+            Text = "诊断(&G)",
+            AccessibleName = "诊断信息",
             Enabled = false
         };
         _ = diagnosticsMenu.MenuItems.Add(validateMenu);
@@ -379,8 +379,8 @@ public partial class MainForm : Form
     {
         keyboardHelpMenu = new AccessibleMenuItem
         {
-            Text = "&Keyboard Help",
-            AccessibleName = "Keyboard Help",
+            Text = "键盘帮助(&K)",
+            AccessibleName = "键盘帮助",
             Shortcut = Shortcut.F1,
             Enabled = true
         };
@@ -388,8 +388,8 @@ public partial class MainForm : Form
 
         var helpMenu = new AccessibleMenuItem
         {
-            Text = "&Help",
-            AccessibleName = "Help"
+            Text = "帮助(&H)",
+            AccessibleName = "帮助"
         };
         _ = helpMenu.MenuItems.Add(keyboardHelpMenu);
         _ = mainMenu.MenuItems.Add(helpMenu);

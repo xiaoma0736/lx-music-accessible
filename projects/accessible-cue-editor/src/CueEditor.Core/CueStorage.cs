@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -27,7 +27,7 @@ public static class CueStorage
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new ArgumentException("Path cannot be empty.", nameof(path));
+            throw new ArgumentException("路径不能为空。", nameof(path));
         }
 
         var fullPath = Path.GetFullPath(path);
@@ -52,7 +52,7 @@ public static class CueStorage
         if (encoding == null) throw new ArgumentNullException(nameof(encoding));
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new ArgumentException("Path cannot be empty.", nameof(path));
+            throw new ArgumentException("路径不能为空。", nameof(path));
         }
 
         var fullPath = Path.GetFullPath(path);

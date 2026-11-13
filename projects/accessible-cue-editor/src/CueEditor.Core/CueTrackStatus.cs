@@ -18,7 +18,7 @@ public static class CueTrackStatus
         var tracks = document.Files.SelectMany(file => file.Tracks).ToArray();
         if (trackIndex < 0 || trackIndex >= tracks.Length)
         {
-            return "OK";
+            return "正常";
         }
 
         var track = tracks[trackIndex];
@@ -31,18 +31,18 @@ public static class CueTrackStatus
 
         if (errors == 0 && warnings == 0)
         {
-            return "OK";
+            return "正常";
         }
 
         var parts = new List<string>();
         if (errors > 0)
         {
-            parts.Add(errors.ToString(CultureInfo.InvariantCulture) + (errors == 1 ? " error" : " errors"));
+            parts.Add(errors.ToString(CultureInfo.InvariantCulture) + " 个错误");
         }
 
         if (warnings > 0)
         {
-            parts.Add(warnings.ToString(CultureInfo.InvariantCulture) + (warnings == 1 ? " warning" : " warnings"));
+            parts.Add(warnings.ToString(CultureInfo.InvariantCulture) + " 个警告");
         }
 
         return string.Join(", ", parts);

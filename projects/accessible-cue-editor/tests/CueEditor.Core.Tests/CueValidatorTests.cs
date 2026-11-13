@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Linq;
 using CueEditor.Core;
 using Xunit;
@@ -80,7 +80,7 @@ INDEX 01 01:00:00";
         var gap = result.Single(issue => issue.Code == "VAL010");
 
         Assert.Equal(CueIssueSeverity.Warning, gap.Severity);
-        Assert.Contains("expected track 2", gap.Message);
+        Assert.Contains("应为曲目 2", gap.Message);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ INDEX 01 00:00:00";
         var gap = result.Single(issue => issue.Code == "VAL010");
 
         Assert.Equal(CueIssueSeverity.Warning, gap.Severity);
-        Assert.Contains("expected track 3", gap.Message);
+        Assert.Contains("应为曲目 3", gap.Message);
     }
 
     [Fact]

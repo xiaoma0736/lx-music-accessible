@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Text;
 
@@ -34,7 +34,7 @@ public static class CueTextEncoding
                 CueEncodingInfo.Utf8WithBom.Encoding,
                 bytes,
                 3,
-                "UTF-8 BOM body contains invalid UTF-8.");
+                "UTF-8 BOM 正文包含无效 UTF-8。");
             return CueEncodingInfo.Utf8WithBom;
         }
 
@@ -73,7 +73,7 @@ public static class CueTextEncoding
         if (TryDecodeStrict(ansi.Encoding, bytes)) return ansi;
 
         throw new DecoderFallbackException(
-            "The file is not valid UTF-8, GB18030, or Windows ANSI. It was not decoded with replacement characters.");
+            "文件不是有效的 UTF-8、GB18030 或 Windows ANSI。未使用替换字符解码。");
     }
 
     private static void ValidateUtf16BomPayload(byte[] bytes, string encodingName)
@@ -82,15 +82,15 @@ public static class CueTextEncoding
         if ((payloadLength & 1) != 0)
         {
             throw new DecoderFallbackException(
-                $"{encodingName} BOM payload has an odd byte count ({payloadLength}). "
-                + "Manual encoding selection is required.");
+                $"{encodingName} BOM 正文字节数为奇数（{payloadLength}）。"
+                + "必须手动选择编码。");
         }
 
         ValidateStrict(
             encodingName == "UTF-16 LE" ? Encoding.Unicode : Encoding.BigEndianUnicode,
             bytes,
             2,
-            $"{encodingName} BOM payload contains invalid UTF-16.");
+            $"{encodingName} BOM 正文包含无效 UTF-16。");
     }
 
     private static void ValidateStrict(
@@ -112,9 +112,9 @@ public static class CueTextEncoding
             var unknownBytes = exception.BytesUnknown;
             var unknownBytesText = unknownBytes == null
                 ? string.Empty
-                : $" Unknown bytes: {BitConverter.ToString(unknownBytes)}.";
+                : $" 未知字节：{BitConverter.ToString(unknownBytes)}。";
             throw new DecoderFallbackException(
-                $"{failureReason} Manual encoding selection is required.{unknownBytesText}",
+                $"{failureReason} 必须手动选择编码。{unknownBytesText}",
                 exception);
         }
     }

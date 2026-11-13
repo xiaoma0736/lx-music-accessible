@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -86,7 +86,7 @@ public static class CueParser
                         lineNumber,
                         "CUE001",
                         CueIssueSeverity.Error,
-                        "TRACK appears before FILE. A synthetic missing FILE section was created."));
+                        "TRACK 出现在 FILE 之前。已创建一个临时的缺失 FILE 段。"));
                 }
 
                 currentTrack = trackNode;
@@ -149,7 +149,7 @@ public static class CueParser
                     lineNumber,
                     "CUE002",
                     CueIssueSeverity.Error,
-                    "TRACK must have a positive track number and a track type."));
+                    "TRACK 必须包含正整数曲目编号和曲目类型。"));
             }
 
             return track;
@@ -171,7 +171,7 @@ public static class CueParser
                     lineNumber,
                     "CUE003",
                     CueIssueSeverity.Error,
-                    "INDEX must have a number and a valid CDDA time."));
+                    "INDEX 必须包含编号和有效的 CDDA 时间。"));
                 return commandNode;
             }
 
@@ -185,7 +185,7 @@ public static class CueParser
                 lineNumber,
                 "CUE004",
                 CueIssueSeverity.Warning,
-                "Unrecognized command was preserved: " + command));
+                "已保留无法识别的命令：" + command));
         }
 
         return genericCommand;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Windows.Forms;
 using CueEditor.Core;
@@ -22,9 +22,9 @@ public partial class MainForm : Form
     {
         createBackupCheckBox = new CheckBox
         {
-            Text = "Create &backup on save",
-            AccessibleName = "Create backup on save",
-            AccessibleDescription = "Choose whether saving replaces a previous backup file with the current document.",
+            Text = "保存时创建备份(&B)",
+            AccessibleName = "保存时创建备份",
+            AccessibleDescription = "选择保存时是否用当前文档替换旧的备份文件。",
             AutoSize = true,
             Checked = true,
             Dock = DockStyle.Top,
@@ -47,19 +47,19 @@ public partial class MainForm : Form
 
     private void OpenDocument()
     {
-        RunAction("Open", () =>
+        RunAction("打开", () =>
         {
             if (!ConfirmDiscardChanges())
             {
-                SetStatus("Open canceled. The existing document remains open.", isError: false);
+                SetStatus("打开已取消。当前文档保持打开状态。", isError: false);
                 RestoreFocusAfterDialog();
                 return;
             }
 
             using var dialog = new OpenFileDialog
             {
-                Title = "Open CUE Document",
-                Filter = "CUE files (*.cue)|*.cue|All files (*.*)|*.*",
+                Title = "打开 CUE 文档",
+                Filter = "CUE 文件 (*.cue)|*.cue|所有文件 (*.*)|*.*",
                 DefaultExt = "cue",
                 AddExtension = true,
                 CheckFileExists = true,
@@ -68,7 +68,7 @@ public partial class MainForm : Form
 
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
-                SetStatus("Open canceled. Choose File > Open to try again.");
+                SetStatus("打开已取消。请选择“文件 > 打开”重试。");
                 RestoreFocusAfterDialog();
                 return;
             }
@@ -78,21 +78,21 @@ public partial class MainForm : Form
             workspace.CreateBackup = createBackupCheckBox.Checked;
             selectedTrackIndex = -1;
             RefreshAll();
-            SetStatus($"Opened {Path.GetFileName(workspace.FilePath)}.");
+            SetStatus($"已打开 {Path.GetFileName(workspace.FilePath)}。");
             RestoreFocusAfterDialog();
         });
     }
 
     private void SaveDocument()
     {
-        RunAction("Save", () =>
+        RunAction("保存", () =>
         {
             var current = RequireWorkspace();
             if (string.IsNullOrEmpty(current.FilePath))
             {
                 if (!TrySaveAsCore())
                 {
-                    SetStatus("Save canceled. Choose a file and encoding to save the document.", isError: true);
+                    SetStatus("保存已取消。请选择文件和编码以保存文档。", isError: true);
                 }
 
                 return;
@@ -100,18 +100,18 @@ public partial class MainForm : Form
 
             current.Save();
             RefreshAll(selectedTrackIndex);
-            SetStatus($"Saved {Path.GetFileName(current.FilePath)}.");
+            SetStatus($"已保存 {Path.GetFileName(current.FilePath)}。");
             RestoreFocusAfterDialog();
         });
     }
 
     private void SaveDocumentAs()
     {
-        RunAction("Save As", () =>
+        RunAction("另存为", () =>
         {
             if (!TrySaveAsCore())
             {
-                SetStatus("Save As canceled. The document keeps its current name and encoding.");
+                SetStatus("另存为已取消。文档保留当前名称和编码。");
             }
         });
     }
@@ -123,10 +123,10 @@ public partial class MainForm : Form
 
         using var saveDialog = new SaveFileDialog
         {
-            Title = "Save CUE Document As",
-            Filter = "CUE files (*.cue)|*.cue|All files (*.*)|*.*",
+            Title = "将 CUE 文档另存为",
+            Filter = "CUE 文件 (*.cue)|*.cue|所有文件 (*.*)|*.*",
             FileName = string.IsNullOrEmpty(originalPath)
-                ? "Untitled.cue"
+                ? "未命名.cue"
                 : Path.GetFileName(originalPath),
             InitialDirectory = string.IsNullOrEmpty(originalPath)
                 ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
@@ -138,7 +138,7 @@ public partial class MainForm : Form
 
         if (saveDialog.ShowDialog(this) != DialogResult.OK)
         {
-            SetStatus("Save As canceled before choosing a file.");
+            SetStatus("另存为已取消：尚未选择文件。");
             RestoreFocusAfterDialog();
             return false;
         }
@@ -146,14 +146,14 @@ public partial class MainForm : Form
         using var encodingDialog = new EncodingDialog(current.Encoding);
         if (encodingDialog.ShowDialog(this) != DialogResult.OK)
         {
-            SetStatus("Save As canceled before choosing an encoding. The original file was not changed.");
+            SetStatus("另存为已取消：尚未选择编码。原始文件未更改。");
             RestoreFocusAfterDialog();
             return false;
         }
 
         current.SaveAs(saveDialog.FileName, encodingDialog.SelectedEncoding, createBackupCheckBox.Checked);
         RefreshAll(selectedTrackIndex);
-        SetStatus($"Saved as {Path.GetFileName(current.FilePath)} using {current.Encoding.Name}.");
+        SetStatus($"已另存为 {Path.GetFileName(current.FilePath)}，编码为 {current.Encoding.Name}。");
         RestoreFocusAfterDialog();
         return true;
     }
@@ -167,8 +167,8 @@ public partial class MainForm : Form
 
         var confirmation = MessageBox.Show(
             this,
-            "The document has unsaved changes. Save them before continuing?",
-            "Unsaved Changes",
+            "文档有未保存的更改。是否在继续之前保存？",
+            "未保存的更改",
             MessageBoxButtons.YesNoCancel,
             MessageBoxIcon.Warning,
             MessageBoxDefaultButton.Button3);
@@ -193,13 +193,13 @@ public partial class MainForm : Form
 
             current.Save();
             RefreshAll(selectedTrackIndex);
-            SetStatus($"Saved {Path.GetFileName(current.FilePath)}.");
+            SetStatus($"已保存 {Path.GetFileName(current.FilePath)}。");
             RestoreFocusAfterDialog();
             return true;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            ReportError("Save", error);
+            ReportError("保存", error);
             return false;
         }
     }
@@ -211,7 +211,7 @@ public partial class MainForm : Form
             if (!ConfirmDiscardChanges())
             {
                 e.Cancel = true;
-                SetStatus("Close canceled. Save or discard the unsaved changes first.");
+                SetStatus("关闭已取消。请先保存或放弃未保存的更改。");
                 RestoreFocusAfterDialog();
                 return;
             }
@@ -223,6 +223,6 @@ public partial class MainForm : Form
     private CueWorkspace RequireWorkspace()
     {
         return workspace ?? throw new InvalidOperationException(
-            "Open a CUE document first. Choose File > Open to select a CUE file.");
+            "请先打开 CUE 文档。请选择“文件 > 打开”以选择 CUE 文件。");
     }
 }

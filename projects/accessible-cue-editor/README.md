@@ -1,123 +1,117 @@
-# Accessible CUE Editor
+﻿# 无障碍 CUE 编辑器
 
-This project provides an accessible Windows CUE sheet editor for screen reader users.
+本项目面向屏幕阅读器用户，提供 Windows 平台的 CUE 歌曲列表编辑器。界面语言为简体中文。
 
-## Milestone status
+## 里程碑状态
 
-The current branch contains Milestone 1 plus Milestone 2:
+当前分支包含 Milestone 1 和 Milestone 2：
 
-- **M1:** UI-independent CUE parsing, editing primitives, validation, encoding detection, and atomic save support.
-- **M2:** .NET Framework 4.8 WinForms shell for opening, inspecting, editing, validating, and saving existing CUE documents.
-- **M3 - not implemented:** audio creation and audio-duration support are disabled. The app does not select audio files, read durations/metadata with TagLib#, use optional ffprobe, create CUE drafts from audio, or validate INDEX times against audio duration.
-- **M4 - not implemented:** song-description/document import is disabled. The app does not import TXT, LRC, CSV, or TSV content, show an import preview, perform matching or field selection, or apply patch/replace operations.
-- **M5 - not implemented:** final accessibility verification and green release packaging remain future work.
+- **M1：** 提供 UI 无关的 CUE 解析、编辑操作、校验、编码检测和原子保存。
+- **M2：** 提供 .NET Framework 4.8 WinForms 界面，可打开、检查、编辑、校验和保存现有 CUE 文档。
+- **M3 未实现：** 不能导入音频、读取音频时长或元数据，也不能基于完整音频镜像创建 CUE。
+- **M4 未实现：** 不能导入 TXT、LRC、CSV、TSV 等歌曲说明文档。
+- **M5 未实现：** 最终无障碍验证和发布打包尚未完成。
 
-M2 Add Track edits an already loaded CUE under an available FILE target. It is not audio creation. Do not rely on M3 or M4 capabilities.
+M2 中的“新增曲目”只会在已打开 CUE 的可用 FILE 目标下新增曲目，不会创建音频。
 
-## Build and launch
+## 构建和启动
 
-Build from the repository root:
+在仓库根目录构建：
 
 ```powershell
 dotnet build projects/accessible-cue-editor/AccessibleCueEditor.sln --configuration Debug --nologo
 ```
 
-Launch the built WinForms executable:
+启动 WinForms 程序：
 
 ```powershell
 projects\accessible-cue-editor\src\CueEditor\bin\Debug\net48\CueEditor.exe
 ```
 
-For a Release build, use `--configuration Release` in the build command and launch `...\bin\Release\net48\CueEditor.exe`.
+程序目标平台为 Windows 和 .NET Framework 4.8。测试使用：
 
-The app targets .NET Framework 4.8 on Windows. Run tests from the repository root with the clean-copy command in [Testing](#testing); direct D-drive `dotnet test` can falsely discover zero tests.
+```powershell
+dotnet test projects/accessible-cue-editor/AccessibleCueEditor.sln --configuration Debug --nologo
+```
 
-## Supported M2 commands
+如果某些磁盘策略导致 `dotnet test` 报告 0 个测试，请把已跟踪的项目文件复制到受信任的本地路径后再测试。
 
-### File menu
+## M2 支持的命令
 
-- **Open** - open an existing CUE file (`Ctrl+O`).
-- **Save** - save the open document to its current path and encoding (`Ctrl+S`). If it has no path, this starts Save As.
-- **Save As** - choose a path and encoding (`Ctrl+Shift+S`).
-- **Exit** - close the app after confirming handling of unsaved changes.
+### “文件”菜单
 
-### Track menu
+- **打开**：打开现有 CUE 文件（`Ctrl+O`）。
+- **保存**：按当前路径和编码保存（`Ctrl+S`）。如果没有路径，会进入“另存为”。
+- **另存为**：选择路径和编码（`Ctrl+Shift+S`）。
+- **退出**：处理未保存更改后关闭程序。
 
-- **Edit Selected** - edit the selected global track.
-- **Add Track** - append a track under the selected FILE target when it matches; otherwise the first FILE target (`Insert`; Tracks list only). This is disabled when no suitable target exists or track 99 is reached.
-- **Delete Selected** - delete the selected global track after explicit confirmation (`Delete`; Tracks list only).
-- **Move Up / Move Down** - move the selected track within its owning FILE (`Alt+Up` / `Alt+Down`).
+### “曲目”菜单
 
-### Diagnostics and Help menus
+- **编辑选中曲目**：编辑选中的全局曲目。
+- **新增曲目**：在匹配的 FILE 目标下追加曲目；否则使用第一个 FILE 目标。曲目列表获得焦点时可用 `Insert`。没有可用目标或已到曲目 99 时会禁用。
+- **删除选中曲目**：明确确认后删除选中全局曲目。曲目列表获得焦点时可用 `Delete`。
+- **上移 / 下移**：在所属 FILE 内移动选中曲目（`Alt+Up` / `Alt+Down`）。
 
-- **Validate Document** - refresh validation and show error and warning counts.
-- **Keyboard Help** - list shortcuts (`F1`).
+### “诊断”和“帮助”菜单
 
-Track editing supports track number 1-99, track type `AUDIO`, `MODE1/2352`, or `MODE2/2352`, TITLE, PERFORMER, SONGWRITER, optional INDEX 00, and required INDEX 01. Album TITLE and PERFORMER can be edited and applied. Unknown CUE commands, unrelated content, and existing line endings are preserved unless the user edits the corresponding content.
+- **验证文档**：刷新校验并显示错误和警告数量。
+- **键盘帮助**：显示快捷键（`F1`）。
 
-## Keyboard shortcuts
+曲目编辑支持曲目编号 1 到 99，曲目类型 `AUDIO`、`MODE1/2352`、`MODE2/2352`，以及 TITLE、PERFORMER、SONGWRITER、可选 INDEX 00 和必填 INDEX 01。专辑 TITLE 和 PERFORMER 可以编辑后应用。未知 CUE 命令、无关内容和既有换行风格会保留。
 
-| Action | Keys |
+## 键盘快捷键
+
+| 操作 | 按键 |
 |---|---|
-| File > Open | `Ctrl+O` |
-| File > Save | `Ctrl+S` |
-| File > Save As | `Ctrl+Shift+S` |
-| Track > Add Track, Tracks list focused | `Insert` |
-| Track > Delete Selected, Tracks list focused | `Delete` |
-| Track > Move Up | `Alt+Up` |
-| Track > Move Down | `Alt+Down` |
-| Help > Keyboard Help | `F1` |
-| Activate menu bar | `Alt` or `F10` |
-| Top-level menus | `Alt+F` File, `Alt+T` Track, `Alt+D` Diagnostics, `Alt+H` Help |
-| Menus and commands | Arrow keys; `Enter` activates; `Esc` cancels |
-| Main controls | `Tab` / `Shift+Tab` |
-| Track Editor OK / Cancel | `Enter` / `Esc` |
+| 文件 > 打开 | `Ctrl+O` |
+| 文件 > 保存 | `Ctrl+S` |
+| 文件 > 另存为 | `Ctrl+Shift+S` |
+| 曲目 > 新增曲目（曲目列表有焦点） | `Insert` |
+| 曲目 > 删除选中曲目（曲目列表有焦点） | `Delete` |
+| 曲目 > 上移 | `Alt+Up` |
+| 曲目 > 下移 | `Alt+Down` |
+| 帮助 > 键盘帮助 | `F1` |
+| 激活菜单栏 | `Alt` 或 `F10` |
+| 顶级菜单 | `Alt+F` 文件，`Alt+T` 曲目，`Alt+D` 诊断，`Alt+H` 帮助 |
+| 菜单和命令 | 方向键；`Enter` 执行；`Esc` 取消 |
+| 主界面控件 | `Tab` / `Shift+Tab` |
+| 曲目编辑器确定 / 取消 | `Enter` / `Esc` |
 
-Track selection uses arrow keys and does not open an editor or mutate the document. Edit requires an explicit menu, command button, or double-click. A Tracks-list `Delete` always asks for confirmation, with **No** as the safe default. In editable album fields, `Insert` and `Delete` retain normal text-editing behavior. Unsaved-change prompts offer Save, discard, or Cancel with Cancel as the safe default.
+选择曲目只改变选择状态，不会打开编辑器或修改文档。编辑必须通过菜单、按钮、双击等明确操作触发。曲目列表中的 `Delete` 一定要求确认，默认按钮是“否”。在专辑标题、表演者等可编辑字段中，`Insert` 和 `Delete` 保持普通文本编辑行为。未保存更改提示提供保存、放弃和取消，默认安全选项是“取消”。
 
-## Encoding choices
+## 编码选择
 
-On open, the app detects strict UTF-8 with or without BOM, UTF-16 LE/BE with BOM, GB18030, and Windows ANSI using the system default code page. Detection does not use replacement characters for invalid text.
+打开时会严格检测：含或不含 BOM 的 UTF-8、含 BOM 的 UTF-16 LE/BE、GB18030，以及使用系统默认代码页的 Windows ANSI。无效文本不会使用替换字符解码。
 
-The current encoding is displayed on the main form. Saving without Save As keeps the opened encoding. Save As offers exactly:
+主界面显示当前编码。直接保存会保留打开时的编码。另存为提供以下选项：
 
 - UTF-8 BOM
-- UTF-8 without BOM
+- 不含 BOM 的 UTF-8
 - GB18030
 - Windows ANSI
 
-UTF-16 sources cannot be selected for Save As; the dialog falls back to UTF-8 BOM and shows the workspace encoding before the choice. Choose an encoding that supports every CUE character. New-document defaults are UTF-8 with BOM, CRLF line endings, and a final newline.
+UTF-16 来源暂时不能作为另存为目标；对话框会显示当前工作区编码，并提供 UTF-8 BOM 作为默认选择。新文档默认使用 UTF-8 BOM、CRLF 换行和末尾换行。
 
-## Backup behavior
+## 备份行为
 
-**Create backup on save** is checked by default and applies to both Save and Save As when an output file already exists.
+“保存时创建备份”默认启用。覆盖旧文件时，旧内容会保存为 `<原文件名>.cue.bak`。关闭备份后不会创建新备份；如果之前已有旧备份，成功保存后会删除同一路径对应的旧备份。
 
-- With backup enabled, the previous target file is retained as `<CUE file name>.bak`; each backup-enabled save of an existing target replaces that backup with the prior target contents.
-- With backup disabled, the target is replaced without retaining a new backup; an existing `.bak` is removed when possible.
-- Saving writes to a temporary file in the target directory and then replaces/moves the target. A new file does not produce a `.bak`.
-- Backups are a one-version convenience, not a complete history or undo system.
+## 无障碍验证
 
-## Screen reader and accessibility verification
+自动化测试不能证明屏幕阅读器体验已经合格。发布前必须完成 `docs/accessibility/milestone-2-checklist.md` 中的讲述人、NVDA、键盘、UIA、高对比度和大文本检查。
 
-Automated tests do **not** establish screen-reader accessibility. Complete `docs/accessibility/milestone-2-checklist.md` before any accessibility claim. Do not check an item from source inspection alone.
+## 引擎示例
 
-1. Build and launch the executable.
-2. Prepare disposable copies of a valid multi-track CUE and an intentionally invalid CUE.
-3. Perform every keyboard workflow in the checklist without a mouse.
-4. Repeat the workflows separately with Narrator and current NVDA. Verify names, values, list rows/columns, dialog text, disabled states, focus, status, and errors as you use the app.
-5. Press `Alt` and `F10` separately, navigate all traditional menus with mnemonics and arrows, then cancel and verify focus.
-6. Run **Inspect** and **Accessibility Insights for Windows** over populated, empty, enabled, disabled, success, and error states.
-7. Test high contrast and large text / 200% scaling.
-8. Record exact tool versions, Windows configuration, expected-versus-observed results, and reproducers. Leave every checklist item unchecked unless the stated expected result was observed. Report unresolved findings as accessibility defects.
+```csharp
+var loaded = CueStorage.Load(@"D:\Music\album.cue");
+var issues = CueValidator.Validate(loaded.Document, loaded.Document.SourcePath);
 
-In particular, verify that status changes are exposed by each screen reader without unrelated navigation. The M2 status text is text-based and includes error wording, but automatic announcement still requires manual verification.
-
-## Testing
-
-From the repository root, run the authoritative clean-copy test command:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .superpowers/sdd/run-tests-on-clean-c.ps1
+if (!loaded.HasErrors)
+{
+    CueStorage.Save(
+        loaded.Document,
+        loaded.Document.SourcePath,
+        loaded.SourceEncoding,
+        true);
+}
 ```
-
-The expected M2 result is **108 passed / 108 total**. This validates the tested engine/workspace behavior only; it does not substitute for manual accessibility verification.

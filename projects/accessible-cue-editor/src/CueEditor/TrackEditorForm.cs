@@ -34,7 +34,7 @@ internal sealed class TrackEditorForm : Form
             throw new ArgumentNullException(nameof(trackEdit));
         }
 
-        Text = "Track Editor";
+        Text = "曲目编辑器";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -56,10 +56,10 @@ internal sealed class TrackEditorForm : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
-        var trackNumberLabel = CreateLabel("&Track number");
+        var trackNumberLabel = CreateLabel("曲目编号(&N)");
         trackNumberText = new NumericUpDown
         {
-            AccessibleName = "Track number",
+            AccessibleName = "曲目编号",
             Minimum = 1,
             Maximum = 99,
             Hexadecimal = false,
@@ -70,10 +70,10 @@ internal sealed class TrackEditorForm : Form
             TabIndex = 1
         };
 
-        var trackTypeLabel = CreateLabel("Track &type");
+        var trackTypeLabel = CreateLabel("曲目类型(&T)");
         trackTypeText = new ComboBox
         {
-            AccessibleName = "Track type",
+            AccessibleName = "曲目类型",
             DropDownStyle = ComboBoxStyle.DropDownList,
             FormattingEnabled = true,
             Width = 180,
@@ -85,14 +85,14 @@ internal sealed class TrackEditorForm : Form
             string.Equals(type, trackEdit.TrackType, StringComparison.OrdinalIgnoreCase))
             ?? TrackTypes[0];
 
-        var titleLabel = CreateLabel("&Title");
-        titleText = CreateText("Title", trackEdit.Title, 5, 320);
+        var titleLabel = CreateLabel("标题(&I)");
+        titleText = CreateText("标题", trackEdit.Title, 5, 320);
 
-        var performerLabel = CreateLabel("&Performer");
-        performerText = CreateText("Performer", trackEdit.Performer, 7, 320);
+        var performerLabel = CreateLabel("表演者(&P)");
+        performerText = CreateText("表演者", trackEdit.Performer, 7, 320);
 
-        var songwriterLabel = CreateLabel("&Songwriter");
-        songwriterText = CreateText("Songwriter", trackEdit.Songwriter, 9, 320);
+        var songwriterLabel = CreateLabel("词曲作者(&W)");
+        songwriterText = CreateText("词曲作者", trackEdit.Songwriter, 9, 320);
 
         var index00Label = CreateLabel("INDEX &00");
         index00Text = CreateText("INDEX 00", trackEdit.Index00, 11, 140);
@@ -102,8 +102,8 @@ internal sealed class TrackEditorForm : Form
 
         var okButton = new Button
         {
-            Text = "OK",
-            AccessibleName = "OK",
+            Text = "确定",
+            AccessibleName = "确定",
             AutoSize = true,
             DialogResult = DialogResult.None,
             TabIndex = 14
@@ -112,8 +112,8 @@ internal sealed class TrackEditorForm : Form
 
         var cancelButton = new Button
         {
-            Text = "Cancel",
-            AccessibleName = "Cancel",
+            Text = "取消",
+            AccessibleName = "取消",
             AutoSize = true,
             DialogResult = DialogResult.Cancel,
             TabIndex = 15
@@ -157,7 +157,7 @@ internal sealed class TrackEditorForm : Form
         var trackNumber = (int)decimal.Truncate(trackNumberText.Value);
         if (trackNumber < 1 || trackNumber > 99)
         {
-            ShowValidationError(trackNumberText, "Track number must be between 1 and 99.");
+            ShowValidationError(trackNumberText, "曲目编号必须在 1 到 99 之间。");
             return;
         }
 
@@ -197,13 +197,13 @@ internal sealed class TrackEditorForm : Form
                 return true;
             }
 
-            ShowValidationError(timeText, "INDEX 01 is required.");
+            ShowValidationError(timeText, "必须填写 INDEX 01。");
             return false;
         }
 
         if (!CueTime.TryParse(value, out var parsedTime))
         {
-            ShowValidationError(timeText, $"{timeText.AccessibleName} must use {TimeExample}.");
+            ShowValidationError(timeText, $"{timeText.AccessibleName} 必须使用 {TimeExample} 格式。");
             return false;
         }
 
@@ -221,7 +221,7 @@ internal sealed class TrackEditorForm : Form
         _ = MessageBox.Show(
             invalidControl.FindForm(),
             message,
-            "Invalid Track",
+            "曲目无效",
             MessageBoxButtons.OK,
             MessageBoxIcon.Error,
             MessageBoxDefaultButton.Button1);
