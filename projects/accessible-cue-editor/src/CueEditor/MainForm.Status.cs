@@ -33,6 +33,32 @@ public partial class MainForm : Form
                 : "（不含 BOM）");
         albumTitleText.Text = workspace?.AlbumTitle ?? string.Empty;
         albumPerformerText.Text = workspace?.AlbumPerformer ?? string.Empty;
+        if (workspace != null && workspace.AudioInfo != null)
+        {
+            var audio = workspace.AudioInfo;
+            audioFileText.Text = audio.FilePath;
+            audioDurationText.Text = FormatDuration(audio.Duration);
+        }
+        else
+        {
+            audioFileText.Text = "未读取音频。";
+            audioDurationText.Text = "未读取音频。";
+        }
+    }
+
+    private static string FormatDuration(TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            return "未知时长";
+        }
+
+        return string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "{0:00}:{1:00}:{2:00}",
+            (int)duration.TotalHours,
+            duration.Minutes,
+            duration.Seconds);
     }
 
     private void RefreshTrackList(int selectedIndex = -1)
@@ -123,6 +149,7 @@ public partial class MainForm : Form
 
         openMenu.Enabled = true;
         audioSettingsMenu.Enabled = true;
+        importAudioMenu.Enabled = true;
         saveMenu.Enabled = hasDocument;
         saveAsMenu.Enabled = hasDocument;
         exitMenu.Enabled = true;

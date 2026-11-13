@@ -12,6 +12,7 @@ public partial class MainForm : Form
     private AccessibleMenuItem saveAsMenu = null!;
     private AccessibleMenuItem exitMenu = null!;
     private AccessibleMenuItem audioSettingsMenu = null!;
+    private AccessibleMenuItem importAudioMenu = null!;
     private AccessibleMenuItem trackMenu = null!;
     private AccessibleMenuItem editSelectedMenu = null!;
     private AccessibleMenuItem addTrackMenu = null!;
@@ -35,6 +36,8 @@ public partial class MainForm : Form
     private Button moveTrackDownButton = null!;
     private ListView diagnosticsList = null!;
     private TextBox statusText = null!;
+    private TextBox audioFileText = null!;
+    private TextBox audioDurationText = null!;
 
     private void InitializeComponent()
     {
@@ -56,10 +59,14 @@ public partial class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 13,
+            RowCount = 17,
             TabStop = false
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
         AddRowStyle(mainLayout, SizeType.AutoSize);
         AddRowStyle(mainLayout, SizeType.AutoSize);
         AddRowStyle(mainLayout, SizeType.AutoSize);
@@ -79,12 +86,17 @@ public partial class MainForm : Form
         var currentEncodingLabel = CreateLabel("当前编码", 1);
         currentEncodingText = CreateReadOnlyText("当前编码", 1);
 
+        var audioFileLabel = CreateLabel("音频文件", 4);
+        audioFileText = CreateReadOnlyText("音频文件", 4);
+        var audioDurationLabel = CreateLabel("音频时长", 5);
+        audioDurationText = CreateReadOnlyText("音频时长", 5);
+
         var albumTitleLabel = CreateLabel("专辑标题", 2);
         albumTitleText = new TextBox
         {
             AccessibleName = "专辑标题",
             Dock = DockStyle.Fill,
-            TabIndex = 2
+            TabIndex = 6
         };
 
         var albumPerformerLabel = CreateLabel("专辑表演者", 3);
@@ -92,7 +104,7 @@ public partial class MainForm : Form
         {
             AccessibleName = "专辑表演者",
             Dock = DockStyle.Fill,
-            TabIndex = 3
+            TabIndex = 7
         };
 
         applyAlbumInfoButton = new Button
@@ -100,7 +112,7 @@ public partial class MainForm : Form
             Text = "应用专辑信息",
             AccessibleName = "应用专辑信息",
             Dock = DockStyle.Fill,
-            TabIndex = 4,
+            TabIndex = 8,
             Enabled = false
         };
         applyAlbumInfoButton.Click += (_, _) => ApplyAlbumInfo();
@@ -114,7 +126,7 @@ public partial class MainForm : Form
             MultiSelect = false,
             Dock = DockStyle.Fill,
             UseCompatibleStateImageBehavior = false,
-            TabIndex = 5
+            TabIndex = 9
         };
         trackList.Columns.Add("曲目", 80, HorizontalAlignment.Left);
         trackList.Columns.Add("标题", 220, HorizontalAlignment.Left);
@@ -141,11 +153,11 @@ public partial class MainForm : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             TabStop = false
         };
-        editTrackButton = CreateTrackButton("编辑", "编辑", 6, EditSelectedTrack);
-        addTrackButton = CreateTrackButton("新增", "新增", 7, AddTrack);
-        deleteTrackButton = CreateTrackButton("删除", "删除", 8, DeleteSelectedTrack);
-        moveTrackUpButton = CreateTrackButton("上移", "上移", 9, () => MoveSelectedTrack(-1));
-        moveTrackDownButton = CreateTrackButton("下移", "下移", 10, () => MoveSelectedTrack(1));
+        editTrackButton = CreateTrackButton("编辑", "编辑", 10, EditSelectedTrack);
+        addTrackButton = CreateTrackButton("新增", "新增", 11, AddTrack);
+        deleteTrackButton = CreateTrackButton("删除", "删除", 12, DeleteSelectedTrack);
+        moveTrackUpButton = CreateTrackButton("上移", "上移", 13, () => MoveSelectedTrack(-1));
+        moveTrackDownButton = CreateTrackButton("下移", "下移", 14, () => MoveSelectedTrack(1));
         trackButtons.Controls.AddRange(new Control[]
         {
             editTrackButton,
@@ -164,7 +176,7 @@ public partial class MainForm : Form
             MultiSelect = false,
             Dock = DockStyle.Fill,
             UseCompatibleStateImageBehavior = false,
-            TabIndex = 11
+            TabIndex = 15
         };
         diagnosticsList.Columns.Add("严重级别", 100, HorizontalAlignment.Left);
         diagnosticsList.Columns.Add("代码", 100, HorizontalAlignment.Left);
@@ -180,7 +192,7 @@ public partial class MainForm : Form
             BackColor = System.Drawing.SystemColors.Window,
             ForeColor = System.Drawing.SystemColors.ControlText,
             Dock = DockStyle.Fill,
-            TabIndex = 12,
+            TabIndex = 16,
             TabStop = true
         };
 
@@ -188,15 +200,19 @@ public partial class MainForm : Form
         mainLayout.Controls.Add(currentCueText, 0, 1);
         mainLayout.Controls.Add(currentEncodingLabel, 0, 2);
         mainLayout.Controls.Add(currentEncodingText, 0, 3);
-        mainLayout.Controls.Add(albumTitleLabel, 0, 4);
-        mainLayout.Controls.Add(albumTitleText, 0, 5);
-        mainLayout.Controls.Add(albumPerformerLabel, 0, 6);
-        mainLayout.Controls.Add(albumPerformerText, 0, 7);
-        mainLayout.Controls.Add(applyAlbumInfoButton, 0, 8);
-        mainLayout.Controls.Add(trackList, 0, 9);
-        mainLayout.Controls.Add(trackButtons, 0, 10);
-        mainLayout.Controls.Add(diagnosticsList, 0, 11);
-        mainLayout.Controls.Add(statusText, 0, 12);
+        mainLayout.Controls.Add(audioFileLabel, 0, 4);
+        mainLayout.Controls.Add(audioFileText, 0, 5);
+        mainLayout.Controls.Add(audioDurationLabel, 0, 6);
+        mainLayout.Controls.Add(audioDurationText, 0, 7);
+        mainLayout.Controls.Add(albumTitleLabel, 0, 8);
+        mainLayout.Controls.Add(albumTitleText, 0, 9);
+        mainLayout.Controls.Add(albumPerformerLabel, 0, 10);
+        mainLayout.Controls.Add(albumPerformerText, 0, 11);
+        mainLayout.Controls.Add(applyAlbumInfoButton, 0, 12);
+        mainLayout.Controls.Add(trackList, 0, 13);
+        mainLayout.Controls.Add(trackButtons, 0, 14);
+        mainLayout.Controls.Add(diagnosticsList, 0, 15);
+        mainLayout.Controls.Add(statusText, 0, 16);
 
         Controls.Add(mainLayout);
     }
@@ -278,6 +294,15 @@ public partial class MainForm : Form
         };
         saveAsMenu.Click += (_, _) => SaveDocumentAs();
 
+        importAudioMenu = new AccessibleMenuItem
+        {
+            Text = "从音频新建(&N)",
+            AccessibleName = "从音频新建",
+            Shortcut = Shortcut.CtrlN,
+            Enabled = true
+        };
+        importAudioMenu.Click += (_, _) => ImportAudio();
+
         audioSettingsMenu = new AccessibleMenuItem
         {
             Text = "音频设置(&P)",
@@ -302,6 +327,7 @@ public partial class MainForm : Form
         _ = fileMenu.MenuItems.Add(openMenu);
         _ = fileMenu.MenuItems.Add(saveMenu);
         _ = fileMenu.MenuItems.Add(saveAsMenu);
+        _ = fileMenu.MenuItems.Add(importAudioMenu);
         _ = fileMenu.MenuItems.Add(new AccessibleMenuItem { Text = "-" });
         _ = fileMenu.MenuItems.Add(audioSettingsMenu);
         _ = fileMenu.MenuItems.Add(exitMenu);

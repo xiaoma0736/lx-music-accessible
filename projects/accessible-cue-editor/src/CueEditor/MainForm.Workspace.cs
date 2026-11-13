@@ -221,6 +221,58 @@ public partial class MainForm : Form
         base.OnFormClosing(e);
     }
 
+    private void ImportAudio()
+    {
+        RunAction("从音频新建", () =>
+        {
+            if (!ConfirmDiscardChanges())
+            {
+                SetStatus("从音频新建已取消。当前文档保持打开状态。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            using var dialog = new OpenFileDialog
+            {
+                Title = "选择音频文件以生成 CUE 草稿",
+                Filter = "常见音频文件|*.wav;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.oga;*.ape;*.wv|所有文件 (*.*)|*.*",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                SetStatus("从音频新建已取消。请选择“文件 > 从音频新建”重试。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            var audioPath = dialog.FileName;
+            var service = CreateAudioMetadataService();
+            var audioInfo = service.Read(audioPath);
+            var draft = CueWorkspace.FromAudio(audioInfo);
+            workspace = draft;
+            workspace.CreateBackup = createBackupCheckBox.Checked;
+            selectedTrackIndex = -1;
+            RefreshAll();
+            SetStatus($"已从音频新建草稿：{Path.GetFileName(audioPath)}，时长 {FormatDuration(audioInfo.Duration)}。");
+            RestoreFocusAfterDialog();
+        });
+    }
+
+    private AudioMetadataService CreateAudioMetadataService()
+    {
+        var store = new AudioSettingsStore(AudioSettingsStore.GetDefaultPath());
+        var settings = store.Load();
+        var ffprobePath = (settings.FFprobePath ?? string.Empty).Trim();
+        FFProbeAudioMetadataReader? ffprobeReader = null;
+        if (!string.IsNullOrEmpty(ffprobePath))
+        {
+            ffprobeReader = new FFProbeAudioMetadataReader(ffprobePath, new FFProbeProcessRunner());
+        }
+
+        return new AudioMetadataService(new TagLibAudioMetadataReader(), ffprobeReader);
+    }
+
     private void OpenAudioSettings()
     {
         RunAction("音频设置", () =>
