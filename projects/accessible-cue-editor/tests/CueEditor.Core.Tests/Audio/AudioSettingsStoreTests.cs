@@ -98,14 +98,17 @@ public sealed class AudioSettingsStoreTests : IDisposable
     [Fact]
     public void Load_does_not_silently_reset_on_invalid_xml()
     {
+        // Valid XML but wrong root element: XmlSerializer throws, and the file
+        // must remain untouched (Load never writes, so settings are never reset).
         Directory.CreateDirectory(tempDir);
-        File.WriteAllText(settingsPath, @"<AudioSettings><FFprobePath>C:\real.exe</FFprobePath></AudioSettings>");
+        var original = @"<NotAudioSettings><value>C:\real.exe</value></NotAudioSettings>";
+        File.WriteAllText(settingsPath, original);
         var store = new AudioSettingsStore(settingsPath);
 
         Assert.Throws<InvalidDataException>(() => store.Load());
 
         var onDisk = File.ReadAllText(settingsPath);
-        Assert.Contains(@"C:\real.exe", onDisk, StringComparison.Ordinal);
+        Assert.Equal(original, onDisk);
     }
 
     [Fact]
