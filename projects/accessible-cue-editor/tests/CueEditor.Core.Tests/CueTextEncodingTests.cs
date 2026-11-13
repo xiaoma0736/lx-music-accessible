@@ -56,7 +56,7 @@ public sealed class CueTextEncodingTests
             () => CueTextEncoding.Detect(bytes));
 
         Assert.Contains("UTF-8 BOM", exception.Message);
-        Assert.Contains("Manual encoding selection", exception.Message);
+        Assert.Contains("必须手动选择编码", exception.Message);
     }
 
     [Theory]
@@ -73,8 +73,8 @@ public sealed class CueTextEncodingTests
             () => CueTextEncoding.Detect(bytes));
 
         Assert.Contains(encodingName, exception.Message);
-        Assert.Contains("odd byte count", exception.Message);
-        Assert.Contains("Manual encoding selection", exception.Message);
+        Assert.Contains("正文字节数为奇数", exception.Message);
+        Assert.Contains("必须手动选择编码", exception.Message);
     }
 
     [Theory]
@@ -97,8 +97,8 @@ public sealed class CueTextEncodingTests
             () => CueTextEncoding.Detect(bytes));
 
         Assert.Contains(encodingName, exception.Message);
-        Assert.Contains("invalid UTF-16", exception.Message);
-        Assert.Contains("Manual encoding selection", exception.Message);
+        Assert.Contains("无效 UTF-16", exception.Message);
+        Assert.Contains("必须手动选择编码", exception.Message);
     }
 
     [Fact]

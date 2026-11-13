@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -45,7 +45,7 @@ public static class CueTrackStatus
             parts.Add(warnings.ToString(CultureInfo.InvariantCulture) + " 个警告");
         }
 
-        return string.Join(", ", parts);
+        return string.Join("，", parts);
     }
 
     private static bool MatchesTrack(

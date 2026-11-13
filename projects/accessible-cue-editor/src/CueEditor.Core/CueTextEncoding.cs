@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Text;
 
@@ -114,7 +114,7 @@ public static class CueTextEncoding
                 ? string.Empty
                 : $" 未知字节：{BitConverter.ToString(unknownBytes)}。";
             throw new DecoderFallbackException(
-                $"{failureReason} 必须手动选择编码。{unknownBytesText}",
+                $"{failureReason}必须手动选择编码。{unknownBytesText}",
                 exception);
         }
     }
