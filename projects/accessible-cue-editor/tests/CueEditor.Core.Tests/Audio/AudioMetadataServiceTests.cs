@@ -113,11 +113,15 @@ public sealed class AudioMetadataServiceTests
         var audioPath = WriteCorruptUnknownAudio(CreateTempPath(".audiox"));
         try
         {
-            var service = CreateService(CreateReaderWithWhitespacePath(new GuardRunner()));
+            var guard = new GuardRunner();
+            var service = CreateService(CreateReaderWithWhitespacePath(guard));
 
             var exception = Assert.Throws<AudioMetadataException>(() => service.Read(audioPath));
 
             Assert.Contains("文件 > 音频设置", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("ffprobe 回退未配置", exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("也失败", exception.Message, StringComparison.Ordinal);
+            Assert.False(guard.WasCalled);
         }
         finally
         {
