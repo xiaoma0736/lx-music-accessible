@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 
 namespace CueEditor.Core.Audio;
 
@@ -33,20 +34,78 @@ public static class CueAudioDocumentFactory
             CueDocumentEditor.SetAlbumText(document, "PERFORMER", audio.Performer);
         }
 
-        CueDocumentEditor.AddTrack(
-            document,
-            new CueTrackEdit
-            {
-                TrackNumber = 1,
-                TrackType = "AUDIO",
-                Title = string.IsNullOrWhiteSpace(audio.Title) ? string.Empty : audio.Title,
-                Performer = string.IsNullOrWhiteSpace(audio.Performer) ? string.Empty : audio.Performer,
-                Songwriter = string.Empty,
-                Index00 = string.Empty,
-                Index01 = "00:00:00"
-            },
-            targetAudioFilePath: audio.FilePath);
+        var file = CreateFile(document, audio);
+        var track = CreateTrack(document, audio);
+
+        if (!string.IsNullOrWhiteSpace(audio.Title))
+        {
+            CueModel.SetTrackText(track, "TITLE", audio.Title);
+        }
+
+        if (!string.IsNullOrWhiteSpace(audio.Performer))
+        {
+            CueModel.SetTrackText(track, "PERFORMER", audio.Performer);
+        }
+
+        SetIndex(track, 1, "00:00:00");
+        file.Tracks.Add(track);
 
         return document;
+    }
+
+    private static CueFileNode CreateFile(CueDocument document, AudioInfo audio)
+    {
+        var command = new CueCommandNode(
+            0,
+            string.Empty,
+            "FILE",
+            new[] { audio.FilePath, audio.CueFileType },
+            true)
+        {
+            LineEnding = document.NewLine
+        };
+        var file = new CueFileNode(command)
+        {
+            IsSynthetic = false,
+            LineEnding = document.NewLine
+        };
+        document.Files.Add(file);
+        return file;
+    }
+
+    private static CueTrackNode CreateTrack(CueDocument document, AudioInfo audio)
+    {
+        var command = new CueCommandNode(
+            0,
+            string.Empty,
+            "TRACK",
+            new[]
+            {
+                (1).ToString("00", CultureInfo.InvariantCulture),
+                "AUDIO"
+            },
+            true);
+        return new CueTrackNode(command)
+        {
+            LineEnding = document.NewLine
+        };
+    }
+
+    private static void SetIndex(CueTrackNode track, int indexNumber, string time)
+    {
+        var index = new CueIndexNode(new CueCommandNode(
+            track.Command.LineNumber,
+            string.Empty,
+            "INDEX",
+            new[]
+            {
+                indexNumber.ToString("00", CultureInfo.InvariantCulture),
+                time
+            },
+            true))
+        {
+            LineEnding = track.LineEnding
+        };
+        track.Entries.Add(index);
     }
 }

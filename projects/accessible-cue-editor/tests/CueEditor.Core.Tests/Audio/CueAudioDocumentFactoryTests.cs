@@ -116,9 +116,9 @@ public sealed class CueAudioDocumentFactoryTests
         var document = CueAudioDocumentFactory.Create(audio);
         var text = CueWriter.Write(document);
 
-        Assert.Contains("TITLE \"专辑\"", text, StringComparison.Ordinal);
-        Assert.Contains("PERFORMER \"艺术家\"", text, StringComparison.Ordinal);
-        Assert.Contains("FILE \"C:\\music\\album.flac\" FLAC", text, StringComparison.Ordinal);
+        Assert.Contains("TITLE 专辑", text, StringComparison.Ordinal);
+        Assert.Contains("PERFORMER 艺术家", text, StringComparison.Ordinal);
+        Assert.Contains("FILE C:\\music\\album.flac FLAC", text, StringComparison.Ordinal);
         Assert.Contains("TRACK 01 AUDIO", text, StringComparison.Ordinal);
         Assert.Contains("INDEX 01 00:00:00", text, StringComparison.Ordinal);
         Assert.EndsWith("\r\n", text);
@@ -132,7 +132,7 @@ public sealed class CueAudioDocumentFactoryTests
         var document = CueAudioDocumentFactory.Create(audio);
         var text = CueWriter.Write(document);
 
-        Assert.Contains("FILE \"C:\\music\\track.wav\" WAVE", text, StringComparison.Ordinal);
+        Assert.Contains("FILE C:\\music\\track.wav WAVE", text, StringComparison.Ordinal);
         Assert.Contains("TRACK 01 AUDIO", text, StringComparison.Ordinal);
         Assert.Contains("INDEX 01 00:00:00", text, StringComparison.Ordinal);
     }
