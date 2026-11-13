@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows.Forms;
 
 namespace CueEditor;
@@ -11,6 +11,7 @@ public partial class MainForm : Form
     private AccessibleMenuItem saveMenu = null!;
     private AccessibleMenuItem saveAsMenu = null!;
     private AccessibleMenuItem exitMenu = null!;
+    private AccessibleMenuItem audioSettingsMenu = null!;
     private AccessibleMenuItem trackMenu = null!;
     private AccessibleMenuItem editSelectedMenu = null!;
     private AccessibleMenuItem addTrackMenu = null!;
@@ -277,6 +278,14 @@ public partial class MainForm : Form
         };
         saveAsMenu.Click += (_, _) => SaveDocumentAs();
 
+        audioSettingsMenu = new AccessibleMenuItem
+        {
+            Text = "音频设置(&P)",
+            AccessibleName = "音频设置",
+            Enabled = true
+        };
+        audioSettingsMenu.Click += (_, _) => OpenAudioSettings();
+
         exitMenu = new AccessibleMenuItem
         {
             Text = "退出(&X)",
@@ -293,6 +302,8 @@ public partial class MainForm : Form
         _ = fileMenu.MenuItems.Add(openMenu);
         _ = fileMenu.MenuItems.Add(saveMenu);
         _ = fileMenu.MenuItems.Add(saveAsMenu);
+        _ = fileMenu.MenuItems.Add(new AccessibleMenuItem { Text = "-" });
+        _ = fileMenu.MenuItems.Add(audioSettingsMenu);
         _ = fileMenu.MenuItems.Add(exitMenu);
         _ = mainMenu.MenuItems.Add(fileMenu);
     }

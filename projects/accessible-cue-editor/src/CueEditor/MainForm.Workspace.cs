@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Windows.Forms;
 using CueEditor.Core;
+using CueEditor.Core.Audio;
 
 namespace CueEditor;
 
@@ -218,6 +219,31 @@ public partial class MainForm : Form
         }
 
         base.OnFormClosing(e);
+    }
+
+    private void OpenAudioSettings()
+    {
+        RunAction("音频设置", () =>
+        {
+            var storePath = AudioSettingsStore.GetDefaultPath();
+            var store = new AudioSettingsStore(storePath);
+            var settings = store.Load();
+
+            using var dialog = new AudioSettingsDialog(settings.FFprobePath);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                SetStatus("音频设置未更改。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            var trimmed = dialog.FFprobePath.Trim();
+            store.Save(new AudioSettings { FFprobePath = trimmed });
+            SetStatus(string.IsNullOrEmpty(trimmed)
+                ? "已清除 ffprobe 路径。"
+                : $"已保存 ffprobe 路径：{trimmed}。");
+            RestoreFocusAfterDialog();
+        });
     }
 
     private CueWorkspace RequireWorkspace()
