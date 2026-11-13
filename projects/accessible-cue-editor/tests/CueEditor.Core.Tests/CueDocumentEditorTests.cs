@@ -169,6 +169,63 @@ public sealed class CueDocumentEditorTests
         Assert.Same(unknown, track.Entries.Single(node => node is CueCommandNode command && command.Command == "REM"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void UpdateTrack_removes_existing_index00_when_blank(string? index00)
+    {
+        var document = Parse(
+            "FILE \"album.flac\" FLAC\r\n" +
+            "TRACK 01 AUDIO\r\n" +
+            "REM unrelated\r\n" +
+            "INDEX 00 00:00:01\r\n" +
+            "INDEX 01 00:01:00\r\n");
+        var track = document.Files.Single().Tracks.Single();
+        var unknown = track.Entries.Single(node => node is CueCommandNode command && command.Command == "REM");
+        var originalIndex01 = CueModel.GetIndex(track, 1)!;
+
+        CueDocumentEditor.UpdateTrack(document, 0, new CueTrackEdit
+        {
+            TrackNumber = 1,
+            TrackType = "AUDIO",
+            Title = "New Title",
+            Performer = "New Artist",
+            Songwriter = "New Writer",
+            Index00 = index00!,
+            Index01 = "02:03:04"
+        });
+
+        Assert.DoesNotContain(track.Entries.OfType<CueIndexNode>(), node => node.IndexNumber == 0);
+        Assert.Same(originalIndex01, Assert.Single(track.Entries.OfType<CueIndexNode>()));
+        Assert.Equal(new[] { "01", "02:03:04" }, originalIndex01.Command.Arguments);
+        Assert.Same(unknown, track.Entries.Single(node => node is CueCommandNode command && command.Command == "REM"));
+    }
+
+    [Fact]
+    public void UpdateTrack_removes_all_existing_index00_entries_when_blank()
+    {
+        var document = Parse(
+            "FILE \"album.flac\" FLAC\r\n" +
+            "TRACK 01 AUDIO\r\n" +
+            "INDEX 00 00:00:01\r\n" +
+            "INDEX 00 00:00:02\r\n" +
+            "INDEX 01 00:01:00\r\n");
+        var track = document.Files.Single().Tracks.Single();
+
+        CueDocumentEditor.UpdateTrack(document, 0, new CueTrackEdit
+        {
+            TrackNumber = 1,
+            TrackType = "AUDIO",
+            Index00 = string.Empty,
+            Index01 = "02:03:04"
+        });
+
+        Assert.All(track.Entries.OfType<CueIndexNode>(), node => Assert.Equal(1, node.IndexNumber));
+        var index01 = Assert.Single(track.Entries.OfType<CueIndexNode>());
+        Assert.Equal(new[] { "01", "02:03:04" }, index01.Command.Arguments);
+    }
+
     [Fact]
     public void UpdateTrack_updates_globally_selected_track_in_correct_file()
     {
@@ -239,6 +296,40 @@ public sealed class CueDocumentEditorTests
         Assert.Equal("Added Song", CueModel.GetTrackText(document.Files[1].Tracks[1], "TITLE"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddTrack_omits_index00_when_blank(string? index00)
+    {
+        var document = Parse(
+            "FILE \"album.flac\" FLAC\r\n" +
+            "TRACK 01 AUDIO\r\n" +
+            "INDEX 01 00:00:00\r\n" +
+            "REM file trailer\r\n");
+        var existingTrack = document.Files.Single().Tracks.Single();
+        var unknown = existingTrack.Entries.Single(node => node is CueCommandNode command && command.Command == "REM");
+
+        CueDocumentEditor.AddTrack(document, new CueTrackEdit
+        {
+            TrackNumber = 2,
+            TrackType = "AUDIO",
+            Title = "Added Song",
+            Performer = "Added Artist",
+            Songwriter = "Added Writer",
+            Index00 = index00!,
+            Index01 = "01:02:03"
+        });
+
+        var file = document.Files.Single();
+        Assert.Equal(2, file.Tracks.Count);
+        var added = file.Tracks[1];
+        Assert.DoesNotContain(added.Entries.OfType<CueIndexNode>(), node => node.IndexNumber == 0);
+        var index01 = Assert.Single(added.Entries.OfType<CueIndexNode>());
+        Assert.Equal(new[] { "01", "01:02:03" }, index01.Command.Arguments);
+        Assert.Same(unknown, file.Tracks[0].Entries.Single(node => node is CueCommandNode command && command.Command == "REM"));
+    }
+
     [Fact]
     public void AddTrack_falls_back_to_first_file_when_audio_path_does_not_match()
     {
@@ -287,7 +378,7 @@ public sealed class CueDocumentEditorTests
         Assert.Equal("FLAC", file.FileType);
         Assert.Single(file.Tracks);
         Assert.Equal("First Song", CueModel.GetTrackText(file.Tracks[0], "TITLE"));
-        Assert.Equal("FILE album.flac FLAC\nTRACK 01 AUDIO\nTITLE \"First Song\"\nPERFORMER \"First Artist\"\nSONGWRITER \"\"\nINDEX 00 \"\"\nINDEX 01 00:00:00\n",
+        Assert.Equal("FILE album.flac FLAC\nTRACK 01 AUDIO\nTITLE \"First Song\"\nPERFORMER \"First Artist\"\nSONGWRITER \"\"\nINDEX 01 00:00:00\n",
             CueWriter.Write(document));
     }
 

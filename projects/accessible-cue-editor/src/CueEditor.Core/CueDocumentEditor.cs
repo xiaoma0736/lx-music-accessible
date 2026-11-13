@@ -67,8 +67,8 @@ public static class CueDocumentEditor
         CueModel.SetTrackText(track, "TITLE", edit.Title);
         CueModel.SetTrackText(track, "PERFORMER", edit.Performer);
         CueModel.SetTrackText(track, "SONGWRITER", edit.Songwriter);
-        SetIndex(track, 0, edit.Index00);
-        SetIndex(track, 1, edit.Index01);
+        SetIndex(track, 0, edit.Index00, optional: true);
+        SetIndex(track, 1, edit.Index01, optional: false);
     }
 
     public static void AddTrack(CueDocument document, CueTrackEdit edit, string? targetAudioFilePath = null)
@@ -108,8 +108,8 @@ public static class CueDocumentEditor
         CueModel.SetTrackText(track, "TITLE", edit.Title);
         CueModel.SetTrackText(track, "PERFORMER", edit.Performer);
         CueModel.SetTrackText(track, "SONGWRITER", edit.Songwriter);
-        SetIndex(track, 0, edit.Index00);
-        SetIndex(track, 1, edit.Index01);
+        SetIndex(track, 0, edit.Index00, optional: true);
+        SetIndex(track, 1, edit.Index01, optional: false);
         target.Tracks.Add(track);
     }
 
@@ -212,8 +212,14 @@ public static class CueDocumentEditor
             : string.Empty;
     }
 
-    private static void SetIndex(CueTrackNode track, int indexNumber, string? time)
+    private static void SetIndex(CueTrackNode track, int indexNumber, string? time, bool optional)
     {
+        if (optional && string.IsNullOrWhiteSpace(time))
+        {
+            track.Entries.RemoveAll(node => node is CueIndexNode index && index.IndexNumber == indexNumber);
+            return;
+        }
+
         var index = CueModel.GetIndex(track, indexNumber);
         var arguments = new[]
         {
