@@ -15,7 +15,7 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
-        RefreshTrackList();
+        RefreshAll();
     }
 
     private void OpenDocument()
@@ -41,7 +41,7 @@ public partial class MainForm : Form
             }
 
             workspace = CueWorkspace.Load(dialog.FileName);
-            RefreshTrackList();
+            RefreshAll();
             SetStatus($"Opened {Path.GetFileName(dialog.FileName)}.");
         });
     }
@@ -51,7 +51,7 @@ public partial class MainForm : Form
         RunAction("Save", () =>
         {
             RequireWorkspace().Save();
-            RefreshTrackList();
+            RefreshAll();
             SetStatus($"Saved {Path.GetFileName(workspace!.FilePath)}.");
         });
     }
@@ -77,7 +77,7 @@ public partial class MainForm : Form
             }
 
             current.SaveAs(dialog.FileName, current.Encoding, current.CreateBackup);
-            RefreshTrackList();
+            RefreshAll();
             SetStatus($"Saved {Path.GetFileName(dialog.FileName)}.");
         });
     }
@@ -161,7 +161,7 @@ public partial class MainForm : Form
         {
             var current = RequireWorkspace();
             current.Refresh();
-            RefreshTrackList();
+            RefreshAll();
             var errors = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
             var warnings = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
             SetStatus($"Validation complete: {errors} errors, {warnings} warnings.");
@@ -230,7 +230,7 @@ public partial class MainForm : Form
             try
             {
                 workspace.Save();
-                RefreshTrackList();
+                RefreshAll();
                 SetStatus("Changes saved.");
                 return true;
             }
@@ -268,6 +268,9 @@ public partial class MainForm : Form
         }
 
         trackList.EndUpdate();
+        trackList.AccessibleDescription = trackList.Items.Count == 0
+            ? "No tracks."
+            : null;
         if (selectedIndex >= 0 && selectedIndex < trackList.Items.Count)
         {
             trackList.Items[selectedIndex].Selected = true;
@@ -301,14 +304,87 @@ public partial class MainForm : Form
         diagnosticsMenu.Enabled = hasDocument;
         validateMenu.Enabled = hasDocument;
         keyboardHelpMenu.Enabled = true;
+
+        applyAlbumInfoButton.Enabled = hasDocument;
+        editTrackButton.Enabled = hasSelection;
+        addTrackButton.Enabled = hasDocument;
+        deleteTrackButton.Enabled = hasSelection;
+        moveTrackUpButton.Enabled = hasSelection;
+        moveTrackDownButton.Enabled = hasSelection;
+    }
+
+    private void ApplyAlbumInfo()
+    {
+        RunAction("Apply album info", () =>
+        {
+            var current = RequireWorkspace();
+            current.SetAlbumInfo(albumTitleText.Text, albumPerformerText.Text);
+            RefreshAll();
+            SetStatus("Album info applied.");
+        });
+    }
+
+    private void RefreshAll(int selectedIndex = -1)
+    {
+        RefreshDocumentInfo();
+        RefreshTrackList(selectedIndex);
+        RefreshDiagnostics();
+        UpdateEnabledState();
+    }
+
+    private void RefreshDocumentInfo()
+    {
+        currentCueText.Text = workspace == null
+            ? "No CUE document open."
+            : string.IsNullOrEmpty(workspace.FilePath)
+                ? "Untitled CUE document."
+                : workspace.FilePath;
+        currentEncodingText.Text = workspace == null
+            ? "No encoding selected."
+            : workspace.Encoding.Name + (workspace.Encoding.HasBom ? " with BOM" : " without BOM");
+        albumTitleText.Text = workspace?.AlbumTitle ?? string.Empty;
+        albumPerformerText.Text = workspace?.AlbumPerformer ?? string.Empty;
+    }
+
+    private void RefreshDiagnostics()
+    {
+        diagnosticsList.BeginUpdate();
+        diagnosticsList.Items.Clear();
+
+        if (workspace != null)
+        {
+            foreach (var issue in workspace.Issues)
+            {
+                var severity = issue.Severity switch
+                {
+                    CueIssueSeverity.Error => "Error",
+                    CueIssueSeverity.Warning => "Warning",
+                    _ => "Information"
+                };
+                var item = new ListViewItem(severity)
+                {
+                    SubItems =
+                    {
+                        issue.Code,
+                        issue.LineNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        issue.Message
+                    }
+                };
+                diagnosticsList.Items.Add(item);
+            }
+        }
+
+        diagnosticsList.EndUpdate();
+        diagnosticsList.AccessibleDescription = diagnosticsList.Items.Count == 0
+            ? "No diagnostics."
+            : null;
     }
 
     private void SetStatus(string status, bool isError = false)
     {
-        statusLabel.Text = status;
-        statusLabel.ForeColor = isError
-            ? System.Drawing.Color.Firebrick
-            : System.Drawing.Color.Black;
+        statusText.Text = isError ? "Error: " + status : status;
+        statusText.ForeColor = System.Drawing.SystemColors.ControlText;
+        statusText.BackColor = System.Drawing.SystemColors.Window;
     }
 
     private void RunAction(string operation, Action action)
@@ -334,4 +410,3 @@ public partial class MainForm : Form
             MessageBoxIcon.Error);
     }
 }
-

@@ -20,16 +20,29 @@ public partial class MainForm : Form
     private AccessibleMenuItem diagnosticsMenu = null!;
     private AccessibleMenuItem validateMenu = null!;
     private AccessibleMenuItem keyboardHelpMenu = null!;
+    private TableLayoutPanel mainLayout = null!;
+    private TextBox currentCueText = null!;
+    private TextBox currentEncodingText = null!;
+    private TextBox albumTitleText = null!;
+    private TextBox albumPerformerText = null!;
+    private Button applyAlbumInfoButton = null!;
     private ListView trackList = null!;
-    private Label statusLabel = null!;
+    private Button editTrackButton = null!;
+    private Button addTrackButton = null!;
+    private Button deleteTrackButton = null!;
+    private Button moveTrackUpButton = null!;
+    private Button moveTrackDownButton = null!;
+    private ListView diagnosticsList = null!;
+    private TextBox statusText = null!;
 
     private void InitializeComponent()
     {
         AutoValidate = AutoValidate.Disable;
         Text = "Accessible CUE Editor";
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new System.Drawing.Size(900, 600);
-        MinimumSize = new System.Drawing.Size(720, 480);
+        AutoScaleMode = AutoScaleMode.Font;
+        Size = new System.Drawing.Size(960, 720);
+        MinimumSize = new System.Drawing.Size(760, 560);
 
         mainMenu = new MainMenu();
         CreateFileMenu();
@@ -37,6 +50,59 @@ public partial class MainForm : Form
         CreateDiagnosticsMenu();
         CreateHelpMenu();
         Menu = mainMenu;
+
+        mainLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 13,
+            TabStop = false
+        };
+        mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.Percent, 44F);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+        AddRowStyle(mainLayout, SizeType.Percent, 32F);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
+
+        var currentCueLabel = CreateLabel("Current CUE", 0);
+        currentCueText = CreateReadOnlyText("Current CUE", 0);
+        var currentEncodingLabel = CreateLabel("Current encoding", 1);
+        currentEncodingText = CreateReadOnlyText("Current encoding", 1);
+
+        var albumTitleLabel = CreateLabel("Album title", 2);
+        albumTitleText = new TextBox
+        {
+            AccessibleName = "Album title",
+            Dock = DockStyle.Fill,
+            TabIndex = 2
+        };
+
+        var albumPerformerLabel = CreateLabel("Album performer", 3);
+        albumPerformerText = new TextBox
+        {
+            AccessibleName = "Album performer",
+            Dock = DockStyle.Fill,
+            TabIndex = 3
+        };
+
+        applyAlbumInfoButton = new Button
+        {
+            Text = "Apply album info",
+            AccessibleName = "Apply album info",
+            Dock = DockStyle.Fill,
+            TabIndex = 4,
+            Enabled = false
+        };
+        applyAlbumInfoButton.Click += (_, _) => ApplyAlbumInfo();
 
         trackList = new ListView
         {
@@ -47,14 +113,14 @@ public partial class MainForm : Form
             MultiSelect = false,
             Dock = DockStyle.Fill,
             UseCompatibleStateImageBehavior = false,
-            TabIndex = 0
+            TabIndex = 5
         };
-        trackList.Columns.Add("Number", 90, HorizontalAlignment.Left);
+        trackList.Columns.Add("Track", 80, HorizontalAlignment.Left);
         trackList.Columns.Add("Title", 220, HorizontalAlignment.Left);
         trackList.Columns.Add("Performer", 180, HorizontalAlignment.Left);
         trackList.Columns.Add("Start", 110, HorizontalAlignment.Left);
-        trackList.Columns.Add("Audio", 180, HorizontalAlignment.Left);
-        trackList.Columns.Add("Status", 110, HorizontalAlignment.Left);
+        trackList.Columns.Add("Audio", 220, HorizontalAlignment.Left);
+        trackList.Columns.Add("Status", 120, HorizontalAlignment.Left);
         trackList.SelectedIndexChanged += (_, _) =>
         {
             selectedTrackIndex = trackList.SelectedIndices.Count > 0
@@ -63,19 +129,121 @@ public partial class MainForm : Form
             UpdateEnabledState();
         };
 
-        statusLabel = new Label
+        var trackButtons = new FlowLayoutPanel
         {
-            AccessibleName = "Status",
-            Text = "Ready.",
-            AutoSize = false,
-            Height = 28,
-            Dock = DockStyle.Bottom,
-            Padding = new Padding(8, 6, 8, 0),
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             TabStop = false
         };
+        editTrackButton = CreateTrackButton("Edit", "Edit", 6, EditSelectedTrack);
+        addTrackButton = CreateTrackButton("Add", "Add", 7, AddTrack);
+        deleteTrackButton = CreateTrackButton("Delete", "Delete", 8, DeleteSelectedTrack);
+        moveTrackUpButton = CreateTrackButton("Move Up", "Move Up", 9, () => MoveSelectedTrack(-1));
+        moveTrackDownButton = CreateTrackButton("Move Down", "Move Down", 10, () => MoveSelectedTrack(1));
+        trackButtons.Controls.AddRange(new Control[]
+        {
+            editTrackButton,
+            addTrackButton,
+            deleteTrackButton,
+            moveTrackUpButton,
+            moveTrackDownButton
+        });
 
-        Controls.Add(trackList);
-        Controls.Add(statusLabel);
+        diagnosticsList = new ListView
+        {
+            AccessibleName = "Diagnostics",
+            View = View.Details,
+            FullRowSelect = true,
+            HideSelection = false,
+            MultiSelect = false,
+            Dock = DockStyle.Fill,
+            UseCompatibleStateImageBehavior = false,
+            TabIndex = 11
+        };
+        diagnosticsList.Columns.Add("Severity", 100, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("Code", 100, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("Line", 80, HorizontalAlignment.Left);
+        diagnosticsList.Columns.Add("Message", 500, HorizontalAlignment.Left);
+        diagnosticsList.SelectedIndexChanged += (_, _) => UpdateEnabledState();
+
+        statusText = new TextBox
+        {
+            AccessibleName = "Operation status",
+            Text = "Ready.",
+            ReadOnly = true,
+            BackColor = System.Drawing.SystemColors.Window,
+            ForeColor = System.Drawing.SystemColors.ControlText,
+            Dock = DockStyle.Fill,
+            TabIndex = 12,
+            TabStop = true
+        };
+
+        mainLayout.Controls.Add(currentCueLabel, 0, 0);
+        mainLayout.Controls.Add(currentCueText, 0, 1);
+        mainLayout.Controls.Add(currentEncodingLabel, 0, 2);
+        mainLayout.Controls.Add(currentEncodingText, 0, 3);
+        mainLayout.Controls.Add(albumTitleLabel, 0, 4);
+        mainLayout.Controls.Add(albumTitleText, 0, 5);
+        mainLayout.Controls.Add(albumPerformerLabel, 0, 6);
+        mainLayout.Controls.Add(albumPerformerText, 0, 7);
+        mainLayout.Controls.Add(applyAlbumInfoButton, 0, 8);
+        mainLayout.Controls.Add(trackList, 0, 9);
+        mainLayout.Controls.Add(trackButtons, 0, 10);
+        mainLayout.Controls.Add(diagnosticsList, 0, 11);
+        mainLayout.Controls.Add(statusText, 0, 12);
+
+        Controls.Add(mainLayout);
+    }
+
+    private static void AddRowStyle(TableLayoutPanel layout, SizeType sizeType, float percent = 0F)
+    {
+        layout.RowStyles.Add(sizeType == SizeType.AutoSize
+            ? new RowStyle(SizeType.AutoSize)
+            : new RowStyle(SizeType.Percent, percent));
+    }
+
+    private static Label CreateLabel(string text, int tabIndex)
+    {
+        return new Label
+        {
+            Text = text,
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            TabIndex = tabIndex,
+            TabStop = false
+        };
+    }
+
+    private static TextBox CreateReadOnlyText(string accessibleName, int tabIndex)
+    {
+        return new TextBox
+        {
+            AccessibleName = accessibleName,
+            ReadOnly = true,
+            BackColor = System.Drawing.SystemColors.Window,
+            ForeColor = System.Drawing.SystemColors.ControlText,
+            Dock = DockStyle.Fill,
+            TabIndex = tabIndex,
+            TabStop = true
+        };
+    }
+
+    private static Button CreateTrackButton(string text, string accessibleName, int tabIndex, Action action)
+    {
+        var button = new Button
+        {
+            Text = text,
+            AccessibleName = accessibleName,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            TabIndex = tabIndex,
+            Enabled = false
+        };
+        button.Click += (_, _) => action();
+        return button;
     }
 
     private void CreateFileMenu()
@@ -244,9 +412,4 @@ public sealed class AccessibleMenuItem : MenuItem
         return clone;
     }
 }
-
-
-
-
-
 
