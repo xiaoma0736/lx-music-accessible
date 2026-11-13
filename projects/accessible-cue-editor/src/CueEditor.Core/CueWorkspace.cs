@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using CueEditor.Core.Audio;
 
 namespace CueEditor.Core;
 
@@ -14,6 +15,7 @@ public sealed class CueWorkspace
     private CueEncodingInfo encoding;
     private string albumTitle = string.Empty;
     private string albumPerformer = string.Empty;
+    private AudioInfo? audioInfo;
 
     private CueWorkspace(CueDocument document, CueEncodingInfo encoding)
     {
@@ -33,6 +35,7 @@ public sealed class CueWorkspace
     public IReadOnlyList<CueTrackRow> TrackRows => trackRows;
     public string AlbumTitle => albumTitle;
     public string AlbumPerformer => albumPerformer;
+    public AudioInfo? AudioInfo => audioInfo;
 
     public static CueWorkspace Load(string path)
     {
@@ -49,6 +52,23 @@ public sealed class CueWorkspace
         };
 
         return new CueWorkspace(document, CueStorage.NewDocumentEncoding);
+    }
+
+    public static CueWorkspace FromAudio(AudioInfo audio)
+    {
+        if (audio is null)
+        {
+            throw new ArgumentNullException(nameof(audio));
+        }
+
+        var document = CueAudioDocumentFactory.Create(audio);
+        var workspace = new CueWorkspace(document, CueStorage.NewDocumentEncoding)
+        {
+            audioInfo = audio,
+            IsDirty = true
+        };
+        workspace.Refresh();
+        return workspace;
     }
 
     public void Refresh()

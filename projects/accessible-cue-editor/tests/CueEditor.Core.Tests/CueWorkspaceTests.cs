@@ -1,7 +1,9 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using System.Linq;
 using System.Text;
 using CueEditor.Core;
+using CueEditor.Core.Audio;
 using Xunit;
 
 namespace CueEditor.Core.Tests;
@@ -263,6 +265,81 @@ public sealed class CueWorkspaceTests
             Assert.False(workspace.IsDirty);
             Assert.Equal(Path.GetFullPath(path), workspace.FilePath);
             Assert.Equal("Dirty Album", workspace.AlbumTitle);
+        }
+        finally
+        {
+            Cleanup(path, path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void FromAudio_stores_audio_info_and_marks_draft_dirty()
+    {
+        var audio = new AudioInfo(
+            FilePath: @"C:\music\track.flac",
+            Duration: TimeSpan.FromSeconds(180),
+            Title: "歌曲",
+            Album: "专辑",
+            Performer: "艺术家",
+            CueFileType: "FLAC",
+            Source: AudioInfo.TagLibSource);
+
+        var workspace = CueWorkspace.FromAudio(audio);
+
+        Assert.Same(audio, workspace.AudioInfo);
+        Assert.True(workspace.IsDirty);
+        Assert.Same(CueStorage.NewDocumentEncoding, workspace.Encoding);
+        Assert.Equal(string.Empty, workspace.FilePath);
+        Assert.Equal("专辑", workspace.AlbumTitle);
+        Assert.Equal("艺术家", workspace.AlbumPerformer);
+    }
+
+    [Fact]
+    public void FromAudio_exposes_single_track_with_index_01_at_zero()
+    {
+        var audio = new AudioInfo(
+            FilePath: @"C:\music\track.wav",
+            Duration: TimeSpan.FromSeconds(60),
+            Title: string.Empty,
+            Album: string.Empty,
+            Performer: string.Empty,
+            CueFileType: "WAVE",
+            Source: AudioInfo.TagLibSource);
+
+        var workspace = CueWorkspace.FromAudio(audio);
+
+        Assert.Single(workspace.TrackRows);
+        var row = workspace.TrackRows.Single();
+        Assert.Equal(1, row.TrackNumber);
+        Assert.Equal("00:00:00", row.StartTime);
+        Assert.Equal(@"C:\music\track.wav", row.AudioFilePath);
+    }
+
+    [Fact]
+    public void FromAudio_reuses_existing_save_load_operations()
+    {
+        var audio = new AudioInfo(
+            FilePath: @"C:\music\track.flac",
+            Duration: TimeSpan.FromSeconds(120),
+            Title: "标题",
+            Album: "专辑",
+            Performer: "艺术家",
+            CueFileType: "FLAC",
+            Source: AudioInfo.TagLibSource);
+        var path = TemporaryPath(".cue");
+        try
+        {
+            var workspace = CueWorkspace.FromAudio(audio);
+            Assert.True(workspace.IsDirty);
+
+            workspace.SaveAs(path, CueEncodingInfo.Utf8WithBom, false);
+            Assert.False(workspace.IsDirty);
+
+            var reloaded = CueWorkspace.Load(path);
+            Assert.Equal("专辑", reloaded.AlbumTitle);
+            Assert.Equal("艺术家", reloaded.AlbumPerformer);
+            Assert.Single(reloaded.TrackRows);
+            Assert.Equal(1, reloaded.TrackRows.Single().TrackNumber);
         }
         finally
         {
