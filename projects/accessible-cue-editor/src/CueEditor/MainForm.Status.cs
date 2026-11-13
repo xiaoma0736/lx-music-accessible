@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -133,13 +132,19 @@ public partial class MainForm : Form
         }
 
         var hasAddTarget = CanAddTrack();
+        var hasMaximumTrack = hasDocument
+            && workspace!.TrackRows.Count > 0
+            && workspace.TrackRows.Max(row => row.TrackNumber) >= 99;
+        var addDisabledReason = hasMaximumTrack
+            ? "maximum track number reached"
+            : "needs FILE";
 
         trackMenu.Enabled = hasDocument;
         editSelectedMenu.Enabled = hasSelection;
         addTrackMenu.Enabled = hasAddTarget;
         addTrackMenu.Text = hasAddTarget
             ? "&Add Track"
-            : "&Add Track (needs FILE)";
+            : $"&Add Track ({addDisabledReason})";
         deleteSelectedMenu.Enabled = hasSelection;
         moveUpMenu.Enabled = hasSelection && CanMoveSelectedTrack(-1);
         moveDownMenu.Enabled = hasSelection && CanMoveSelectedTrack(1);
@@ -153,7 +158,7 @@ public partial class MainForm : Form
         addTrackButton.Enabled = hasAddTarget;
         addTrackButton.Text = hasAddTarget
             ? "Add"
-            : "Add (needs FILE)";
+            : $"Add ({addDisabledReason})";
         deleteTrackButton.Enabled = hasSelection;
         moveTrackUpButton.Enabled = hasSelection && CanMoveSelectedTrack(-1);
         moveTrackDownButton.Enabled = hasSelection && CanMoveSelectedTrack(1);
@@ -205,51 +210,7 @@ public partial class MainForm : Form
 
     private string GetTrackStatus(CueWorkspace current, int trackIndex)
     {
-        var tracks = CueDocumentEditor.GetTracks(current.Document);
-        if (trackIndex < 0 || trackIndex >= tracks.Count)
-        {
-            return "OK";
-        }
-
-        var track = tracks[trackIndex];
-        var owner = current.Document.Files.FirstOrDefault(file => file.Tracks.Contains(track));
-        var relevantLines = new HashSet<int>
-        {
-            track.Command.LineNumber
-        };
-        if (owner != null)
-        {
-            _ = relevantLines.Add(owner.Command.LineNumber);
-        }
-
-        var issues = current.Issues
-            .Where(issue => relevantLines.Contains(issue.LineNumber))
-            .ToArray();
-        var errors = issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
-        var warnings = issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
-
-        return FormatStatusSummary(errors, warnings);
-    }
-
-    private static string FormatStatusSummary(int errors, int warnings)
-    {
-        if (errors == 0 && warnings == 0)
-        {
-            return "OK";
-        }
-
-        var parts = new List<string>();
-        if (errors > 0)
-        {
-            parts.Add(errors.ToString(CultureInfo.InvariantCulture) + (errors == 1 ? " error" : " errors"));
-        }
-
-        if (warnings > 0)
-        {
-            parts.Add(warnings.ToString(CultureInfo.InvariantCulture) + (warnings == 1 ? " warning" : " warnings"));
-        }
-
-        return string.Join(", ", parts);
+        return CueTrackStatus.GetSummary(current.Document, trackIndex, current.Issues);
     }
 
     private bool CanAddTrack()
