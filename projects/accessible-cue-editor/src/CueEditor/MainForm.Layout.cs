@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 
 namespace CueEditor;
@@ -121,6 +121,8 @@ public partial class MainForm : Form
         trackList.Columns.Add("Start", 110, HorizontalAlignment.Left);
         trackList.Columns.Add("Audio", 220, HorizontalAlignment.Left);
         trackList.Columns.Add("Status", 120, HorizontalAlignment.Left);
+        trackList.DoubleClick += (_, _) => EditSelectedTrack();
+
         trackList.SelectedIndexChanged += (_, _) =>
         {
             selectedTrackIndex = trackList.SelectedIndices.Count > 0
@@ -412,4 +414,3 @@ public sealed class AccessibleMenuItem : MenuItem
         return clone;
     }
 }
-

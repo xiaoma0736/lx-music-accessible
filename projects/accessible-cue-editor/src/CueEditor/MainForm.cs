@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows.Forms;
 using CueEditor.Core;
@@ -14,7 +14,24 @@ public partial class MainForm : Form
             return;
         }
 
-        SetStatus($"Track editing is not implemented yet. Selected track {index + 1}.");
+        RunAction("Edit Track", () =>
+        {
+            var current = RequireWorkspace();
+            var originalTrack = CueDocumentEditor.GetTrackEdit(current.Document, index);
+
+            using var dialog = new TrackEditorForm(originalTrack);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                SetStatus("Edit canceled.");
+                RestoreFocusAfterTrackAction();
+                return;
+            }
+
+            current.UpdateTrack(index, dialog.EditedTrack);
+            RefreshAll(index);
+            SetStatus($"Edited track {current.TrackRows[index].TrackNumber:00}.");
+            RestoreFocusAfterTrackAction();
+        });
     }
 
     private void AddTrack()
@@ -22,15 +39,22 @@ public partial class MainForm : Form
         RunAction("Add Track", () =>
         {
             var current = RequireWorkspace();
-            var trackNumber = current.TrackRows.Count == 0
-                ? 1
-                : current.TrackRows.Max(row => row.TrackNumber) + 1;
-            current.AddTrack(new CueTrackEdit
+            var newTrack = CreateNewTrackEdit(current);
+            using var dialog = new TrackEditorForm(newTrack);
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
             {
-                TrackNumber = trackNumber
-            });
-            RefreshTrackList(current.TrackRows.Count - 1);
-            SetStatus($"Added track {trackNumber}.");
+                SetStatus("Add canceled.");
+                RestoreFocusAfterTrackAction();
+                return;
+            }
+
+            var targetAudioFilePath = GetSelectedAudioTarget(current);
+            current.AddTrack(dialog.EditedTrack, targetAudioFilePath);
+            var newIndex = current.TrackRows.Count - 1;
+            RefreshAll(newIndex);
+            SetStatus($"Added track {dialog.EditedTrack.TrackNumber:00}.");
+            RestoreFocusAfterTrackAction();
         });
     }
 
@@ -41,9 +65,10 @@ public partial class MainForm : Form
             return;
         }
 
+        var trackNumber = workspace!.TrackRows[index].TrackNumber;
         var confirmation = MessageBox.Show(
             this,
-            $"Delete track {index + 1}? This action cannot be undone until the document is saved.",
+            $"Delete track {trackNumber:00}? This action cannot be undone until the document is saved.",
             "Confirm Delete",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning,
@@ -52,14 +77,17 @@ public partial class MainForm : Form
         if (confirmation != DialogResult.Yes)
         {
             SetStatus("Delete canceled.");
+            RestoreFocusAfterTrackAction();
             return;
         }
 
         RunAction("Delete", () =>
         {
-            RequireWorkspace().DeleteTrack(index);
-            RefreshTrackList(Math.Min(index, workspace!.TrackRows.Count - 1));
-            SetStatus($"Deleted track {index + 1}.");
+            var current = RequireWorkspace();
+            current.DeleteTrack(index);
+            RefreshAll(Math.Min(index, current.TrackRows.Count - 1));
+            SetStatus($"Deleted track {trackNumber:00}.");
+            RestoreFocusAfterTrackAction();
         });
     }
 
@@ -70,11 +98,25 @@ public partial class MainForm : Form
             return;
         }
 
+        if (!CanMoveSelectedTrack(offset))
+        {
+            SetStatus(
+                offset < 0
+                    ? $"Track {workspace!.TrackRows[index].TrackNumber:00} cannot move up."
+                    : $"Track {workspace!.TrackRows[index].TrackNumber:00} cannot move down.",
+                isError: true);
+            RestoreFocusAfterTrackAction();
+            return;
+        }
+
+        var trackNumber = workspace!.TrackRows[index].TrackNumber;
         RunAction(offset < 0 ? "Move Up" : "Move Down", () =>
         {
-            RequireWorkspace().MoveTrack(index, offset);
-            RefreshTrackList(index + offset);
-            SetStatus($"Moved track {index + 1} {GetNameForOffset(offset)}.");
+            var current = RequireWorkspace();
+            current.MoveTrack(index, offset);
+            RefreshAll(index + offset);
+            SetStatus($"Moved track {trackNumber:00} {GetNameForOffset(offset)}.");
+            RestoreFocusAfterTrackAction(offset < 0 ? moveTrackUpButton : moveTrackDownButton);
         });
 
         static string GetNameForOffset(int moveOffset) => moveOffset < 0 ? "up" : "down";
@@ -86,7 +128,7 @@ public partial class MainForm : Form
         {
             var current = RequireWorkspace();
             current.Refresh();
-            RefreshAll();
+            RefreshAll(selectedTrackIndex);
             var errors = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
             var warnings = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
             SetStatus($"Validation complete: {errors} errors, {warnings} warnings.");
@@ -123,14 +165,101 @@ public partial class MainForm : Form
         return true;
     }
 
+    private CueTrackEdit CreateNewTrackEdit(CueWorkspace current)
+    {
+        var trackNumber = current.TrackRows.Count == 0
+            ? 1
+            : Math.Min(99, current.TrackRows.Max(row => row.TrackNumber) + 1);
+
+        return new CueTrackEdit
+        {
+            TrackNumber = trackNumber,
+            TrackType = "AUDIO",
+            Index01 = "00:00:00"
+        };
+    }
+
+    private string? GetSelectedAudioTarget(CueWorkspace current)
+    {
+        if (!RequireSelectedTrackCore(out var index))
+        {
+            return null;
+        }
+
+        var tracks = CueDocumentEditor.GetTracks(current.Document);
+        var track = tracks[index];
+        var owner = CueDocumentEditor.GetFiles(current.Document)
+            .FirstOrDefault(file => file.Tracks.Contains(track));
+
+        return owner?.FilePath;
+    }
+
+    private bool CanMoveSelectedTrack(int offset)
+    {
+        if (workspace == null || (offset != -1 && offset != 1))
+        {
+            return false;
+        }
+
+        var index = selectedTrackIndex;
+        var tracks = CueDocumentEditor.GetTracks(workspace.Document);
+        if (index < 0 || index >= tracks.Count)
+        {
+            return false;
+        }
+
+        var track = tracks[index];
+        var owner = workspace.Document.Files.FirstOrDefault(file => file.Tracks.Contains(track));
+        if (owner == null)
+        {
+            return false;
+        }
+
+        var localIndex = owner.Tracks.IndexOf(track);
+        var targetIndex = localIndex + offset;
+
+        return targetIndex >= 0 && targetIndex < owner.Tracks.Count;
+    }
+
+    private bool RequireSelectedTrackCore(out int index)
+    {
+        index = selectedTrackIndex;
+        return workspace != null && index >= 0 && index < workspace.TrackRows.Count;
+    }
+
+    private void RestoreFocusAfterTrackAction(Control? preferredActionControl = null)
+    {
+        if (IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        if (preferredActionControl != null
+            && preferredActionControl.Enabled
+            && preferredActionControl.CanFocus)
+        {
+            preferredActionControl.Focus();
+            return;
+        }
+
+        if (trackList.CanFocus)
+        {
+            trackList.Focus();
+            return;
+        }
+
+        RestoreFocusAfterDialog();
+    }
+
     private void ApplyAlbumInfo()
     {
         RunAction("Apply album info", () =>
         {
             var current = RequireWorkspace();
             current.SetAlbumInfo(albumTitleText.Text, albumPerformerText.Text);
-            RefreshAll();
+            RefreshAll(selectedTrackIndex);
             SetStatus("Album info applied.");
+            RestoreFocusAfterTrackAction(applyAlbumInfoButton);
         });
     }
 }

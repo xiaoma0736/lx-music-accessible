@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -130,8 +130,8 @@ public partial class MainForm : Form
         editSelectedMenu.Enabled = hasSelection;
         addTrackMenu.Enabled = hasDocument;
         deleteSelectedMenu.Enabled = hasSelection;
-        moveUpMenu.Enabled = hasSelection;
-        moveDownMenu.Enabled = hasSelection;
+        moveUpMenu.Enabled = hasSelection && CanMoveSelectedTrack(-1);
+        moveDownMenu.Enabled = hasSelection && CanMoveSelectedTrack(1);
 
         diagnosticsMenu.Enabled = hasDocument;
         validateMenu.Enabled = hasDocument;
@@ -141,8 +141,8 @@ public partial class MainForm : Form
         editTrackButton.Enabled = hasSelection;
         addTrackButton.Enabled = hasDocument;
         deleteTrackButton.Enabled = hasSelection;
-        moveTrackUpButton.Enabled = hasSelection;
-        moveTrackDownButton.Enabled = hasSelection;
+        moveTrackUpButton.Enabled = hasSelection && CanMoveSelectedTrack(-1);
+        moveTrackDownButton.Enabled = hasSelection && CanMoveSelectedTrack(1);
     }
 
     private void SetStatus(string status, bool isError = false)
