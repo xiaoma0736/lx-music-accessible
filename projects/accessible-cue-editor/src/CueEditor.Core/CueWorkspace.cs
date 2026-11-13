@@ -82,6 +82,11 @@ public sealed class CueWorkspace
         issues.AddRange(validationIssues);
         issues.AddRange(relevantParserIssues);
 
+        if (audioInfo != null)
+        {
+            issues.AddRange(CueAudioValidator.Validate(document, audioInfo));
+        }
+
         trackRows.Clear();
         var tracks = CueDocumentEditor.GetTracks(document);
         for (var index = 0; index < tracks.Count; index++)
