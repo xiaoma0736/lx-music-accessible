@@ -65,7 +65,6 @@ internal sealed class SongTextImportDialog : Form
         fileTextBox = new TextBox
         {
             AccessibleName = "歌曲说明文件",
-            AccessibleDescription = "选择歌曲说明文件后，此处显示文件路径。",
             ReadOnly = true,
             Width = 320,
             Dock = DockStyle.Fill,
@@ -114,11 +113,14 @@ internal sealed class SongTextImportDialog : Form
         };
 
         var modeLabel = CreateLabel("导入模式(&M)", "导入模式", 3);
-        var modePanel = new Panel
+        var modePanel = new FlowLayoutPanel
         {
             AccessibleName = "导入模式",
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
             Dock = DockStyle.Fill,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Margin = new Padding(3, 6, 3, 3),
             TabIndex = 6
         };
@@ -128,7 +130,7 @@ internal sealed class SongTextImportDialog : Form
             AccessibleName = "修补现有曲目",
             Checked = true,
             AutoSize = true,
-            Location = new Point(0, 0),
+            Margin = new Padding(0, 0, 3, 3),
             TabIndex = 0,
             UseVisualStyleBackColor = true
         };
@@ -137,7 +139,7 @@ internal sealed class SongTextImportDialog : Form
             Text = "替换曲目列表（清除现有曲目后重建）(&R)",
             AccessibleName = "替换曲目列表",
             AutoSize = true,
-            Location = new Point(0, patchModeButton.Height + 2),
+            Margin = new Padding(0, 0, 3, 3),
             TabIndex = 1,
             UseVisualStyleBackColor = true
         };
@@ -146,14 +148,13 @@ internal sealed class SongTextImportDialog : Form
             Text = "生成新 CUE 草稿（需要音频文件路径）(&D)",
             AccessibleName = "生成新 CUE 草稿",
             AutoSize = true,
-            Location = new Point(0, (patchModeButton.Height + 2) * 2),
+            Margin = new Padding(0, 0, 3, 3),
             TabIndex = 2,
             UseVisualStyleBackColor = true
         };
         modePanel.Controls.Add(patchModeButton);
         modePanel.Controls.Add(replaceModeButton);
         modePanel.Controls.Add(newDraftModeButton);
-        modePanel.Height = (patchModeButton.Height + 2) * 3;
 
         var audioLabel = CreateLabel("音频文件路径(&A)", "音频文件路径", 4);
         audioTextBox = new TextBox
@@ -192,7 +193,7 @@ internal sealed class SongTextImportDialog : Form
 
         previewList = new ListView
         {
-            AccessibleName = "歌曲预览列表",
+            AccessibleName = "歌曲预览",
             View = View.Details,
             FullRowSelect = true,
             MultiSelect = false,
@@ -242,7 +243,7 @@ internal sealed class SongTextImportDialog : Form
             TabIndex = 14
         };
 
-        AcceptButton = okButton;
+        // 不设置 AcceptButton：预览列表或文本框中按 Enter 不得触发导入。
         CancelButton = cancelButton;
 
         layout.Controls.Add(fileLabel, 0, 0);
@@ -422,6 +423,14 @@ internal sealed class SongTextImportDialog : Form
         {
             parseStatusTextBox.Text = "错误：请先选择歌曲说明文件，并确认解析到至少一首歌曲。";
             parseStatusTextBox.Focus();
+            return;
+        }
+
+        if (ResolveMode() == SongTextImportMode.NewDraft
+            && audioTextBox.Text.Trim().Length == 0)
+        {
+            parseStatusTextBox.Text = "错误：生成新 CUE 草稿需要音频文件路径。请提供音频文件后重试。";
+            audioTextBox.Focus();
             return;
         }
 
