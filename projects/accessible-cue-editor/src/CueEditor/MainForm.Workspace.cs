@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows.Forms;
 using CueEditor.Core;
 using CueEditor.Core.Audio;
+using CueEditor.Core.SongText;
 
 namespace CueEditor;
 
@@ -219,6 +220,72 @@ public partial class MainForm : Form
         }
 
         base.OnFormClosing(e);
+    }
+
+    private void ImportSongText()
+    {
+        RunAction("导入歌曲说明", () =>
+        {
+            using var dialog = new SongTextImportDialog();
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                SetStatus("导入歌曲说明已取消。文档未更改。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            var entries = dialog.Entries;
+            var audioPath = string.IsNullOrWhiteSpace(dialog.AudioFilePath)
+                ? null
+                : dialog.AudioFilePath;
+            var fileName = Path.GetFileName(dialog.SourceFilePath);
+
+            switch (dialog.Mode)
+            {
+                case SongTextImportMode.NewDraft:
+                {
+                    if (!ConfirmDiscardChanges())
+                    {
+                        SetStatus("导入歌曲说明已取消。当前文档保持打开状态。");
+                        RestoreFocusAfterDialog();
+                        return;
+                    }
+
+                    var draft = SongTextImporter.CreateDraft(entries, audioPath!);
+                    workspace = CueWorkspace.FromDraft(draft);
+                    workspace.CreateBackup = createBackupCheckBox.Checked;
+                    selectedTrackIndex = -1;
+                    RefreshAll();
+                    SetStatus($"已从 {fileName} 生成新 CUE 草稿：{entries.Count} 首曲目。");
+                    break;
+                }
+                case SongTextImportMode.ReplaceTracks:
+                {
+                    if (!ConfirmDiscardChanges())
+                    {
+                        SetStatus("导入歌曲说明已取消。当前文档保持打开状态。");
+                        RestoreFocusAfterDialog();
+                        return;
+                    }
+
+                    var current = RequireWorkspace();
+                    current.ImportSongText(entries, SongTextImportMode.ReplaceTracks, audioPath);
+                    RefreshAll(-1);
+                    SetStatus($"已用 {fileName} 替换曲目列表：{entries.Count} 首曲目。");
+                    break;
+                }
+                default:
+                {
+                    var current = RequireWorkspace();
+                    current.ImportSongText(entries, SongTextImportMode.PatchTracks, audioPath);
+                    RefreshAll(-1);
+                    SetStatus($"已从 {fileName} 修补曲目：共处理 {entries.Count} 首歌曲。");
+                    break;
+                }
+            }
+
+            RestoreFocusAfterDialog();
+        });
     }
 
     private void ImportAudio()

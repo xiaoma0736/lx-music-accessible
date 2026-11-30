@@ -178,6 +178,7 @@ public partial class MainForm : Form
             "Ctrl+O：文件 > 打开" + Environment.NewLine +
             "Ctrl+S：文件 > 保存" + Environment.NewLine +
             "Ctrl+Shift+S：文件 > 另存为" + Environment.NewLine +
+            "Ctrl+I：文件 > 导入歌曲说明" + Environment.NewLine +
             "Insert/Delete：曲目列表获得焦点时的曲目命令" + Environment.NewLine +
             "Alt+Up：曲目 > 上移" + Environment.NewLine +
             "Alt+Down：曲目 > 下移" + Environment.NewLine +

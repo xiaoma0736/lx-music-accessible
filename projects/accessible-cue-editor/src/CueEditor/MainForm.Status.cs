@@ -149,6 +149,7 @@ public partial class MainForm : Form
 
         openMenu.Enabled = true;
         audioSettingsMenu.Enabled = true;
+        importSongTextMenu.Enabled = true;
         importAudioMenu.Enabled = true;
         saveMenu.Enabled = hasDocument;
         saveAsMenu.Enabled = hasDocument;

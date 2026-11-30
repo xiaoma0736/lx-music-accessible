@@ -71,6 +71,25 @@ public sealed class CueWorkspace
         return workspace;
     }
 
+    /// <summary>
+    /// Adopts an already built CUE document (for example a song text draft)
+    /// as a new untitled workspace marked as dirty.
+    /// </summary>
+    public static CueWorkspace FromDraft(CueDocument draft)
+    {
+        if (draft == null)
+        {
+            throw new ArgumentNullException(nameof(draft));
+        }
+
+        var workspace = new CueWorkspace(draft, CueStorage.NewDocumentEncoding)
+        {
+            IsDirty = true
+        };
+        workspace.Refresh();
+        return workspace;
+    }
+
     public void Refresh()
     {
         var validationIssues = CueValidator.Validate(document, filePath);
@@ -138,6 +157,16 @@ public sealed class CueWorkspace
     public void MoveTrack(int trackIndex, int offset)
     {
         CueDocumentEditor.MoveTrack(document, trackIndex, offset);
+        MarkDirty();
+    }
+
+    /// <summary>Applies song text entries to the current document.</summary>
+    public void ImportSongText(
+        IReadOnlyList<SongText.SongTextEntry> entries,
+        SongText.SongTextImportMode mode,
+        string? audioFilePath = null)
+    {
+        SongText.SongTextImporter.Import(document, entries, mode, audioFilePath);
         MarkDirty();
     }
 

@@ -13,6 +13,7 @@ public partial class MainForm : Form
     private AccessibleMenuItem exitMenu = null!;
     private AccessibleMenuItem audioSettingsMenu = null!;
     private AccessibleMenuItem importAudioMenu = null!;
+    private AccessibleMenuItem importSongTextMenu = null!;
     private AccessibleMenuItem trackMenu = null!;
     private AccessibleMenuItem editSelectedMenu = null!;
     private AccessibleMenuItem addTrackMenu = null!;
@@ -294,6 +295,15 @@ public partial class MainForm : Form
         };
         saveAsMenu.Click += (_, _) => SaveDocumentAs();
 
+        importSongTextMenu = new AccessibleMenuItem
+        {
+            Text = "导入歌曲说明(&I)",
+            AccessibleName = "导入歌曲说明",
+            Shortcut = Shortcut.CtrlI,
+            Enabled = true
+        };
+        importSongTextMenu.Click += (_, _) => ImportSongText();
+
         importAudioMenu = new AccessibleMenuItem
         {
             Text = "从音频新建(&N)",
@@ -327,6 +337,7 @@ public partial class MainForm : Form
         _ = fileMenu.MenuItems.Add(openMenu);
         _ = fileMenu.MenuItems.Add(saveMenu);
         _ = fileMenu.MenuItems.Add(saveAsMenu);
+        _ = fileMenu.MenuItems.Add(importSongTextMenu);
         _ = fileMenu.MenuItems.Add(importAudioMenu);
         _ = fileMenu.MenuItems.Add(new AccessibleMenuItem { Text = "-" });
         _ = fileMenu.MenuItems.Add(audioSettingsMenu);

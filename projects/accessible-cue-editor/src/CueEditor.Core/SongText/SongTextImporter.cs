@@ -11,7 +11,13 @@ public enum SongTextImportMode
     PatchTracks = 0,
 
     /// <summary>Remove all existing tracks and recreate the track list.</summary>
-    ReplaceTracks = 1
+    ReplaceTracks = 1,
+
+    /// <summary>
+    /// Dialog-only value: the importer rejects it; callers must build the
+    /// fresh document with <see cref="SongTextImporter.CreateDraft"/>.
+    /// </summary>
+    NewDraft = 2
 }
 
 /// <summary>
