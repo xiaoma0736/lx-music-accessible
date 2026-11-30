@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using CueEditor.Core;
+using CueEditor.Core.Audio;
 using CueEditor.Core.SongText;
 using Xunit;
 
@@ -56,6 +57,44 @@ public sealed class SongTextWorkspaceTests
     public void FromDraft_rejects_null()
     {
         Assert.Throws<ArgumentNullException>(() => CueWorkspace.FromDraft(null!));
+    }
+
+    [Fact]
+    public void AttachAudio_enables_audio_info_and_duration_validation()
+    {
+        var entries = new List<SongTextEntry> { Entry("A", "", "05:00:00") };
+        var draft = SongTextImporter.CreateDraft(entries, "music.flac");
+        var workspace = CueWorkspace.FromDraft(draft);
+
+        Assert.Null(workspace.AudioInfo);
+        Assert.DoesNotContain(
+            workspace.Issues,
+            issue => issue.Code == CueAudioValidator.IndexOverDurationCode);
+
+        var audio = new AudioInfo(
+            FilePath: @"C:\music\music.flac",
+            Duration: TimeSpan.FromSeconds(60),
+            Title: string.Empty,
+            Album: string.Empty,
+            Performer: string.Empty,
+            CueFileType: "FLAC",
+            Source: AudioInfo.TagLibSource);
+        workspace.AttachAudio(audio);
+
+        Assert.Same(audio, workspace.AudioInfo);
+        Assert.True(workspace.IsDirty);
+        Assert.Contains(
+            workspace.Issues,
+            issue => issue.Code == CueAudioValidator.IndexOverDurationCode
+                && issue.Severity == CueIssueSeverity.Error);
+    }
+
+    [Fact]
+    public void AttachAudio_rejects_null()
+    {
+        var workspace = CueWorkspace.FromDraft(
+            SongTextImporter.CreateDraft(new List<SongTextEntry> { Entry("A") }, "music.flac"));
+        Assert.Throws<ArgumentNullException>(() => workspace.AttachAudio(null!));
     }
 
     [Fact]

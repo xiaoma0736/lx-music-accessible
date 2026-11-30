@@ -90,6 +90,21 @@ public sealed class CueWorkspace
         return workspace;
     }
 
+    /// <summary>
+    /// Attaches audio metadata to the current workspace so duration display
+    /// and INDEX duration validation apply. The document itself is unchanged.
+    /// </summary>
+    public void AttachAudio(AudioInfo audio)
+    {
+        if (audio == null)
+        {
+            throw new ArgumentNullException(nameof(audio));
+        }
+
+        audioInfo = audio;
+        Refresh();
+    }
+
     public void Refresh()
     {
         var validationIssues = CueValidator.Validate(document, filePath);

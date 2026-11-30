@@ -254,9 +254,24 @@ public partial class MainForm : Form
                     var draft = SongTextImporter.CreateDraft(entries, audioPath!);
                     workspace = CueWorkspace.FromDraft(draft);
                     workspace.CreateBackup = createBackupCheckBox.Checked;
+
+                    // 音频元数据是辅助信息：读取失败不应阻断草稿导入。
+                    var audioStatusSuffix = string.Empty;
+                    try
+                    {
+                        var service = CreateAudioMetadataService();
+                        var audioInfo = service.Read(audioPath);
+                        workspace.AttachAudio(audioInfo);
+                        audioStatusSuffix = $"，音频时长 {FormatDuration(audioInfo.Duration)}";
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        audioStatusSuffix = "；音频元数据读取失败，时长未知。";
+                    }
+
                     selectedTrackIndex = -1;
                     RefreshAll();
-                    SetStatus($"已从 {fileName} 生成新 CUE 草稿：{entries.Count} 首曲目。");
+                    SetStatus($"已从 {fileName} 生成新 CUE 草稿：{entries.Count} 首曲目{audioStatusSuffix}。");
                     break;
                 }
                 case SongTextImportMode.ReplaceTracks:
