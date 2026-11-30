@@ -13,8 +13,9 @@ namespace CueEditor;
 internal sealed class SongTextImportDialog : Form
 {
     private const string HelpText =
-        "支持 TXT（空行分块或编号行）、LRC（时间戳）、CSV 和 TSV（表头或固定列序）。" +
-        "导入前请核对预览列表。修补模式只更新已提供的字段，其余曲目内容保持不变。";
+        "支持 TXT（空行分块或编号行，含“唱片曲目：”专辑说明模版）、LRC（时间戳）、" +
+        "CSV 和 TSV（表头或固定列序）。导入前请核对预览列表。" +
+        "修补模式只更新已提供的字段，其余曲目内容保持不变。";
 
     private readonly TextBox fileTextBox;
     private readonly ComboBox formatComboBox;

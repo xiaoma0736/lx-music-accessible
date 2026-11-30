@@ -2,16 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace CueEditor.Core.SongText;
 
 /// <summary>
 /// Parses plain-text song lists. Songs are separated by blank lines, or by
-/// numbered prefixes such as "01.", "1、", "[3]" inside the same block. Each
-/// song accepts labeled fields (Chinese or English labels followed by ":" or
-/// "：") and unlabeled lines: the first unlabeled line is the title and the
-/// second one is the performer. Unlabeled lines that look like a time value
-/// become the start time. A single-line song may use the "歌手 - 歌名" form.
+/// numbered prefixes such as "01 ", "01.", "1、", "[3]" inside the same block.
+/// Each song accepts labeled fields (Chinese or English labels followed by
+/// ":" or "：") and unlabeled lines: the first unlabeled line is the title and
+/// the second one is the performer. Unlabeled lines that look like a time
+/// value become the start time. A single-line song may use "歌手 - 歌名".
+/// Album info documents ("专辑说明") are also supported: a line containing
+/// only "唱片曲目：", "曲目：", "专辑曲目：" or "Track List" splits the file
+/// into a metadata area before it and a track area after it. The metadata
+/// area only provides album title and album performer; every other line is
+/// ignored. The track area follows the normal rules above.
 /// </summary>
 public sealed class TxtSongListParser : ISongTextParser
 {
@@ -27,15 +33,84 @@ public sealed class TxtSongListParser : ISongTextParser
     private static readonly HashSet<string> CueIndexLabels =
         new(StringComparer.OrdinalIgnoreCase) { "index", "cue", "索引" };
 
+    private static readonly Regex TrackSeparator = new(
+        "^(?:(?:唱片|歌曲|专辑)?曲目(?:列表)?|track[\\s_]?list)[:：]?\\s*$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly HashSet<string> AlbumTitleLabels =
+        new(StringComparer.OrdinalIgnoreCase) { "唱片名称", "专辑名称", "专辑", "唱片", "album" };
+
+    private static readonly string[] PerformerSuffixes =
+    {
+        "歌手", "乐队", "艺人", "演唱", "表演者", "artist", "performer", "singer"
+    };
+
     public SongTextParseResult Parse(string content)
     {
         if (content == null) throw new ArgumentNullException(nameof(content));
 
         var entries = new List<SongTextEntry>();
         var issues = new List<SongTextIssue>();
+        var lines = SongTextLines.SplitLines(content);
+        var albumTitle = string.Empty;
+        var albumPerformer = string.Empty;
+
+        var separatorIndex = FindTrackSeparator(lines);
+        if (separatorIndex >= 0)
+        {
+            ExtractAlbumMetadata(lines, separatorIndex, ref albumTitle, ref albumPerformer);
+            ParseTrackArea(lines.Skip(separatorIndex + 1), entries, issues);
+        }
+        else
+        {
+            ParseTrackArea(lines, entries, issues);
+        }
+
+        return new SongTextParseResult(entries, issues, albumTitle, albumPerformer);
+    }
+
+    private static int FindTrackSeparator(IReadOnlyList<(int Number, string Text)> lines)
+    {
+        for (var index = 0; index < lines.Count; index++)
+        {
+            if (TrackSeparator.IsMatch(lines[index].Text.Trim())) return index;
+        }
+
+        return -1;
+    }
+
+    private static void ExtractAlbumMetadata(
+        IReadOnlyList<(int Number, string Text)> lines,
+        int separatorIndex,
+        ref string albumTitle,
+        ref string albumPerformer)
+    {
+        for (var index = 0; index < separatorIndex; index++)
+        {
+            var trimmed = lines[index].Text.Trim();
+            if (trimmed.Length == 0) continue;
+            if (!TrySplitAnyLabel(trimmed, out var label, out var value)) continue;
+            if (value.Length == 0) continue;
+
+            if (AlbumTitleLabels.Contains(label))
+            {
+                if (albumTitle.Length == 0) albumTitle = value;
+            }
+            else if (PerformerLabels.Contains(label) || EndsWithPerformerSuffix(label))
+            {
+                if (albumPerformer.Length == 0) albumPerformer = value;
+            }
+        }
+    }
+
+    private void ParseTrackArea(
+        IEnumerable<(int Number, string Text)> lines,
+        List<SongTextEntry> entries,
+        List<SongTextIssue> issues)
+    {
         var block = new List<(int LineNumber, string Text)>();
 
-        foreach (var line in SongTextLines.SplitLines(content))
+        foreach (var line in lines)
         {
             if (string.IsNullOrWhiteSpace(line.Text))
             {
@@ -47,7 +122,6 @@ public sealed class TxtSongListParser : ISongTextParser
         }
 
         FlushBlock(block, entries, issues);
-        return new SongTextParseResult(entries, issues);
     }
 
     private static void FlushBlock(
@@ -238,6 +312,29 @@ public sealed class TxtSongListParser : ISongTextParser
         || TimeLabels.Contains(candidate)
         || CueIndexLabels.Contains(candidate);
 
+    /// <summary>Splits any "label: value" pair without checking known labels.</summary>
+    private static bool TrySplitAnyLabel(string text, out string label, out string value)
+    {
+        label = string.Empty;
+        value = string.Empty;
+        var separatorIndex = text.IndexOfAny(new[] { ':', '：' });
+        if (separatorIndex < 0) return false;
+
+        label = text.Substring(0, separatorIndex).Trim();
+        value = text.Substring(separatorIndex + 1).Trim();
+        return label.Length > 0;
+    }
+
+    private static bool EndsWithPerformerSuffix(string label)
+    {
+        foreach (var suffix in PerformerSuffixes)
+        {
+            if (label.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Accepts CUE-style space-separated labels such as "INDEX 00:00:30";
     /// only the unambiguous INDEX/CUE keywords are recognized this way.
@@ -301,14 +398,14 @@ public sealed class TxtSongListParser : ISongTextParser
             && IsNumberPunctuation(text[digits]))
         {
             hadPrefix = true;
-            return text.Substring(digits + 1).Trim();
+            return text.Substring(digits + 1).TrimStart('.', '、', '．', ')', '）', '-', '－', '—', ' ', '\t').Trim();
         }
 
         return text;
     }
 
     private static bool IsNumberPunctuation(char character) =>
-        character is '.' or '、' or '．' or ')' or '）' or '-';
+        character is '.' or '、' or '．' or ')' or '）' or '-' or ' ';
 
     private static bool IsDigits(string text, int start, int length)
     {

@@ -148,4 +148,143 @@ public sealed class TxtSongListParserTests
         Assert.Empty(empty.Entries);
         Assert.Empty(empty.Issues);
     }
+
+    [Fact]
+    public void Album_document_template_extracts_tracks_and_album_metadata()
+    {
+        var content = "唱片名称：光辉岁月-流行至尊精选CD1\r\n"
+            + "唱片类别：精选集\r\n"
+            + "唱片介质: 24K金碟\r\n"
+            + "香港殿堂级摇滚乐队：BEYOND\r\n"
+            + "资源格式：整轨WAV +套图+ LOG\r\n"
+            + "音乐风格：摇滚 Rock & Roll\r\n"
+            + "语种：粤语\r\n"
+            + "版本：原版引进\r\n"
+            + "唱片出版发行公司：河北音像出版社出版发行\r\n"
+            + "发行时间：2001年03月04日\r\n"
+            + "光盘内圈码：12-01-364 HDCD IFPI EDC-215\r\n"
+            + "唱片编码：ISRC CN-C12-01-364-00/A.J6\r\n"
+            + "唱片证书出版编号: 9/787885/130428 ISBN 7-88513-042-8\r\n"
+            + "\r\n"
+            + "唱片简介：\r\n"
+            + "\r\n"
+            + "~~~~怀念家驹~~~~\r\n"
+            + "\r\n"
+            + "BEYOND * * * * *永恒光辉岁月摇滚音乐流行至尊精选集！* * * * *\r\n"
+            + "\r\n"
+            + "\r\n"
+            + "唱片曲目：\r\n"
+            + "\r\n"
+            + "01 旧日的足跡\r\n"
+            + "02 孤单一吻\r\n"
+            + "03 过去与今天\r\n"
+            + "04 赤红热血\r\n"
+            + "05 秘密警察\r\n"
+            + "06 战胜心魔\r\n"
+            + "07 爆裂都市\r\n"
+            + "08 现代舞台\r\n"
+            + "09 未知赛事的长跑\r\n"
+            + "10 冲开一切\r\n"
+            + "11 东方宝藏\r\n"
+            + "12 迷离境界\r\n"
+            + "13 亚拉伯跳舞女郎\r\n"
+            + "14 心内心外\r\n"
+            + "15 继续沉醉\r\n"
+            + "16 再见理想\r\n"
+            + "17 我是愤怒\r\n";
+
+        var result = new TxtSongListParser().Parse(content);
+
+        Assert.Equal(17, result.Entries.Count);
+        Assert.Equal("旧日的足跡", result.Entries[0].Title);
+        Assert.Equal("孤单一吻", result.Entries[1].Title);
+        Assert.Equal("我是愤怒", result.Entries[16].Title);
+        Assert.All(result.Entries, entry =>
+        {
+            Assert.Equal(string.Empty, entry.Performer);
+            Assert.Null(entry.StartTime);
+        });
+        Assert.Equal(24, result.Entries[0].SourceLineNumber);
+        Assert.Equal("光辉岁月-流行至尊精选CD1", result.AlbumTitle);
+        Assert.Equal("BEYOND", result.AlbumPerformer);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void Album_template_accepts_plain_and_tracklist_separators()
+    {
+        var plain = new TxtSongListParser().Parse("唱片名称：X\r\n曲目\r\n01 A\r\n02 B\r\n");
+        Assert.Equal(2, plain.Entries.Count);
+        Assert.Equal("A", plain.Entries[0].Title);
+        Assert.Equal("X", plain.AlbumTitle);
+
+        var tracklist = new TxtSongListParser().Parse("曲目列表\r\n01 A\r\n");
+        var entry = Assert.Single(tracklist.Entries);
+        Assert.Equal("A", entry.Title);
+
+        var english = new TxtSongListParser().Parse("Album: X\r\nTrack List\r\n01 A\r\n");
+        Assert.Single(english.Entries);
+        Assert.Equal("X", english.AlbumTitle);
+    }
+
+    [Fact]
+    public void Space_numbered_lines_split_entries_even_without_separator()
+    {
+        var result = new TxtSongListParser().Parse("01 旧日的足跡\r\n02 孤单一吻\r\n");
+
+        Assert.Equal(2, result.Entries.Count);
+        Assert.Equal("旧日的足跡", result.Entries[0].Title);
+        Assert.Equal("孤单一吻", result.Entries[1].Title);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void Dash_numbered_prefix_is_stripped()
+    {
+        var result = new TxtSongListParser().Parse("01 - 旧日的足跡\r\n");
+
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal("旧日的足跡", entry.Title);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void Metadata_area_drops_noise_but_track_area_keeps_colon_titles()
+    {
+        var content = "唱片名称：X\r\n唱片类别：精选集\r\n曲目：\r\n夜曲：钢琴版\r\n";
+
+        var result = new TxtSongListParser().Parse(content);
+
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal("夜曲：钢琴版", entry.Title);
+        Assert.Equal("X", result.AlbumTitle);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void Performer_labels_in_metadata_area_become_album_performer()
+    {
+        var content = "唱片名称：X\r\n歌手：某人\r\n曲目：\r\n01 A\r\n";
+
+        var result = new TxtSongListParser().Parse(content);
+
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal("A", entry.Title);
+        Assert.Equal(string.Empty, entry.Performer);
+        Assert.Equal("某人", result.AlbumPerformer);
+    }
+
+    [Fact]
+    public void Numbered_track_lines_support_performer_split()
+    {
+        var content = "唱片曲目：\r\n01 周杰伦 - 夜曲\r\n02 周杰伦 - 晴天\r\n";
+
+        var result = new TxtSongListParser().Parse(content);
+
+        Assert.Equal(2, result.Entries.Count);
+        Assert.Equal("夜曲", result.Entries[0].Title);
+        Assert.Equal("周杰伦", result.Entries[0].Performer);
+        Assert.Equal("晴天", result.Entries[1].Title);
+        Assert.Empty(result.Issues);
+    }
 }
