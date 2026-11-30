@@ -151,6 +151,7 @@ public partial class MainForm : Form
         audioSettingsMenu.Enabled = true;
         importSongTextMenu.Enabled = true;
         importAudioMenu.Enabled = true;
+        batchImportMenu.Enabled = true;
         saveMenu.Enabled = hasDocument;
         saveAsMenu.Enabled = hasDocument;
         exitMenu.Enabled = true;

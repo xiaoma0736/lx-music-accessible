@@ -13,6 +13,7 @@ public partial class MainForm : Form
     private AccessibleMenuItem exitMenu = null!;
     private AccessibleMenuItem audioSettingsMenu = null!;
     private AccessibleMenuItem importAudioMenu = null!;
+    private AccessibleMenuItem batchImportMenu = null!;
     private AccessibleMenuItem importSongTextMenu = null!;
     private AccessibleMenuItem trackMenu = null!;
     private AccessibleMenuItem editSelectedMenu = null!;
@@ -313,6 +314,15 @@ public partial class MainForm : Form
         };
         importAudioMenu.Click += (_, _) => ImportAudio();
 
+        batchImportMenu = new AccessibleMenuItem
+        {
+            Text = "批量导入文件夹(&F)",
+            AccessibleName = "批量导入文件夹",
+            Shortcut = Shortcut.CtrlShiftO,
+            Enabled = true
+        };
+        batchImportMenu.Click += (_, _) => BatchImportFolders();
+
         audioSettingsMenu = new AccessibleMenuItem
         {
             Text = "音频设置(&P)",
@@ -339,6 +349,7 @@ public partial class MainForm : Form
         _ = fileMenu.MenuItems.Add(saveAsMenu);
         _ = fileMenu.MenuItems.Add(importSongTextMenu);
         _ = fileMenu.MenuItems.Add(importAudioMenu);
+        _ = fileMenu.MenuItems.Add(batchImportMenu);
         _ = fileMenu.MenuItems.Add(new AccessibleMenuItem { Text = "-" });
         _ = fileMenu.MenuItems.Add(audioSettingsMenu);
         _ = fileMenu.MenuItems.Add(exitMenu);

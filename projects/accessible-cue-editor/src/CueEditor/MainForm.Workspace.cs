@@ -1,7 +1,9 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using CueEditor.Core;
+using CueEditor.Core.Albums;
 using CueEditor.Core.Audio;
 using CueEditor.Core.SongText;
 
@@ -260,7 +262,7 @@ public partial class MainForm : Form
                     try
                     {
                         var service = CreateAudioMetadataService();
-                        var audioInfo = service.Read(audioPath);
+                        var audioInfo = service.Read(audioPath!);
                         workspace.AttachAudio(audioInfo);
                         audioStatusSuffix = $"，音频时长 {FormatDuration(audioInfo.Duration)}";
                     }
@@ -299,6 +301,30 @@ public partial class MainForm : Form
                 }
             }
 
+            RestoreFocusAfterDialog();
+        });
+    }
+
+    private void BatchImportFolders()
+    {
+        RunAction("批量导入文件夹", () =>
+        {
+            var currentPath = workspace?.FilePath;
+            using var dialog = new AlbumFolderImportDialog(
+                string.IsNullOrEmpty(currentPath) ? null : currentPath,
+                createBackupCheckBox.Checked);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                SetStatus("批量导入文件夹已取消。文档未更改。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            var results = dialog.Results;
+            var patched = results.Count(item => item.Outcome == AlbumFolderOutcome.Patched);
+            var skipped = results.Count(item => item.Outcome == AlbumFolderOutcome.Skipped);
+            var failed = results.Count(item => item.Outcome == AlbumFolderOutcome.Failed);
+            SetStatus($"批量导入完成：成功 {patched} 个文件夹，跳过 {skipped} 个，失败 {failed} 个。");
             RestoreFocusAfterDialog();
         });
     }
