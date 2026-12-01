@@ -1,7 +1,9 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using CueEditor.Core;
@@ -268,6 +270,54 @@ INDEX 01 00:00:00
     }
 
     [Fact]
+    public void Save_falls_back_to_writable_existing_files_when_temporary_creation_is_denied()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var path = Path.Combine(directory, "album.cue");
+        Directory.CreateDirectory(directory);
+
+        var identity = WindowsIdentity.GetCurrent().Name!;
+        FileSystemAccessRule? denyRule = null;
+        try
+        {
+            File.WriteAllText(path, ValidCue.Replace("album.flac", "old-target.flac"), new UTF8Encoding(false));
+            File.WriteAllText(
+                path + ".bak",
+                "FILE \"older.flac\" FLAC\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\n",
+                new UTF8Encoding(false));
+
+            var acl = new DirectoryInfo(directory).GetAccessControl();
+            denyRule = new FileSystemAccessRule(
+                identity,
+                FileSystemRights.CreateFiles,
+                InheritanceFlags.None,
+                PropagationFlags.None,
+                AccessControlType.Deny);
+            acl.AddAccessRule(denyRule);
+            new DirectoryInfo(directory).SetAccessControl(acl);
+
+            var workspace = CueWorkspace.Load(path);
+            workspace.SetAlbumInfo("直接回退", string.Empty);
+            workspace.Save();
+
+            Assert.Equal("直接回退", CueWorkspace.Load(path).AlbumTitle);
+            Assert.Contains("old-target.flac", File.ReadAllText(path + ".bak"));
+            Assert.DoesNotContain(".tmp", string.Join("|", Directory.GetFiles(directory)));
+        }
+        finally
+        {
+            if (denyRule != null)
+            {
+                var acl = new DirectoryInfo(directory).GetAccessControl();
+                acl.RemoveAccessRule(denyRule);
+                new DirectoryInfo(directory).SetAccessControl(acl);
+            }
+
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
     public void Save_readonly_destination_reports_actionable_guidance()
     {
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
@@ -281,6 +331,8 @@ INDEX 01 00:00:00
             var error = Assert.Throws<UnauthorizedAccessException>(() => workspace.Save());
             Assert.Contains("只读", error.Message, StringComparison.Ordinal);
             Assert.Contains("网盘", error.Message, StringComparison.Ordinal);
+            Assert.Contains("程序位置", error.Message, StringComparison.Ordinal);
+            Assert.Contains(AppContext.BaseDirectory, error.Message, StringComparison.Ordinal);
         }
         finally
         {

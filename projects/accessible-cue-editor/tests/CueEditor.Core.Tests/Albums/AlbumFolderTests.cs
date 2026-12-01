@@ -155,6 +155,7 @@ public sealed class AlbumFolderTests : IDisposable
         var result = AlbumFolderImporter.Process(folder, createBackup: true);
 
         Assert.Equal(AlbumFolderOutcome.Patched, result.Outcome);
+        Assert.Equal(cuePath, result.CueFilePath);
         Assert.Contains("已修补 2 首", result.Message, StringComparison.Ordinal);
         Assert.True(File.Exists(cuePath + ".bak"));
 

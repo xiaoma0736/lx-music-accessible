@@ -80,16 +80,37 @@ public static class CueStorage
             {
                 throw new UnauthorizedAccessException(
                     $"对“{fullPath}”没有写入权限（{error.Message}）。"
-                    + "常见原因：文件被设为只读，或被杀毒软件、网盘同步客户端（如 115、百度网盘）临时占用；"
-                    + "程序本身若位于被安全软件标记为不可信的目录（如开发工作区），写入其他文件夹也会被拦截。"
-                    + "请把本程序移动到常规目录（如 C:\\Tools\\CueEditor）后重新运行，"
-                    + "或在安全软件（如火绒）中把 CueEditor.exe 加入信任区。",
+                    + $"程序位置：{AppContext.BaseDirectory}。"
+                    + "常见原因：目标文件被设为只读；目标目录禁止新建文件；或未签名程序被杀毒软件拦截。"
+                    + "网盘同步客户端（如 115、百度网盘）也可能临时占用文件。"
+                    + "请先确认 CUE 及同名 .bak 文件没有只读属性；如仍失败，请把本程序完整复制到常规目录"
+                    + "（如 C:\\Tools\\CueEditor）后从那里运行，或在火绒等安全软件中把 CueEditor.exe 加入信任区。"
+                    + "管理员身份只有在权限确实不足时才有帮助，不能替代安全软件信任设置。",
                     error);
             }
         }
     }
 
     private static void SaveToDisk(
+        CueDocument document,
+        string fullPath,
+        CueEncodingInfo encoding,
+        bool createBackup)
+    {
+        try
+        {
+            SaveAtomically(document, fullPath, encoding, createBackup);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // 某些安全软件、网盘客户端或最小权限目录只拦截“新建 .tmp 文件”，
+            // 但仍允许修改已存在的 CUE。先保留原子替换；被拒绝时才降低为
+            // 直接覆盖，并尽可能先更新现有 .bak。
+            SaveDirectly(document, fullPath, encoding, createBackup);
+        }
+    }
+
+    private static void SaveAtomically(
         CueDocument document,
         string fullPath,
         CueEncodingInfo encoding,
@@ -107,12 +128,7 @@ public static class CueStorage
 
         try
         {
-            var text = CueWriter.Write(document);
-            var contentBytes = encoding.Encoding.GetBytes(text);
-            var preamble = encoding.Encoding.GetPreamble();
-            var outputBytes = preamble.Length == 0
-                ? contentBytes
-                : preamble.Concat(contentBytes).ToArray();
+            var outputBytes = Encode(document, encoding);
             File.WriteAllBytes(temporaryPath, outputBytes);
             wroteTemporaryFile = true;
 
@@ -159,5 +175,59 @@ public static class CueStorage
                 File.Delete(temporaryPath);
             }
         }
+    }
+
+    private static void SaveDirectly(
+        CueDocument document,
+        string fullPath,
+        CueEncodingInfo encoding,
+        bool createBackup)
+    {
+        var directory = Path.GetDirectoryName(fullPath);
+        if (string.IsNullOrEmpty(directory)) directory = Directory.GetCurrentDirectory();
+
+        Directory.CreateDirectory(directory);
+        var outputBytes = Encode(document, encoding);
+        var oldBytes = File.Exists(fullPath) ? File.ReadAllBytes(fullPath) : null;
+        var backupPath = fullPath + ".bak";
+
+        if (createBackup && oldBytes != null)
+        {
+            // 这里不允许先删除旧备份：目录可能只允许改写已有文件而不允许新建。
+            File.WriteAllBytes(backupPath, oldBytes);
+        }
+
+        try
+        {
+            File.WriteAllBytes(fullPath, outputBytes);
+        }
+        catch
+        {
+            // 直接写入可能在截断后失败。若备份成功，至少把原内容恢复回来。
+            if (oldBytes != null)
+            {
+                try
+                {
+                    File.WriteAllBytes(fullPath, oldBytes);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+
+            throw;
+        }
+
+        document.SourcePath = fullPath;
+        document.SourceEncodingName = encoding.Name;
+    }
+
+    private static byte[] Encode(CueDocument document, CueEncodingInfo encoding)
+    {
+        var text = CueWriter.Write(document);
+        var contentBytes = encoding.Encoding.GetBytes(text);
+        var preamble = encoding.Encoding.GetPreamble();
+        return preamble.Length == 0
+            ? contentBytes
+            : preamble.Concat(contentBytes).ToArray();
     }
 }

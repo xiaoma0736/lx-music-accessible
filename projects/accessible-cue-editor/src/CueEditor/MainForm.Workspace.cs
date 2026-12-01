@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -324,8 +324,39 @@ public partial class MainForm : Form
             var patched = results.Count(item => item.Outcome == AlbumFolderOutcome.Patched);
             var skipped = results.Count(item => item.Outcome == AlbumFolderOutcome.Skipped);
             var failed = results.Count(item => item.Outcome == AlbumFolderOutcome.Failed);
-            SetStatus($"批量导入完成：成功 {patched} 个文件夹，跳过 {skipped} 个，失败 {failed} 个。");
-            RestoreFocusAfterDialog();
+            var summary = $"批量导入完成：成功 {patched} 个，跳过 {skipped} 个，失败 {failed} 个。";
+            var patchedResult = results.FirstOrDefault(item =>
+                item.Outcome == AlbumFolderOutcome.Patched
+                && !string.IsNullOrWhiteSpace(item.CueFilePath));
+
+            if (patchedResult == null)
+            {
+                SetStatus(summary);
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            if (patched > 1)
+            {
+                SetStatus(summary + " 已保留当前文档；请使用“文件 > 打开”查看各个导入结果。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            if (!ConfirmDiscardChanges())
+            {
+                SetStatus(summary + " 打开导入结果已取消，当前文档保持不变。");
+                RestoreFocusAfterDialog();
+                return;
+            }
+
+            var loaded = CueWorkspace.Load(patchedResult.CueFilePath);
+            workspace = loaded;
+            workspace.CreateBackup = createBackupCheckBox.Checked;
+            selectedTrackIndex = -1;
+            RefreshAll();
+            SetStatus($"{summary} 已打开 {Path.GetFileName(workspace.FilePath)}。");
+            RestoreFocusAfterDialog(trackList);
         });
     }
 

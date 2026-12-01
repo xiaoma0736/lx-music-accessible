@@ -20,14 +20,20 @@ public sealed class AlbumFolderImportResult
     public string Directory { get; }
     public AlbumFolderOutcome Outcome { get; }
     public string Message { get; }
+    public string CueFilePath { get; }
 
-    public AlbumFolderImportResult(string directory, AlbumFolderOutcome outcome, string message)
+    public AlbumFolderImportResult(
+        string directory,
+        AlbumFolderOutcome outcome,
+        string message,
+        string cueFilePath = "")
     {
         Directory = directory ?? throw new ArgumentNullException(nameof(directory));
         Outcome = outcome;
         Message = message ?? throw new ArgumentNullException(nameof(message));
+        CueFilePath = cueFilePath ?? string.Empty;
     }
-}
+    }
 
 /// <summary>
 /// Batch-patches album folders on disk: for every folder with exactly one
@@ -65,7 +71,8 @@ public static class AlbumFolderImporter
             return new AlbumFolderImportResult(
                 folder.Directory,
                 AlbumFolderOutcome.Patched,
-                $"已修补 {parse.Entries.Count} 首（来源：{Path.GetFileName(songTextPath)}）；诊断：{errors} 个错误，{warnings} 个警告。");
+                $"已修补 {parse.Entries.Count} 首（来源：{Path.GetFileName(songTextPath)}）；诊断：{errors} 个错误，{warnings} 个警告。",
+                cuePath);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
