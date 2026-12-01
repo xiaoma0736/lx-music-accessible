@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -32,6 +32,13 @@ public static class CueRepairService
         if (proposals.Count == 0) return;
 
         var tracks = CueDocumentEditor.GetTracks(document);
+
+        // 先整体校验，避免列表中后面的过期建议造成部分应用。
+        foreach (var proposal in proposals)
+        {
+            ValidateProposal(tracks, proposal);
+        }
+
         foreach (var proposal in proposals)
         {
             ApplyProposal(tracks, proposal);
@@ -94,9 +101,9 @@ public static class CueRepairService
         return "AUDIO";
     }
 
-    private static void ApplyProposal(
+    private static void ValidateProposal(
         IReadOnlyList<CueTrackNode> tracks,
-        CueRepairProposal proposal)
+        CueRepairProposal? proposal)
     {
         if (proposal == null) throw new ArgumentNullException(nameof(proposal));
         if (proposal.TrackIndex < 0 || proposal.TrackIndex >= tracks.Count)
@@ -111,7 +118,14 @@ public static class CueRepairService
             throw new InvalidOperationException(
                 $"修复建议已过期：第 {proposal.LineNumber} 行内容已变化。");
         }
+    }
 
+    private static void ApplyProposal(
+        IReadOnlyList<CueTrackNode> tracks,
+        CueRepairProposal proposal)
+    {
+        ValidateProposal(tracks, proposal);
+        var track = tracks[proposal.TrackIndex];
         var arguments = CueText.SplitArguments(proposal.RepairedText);
         if (arguments.Count != 3
             || !string.Equals(arguments[0], "TRACK", StringComparison.OrdinalIgnoreCase))

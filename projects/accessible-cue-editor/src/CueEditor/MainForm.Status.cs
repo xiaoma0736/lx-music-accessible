@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -181,6 +181,7 @@ public partial class MainForm : Form
 
         diagnosticsMenu.Enabled = hasDocument;
         validateMenu.Enabled = hasDocument;
+        repairButton.Enabled = hasDocument;
         keyboardHelpMenu.Enabled = true;
 
         applyAlbumInfoButton.Enabled = hasDocument;

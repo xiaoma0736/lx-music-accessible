@@ -123,6 +123,27 @@ public sealed class CueRepairServiceTests
     }
 
     [Fact]
+    public void Apply_rejects_all_proposals_before_mutating_when_any_is_stale()
+    {
+        var parsed = CueParser.ParseText(ThreeTrackCue);
+        var before = CueWriter.Write(parsed.Document);
+        var analysis = CueRepairService.Analyze(parsed.Document);
+        var stale = new CueRepairProposal(
+            2,
+            "曲目编号",
+            "测试",
+            "过期内容",
+            "TRACK 01 AUDIO",
+            1,
+            0);
+
+        Assert.Throws<InvalidOperationException>(
+            () => CueRepairService.Apply(parsed.Document, analysis.Proposals.Concat(new[] { stale }).ToArray()));
+
+        Assert.Equal(before, CueWriter.Write(parsed.Document));
+    }
+
+    [Fact]
     public void Apply_rejects_stale_proposal()
     {
         var parsed = CueParser.ParseText(ValidCue);

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows.Forms;
 using CueEditor.Core;
+using CueEditor.Core.Repairs;
 
 namespace CueEditor;
 
@@ -129,6 +130,48 @@ public partial class MainForm : Form
         static string GetNameForOffset(int moveOffset) => moveOffset < 0 ? "上移" : "下移";
     }
 
+    private void RepairDocument()
+    {
+        RunAction("一键修复", () =>
+        {
+            var current = RequireWorkspace();
+            var analysis = CueRepairService.Analyze(current.Document);
+            if (analysis.Proposals.Count == 0)
+            {
+                current.Refresh();
+                RefreshAll(selectedTrackIndex);
+                SetStatus(
+                    "没有可自动修复的曲目编号或 TRACK 行格式问题。"
+                    + (analysis.UnrepairableIssues.Count > 0
+                        ? $"仍有 {analysis.UnrepairableIssues.Count} 个问题需要手动处理。"
+                        : string.Empty),
+                    appendEmptyDiagnostics: false);
+                RestoreFocusAfterDialog(repairButton);
+                return;
+            }
+
+            using var dialog = new CueRepairPreviewDialog(
+                analysis.Proposals,
+                analysis.UnrepairableIssues);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                SetStatus("一键修复已取消。文档保持不变。");
+                RestoreFocusAfterDialog(repairButton);
+                return;
+            }
+
+            CueRepairService.Apply(current.Document, dialog.Proposals);
+            current.Refresh();
+            RefreshAll(selectedTrackIndex);
+            var errors = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Error);
+            var warnings = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Warning);
+            SetStatus(
+                $"已应用 {dialog.Proposals.Count} 项修复：{errors} 个错误，{warnings} 个警告。"
+                + "请检查曲目和诊断，确认后手动保存。",
+                appendEmptyDiagnostics: false);
+            RestoreFocusAfterDialog(repairButton);
+        });
+    }
     private void ValidateDocument()
     {
         RunAction("验证", () =>

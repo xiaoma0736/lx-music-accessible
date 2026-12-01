@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 
 namespace CueEditor;
@@ -37,6 +37,7 @@ public partial class MainForm : Form
     private Button moveTrackUpButton = null!;
     private Button moveTrackDownButton = null!;
     private ListView diagnosticsList = null!;
+    private Button repairButton = null!;
     private TextBox statusText = null!;
     private TextBox audioFileText = null!;
     private TextBox audioDurationText = null!;
@@ -61,7 +62,7 @@ public partial class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 17,
+            RowCount = 18,
             TabStop = false
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -81,6 +82,7 @@ public partial class MainForm : Form
         AddRowStyle(mainLayout, SizeType.Percent, 44F);
         AddRowStyle(mainLayout, SizeType.AutoSize);
         AddRowStyle(mainLayout, SizeType.Percent, 32F);
+        AddRowStyle(mainLayout, SizeType.AutoSize);
         AddRowStyle(mainLayout, SizeType.AutoSize);
 
         var currentCueLabel = CreateLabel("当前 CUE 文件", 0);
@@ -186,6 +188,17 @@ public partial class MainForm : Form
         diagnosticsList.Columns.Add("消息", 500, HorizontalAlignment.Left);
         diagnosticsList.SelectedIndexChanged += (_, _) => UpdateEnabledState();
 
+        repairButton = new Button
+        {
+            Text = "一键修复（实验性）(&R)",
+            AccessibleName = "一键修复",
+            AccessibleDescription = "查看并确认实验性曲目编号修复建议。",
+            Dock = DockStyle.Fill,
+            TabIndex = 16,
+            Enabled = false
+        };
+        repairButton.Click += (_, _) => RepairDocument();
+
         statusText = new TextBox
         {
             AccessibleName = "操作状态",
@@ -194,7 +207,7 @@ public partial class MainForm : Form
             BackColor = System.Drawing.SystemColors.Window,
             ForeColor = System.Drawing.SystemColors.ControlText,
             Dock = DockStyle.Fill,
-            TabIndex = 16,
+            TabIndex = 17,
             TabStop = true
         };
 
@@ -214,7 +227,8 @@ public partial class MainForm : Form
         mainLayout.Controls.Add(trackList, 0, 13);
         mainLayout.Controls.Add(trackButtons, 0, 14);
         mainLayout.Controls.Add(diagnosticsList, 0, 15);
-        mainLayout.Controls.Add(statusText, 0, 16);
+        mainLayout.Controls.Add(repairButton, 0, 16);
+        mainLayout.Controls.Add(statusText, 0, 17);
 
         Controls.Add(mainLayout);
     }
