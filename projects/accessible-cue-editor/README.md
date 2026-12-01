@@ -44,6 +44,8 @@ dotnet publish projects/accessible-cue-editor/src/CueEditor/CueEditor.csproj -c 
 
 如果某些磁盘策略导致 `dotnet test` 报告 0 个测试，请把已跟踪的项目文件复制到受信任的本地路径后再测试。
 
+**运行位置与安全软件（重要）：** 安全软件（如火绒）会把开发工作区等目录标记为不可信，从那里运行的 CueEditor.exe 无法写入音乐文件夹（保存时报“访问被拒绝”）。解决方法：把发布包解压到常规目录（如 `C:\Tools\CueEditor`）后运行，或在安全软件中把 CueEditor.exe 加入信任区。
+
 ## 从音频新建（M3）
 
 选择“文件 > 从音频新建”（`Ctrl+N`）后，程序会：

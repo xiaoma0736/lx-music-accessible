@@ -13,7 +13,7 @@
 
 - Windows 7 SP1 或更高版本（推荐 Windows 10/11）。
 - .NET Framework 4.8 运行时（Windows 10 1903 及以上已内置）。
-- 无需安装；解压后直接运行 CueEditor.exe。
+- 无需安装；解压后直接运行 CueEditor.exe。**请解压到常规目录（如 `C:\Tools\CueEditor`）**：安全软件（如火绒）会把开发工作区等目录列为不可信，从那里运行会导致保存 CUE 时报“访问被拒绝”。
 
 ## 已知限制（发布说明必须原样保留）
 
