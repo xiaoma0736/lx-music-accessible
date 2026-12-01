@@ -1,6 +1,6 @@
-﻿# CUE One-Click Repair Implementation Plan
+# CUE One-Click Repair Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add an experimental, preview-only repair workflow for track-number and TRACK-line formatting issues.
 
@@ -44,12 +44,12 @@
   - `CueRepairService.Analyze(CueDocument): CueRepairAnalysis`
   - `CueRepairService.Apply(CueDocument, IReadOnlyList<CueRepairProposal>)`
 
-- [ ] Write failing tests: no proposals for valid document; analyze does not mutate; discontinuity becomes a single proposal; duplicate sequence renumbers subsequent changed lines only; malformed TRACK gets canonical two-argument text.
-- [ ] Run core tests and verify expected compile/behavior failures.
-- [ ] Implement immutable proposal/analysis models.
-- [ ] Implement global target-number analysis and malformed-line analysis.
-- [ ] Run repair tests and verify pass.
-- [ ] Commit core analysis.
+- [x] Write failing tests: no proposals for valid document; analyze does not mutate; discontinuity becomes a single proposal; duplicate sequence renumbers subsequent changed lines only; malformed TRACK gets canonical two-argument text.
+- [x] Run core tests and verify expected compile/behavior failures.
+- [x] Implement immutable proposal/analysis models.
+- [x] Implement global target-number analysis and malformed-line analysis.
+- [x] Run repair tests and verify pass.
+- [x] Commit core analysis.
 
 ### Task 2: Core repair application
 
@@ -61,11 +61,11 @@
 - Consumes: `CueRepairProposal`, `CueDocumentEditor.GetTracks`, `CueText.FormatCommand`.
 - Produces: `Apply(CueDocument, IReadOnlyList<CueRepairProposal>)`, updating `Command.Arguments`, `Command.RawText`, and track `RawText`.
 
-- [ ] Write failing tests: Apply changes only proposed track lines; empty list is a no-op; stale proposal line/track rejected; CueWriter output contains repaired lines.
-- [ ] Run tests and verify expected failures.
-- [ ] Implement defensive lookup and canonical command update.
-- [ ] Run repair tests and verify pass.
-- [ ] Commit core application.
+- [x] Write failing tests: Apply changes only proposed track lines; empty list is a no-op; stale proposal line/track rejected; CueWriter output contains repaired lines.
+- [x] Run tests and verify expected failures.
+- [x] Implement defensive lookup and canonical command update.
+- [x] Run repair tests and verify pass.
+- [x] Commit core application.
 
 ### Task 3: Repair preview dialog
 
@@ -76,10 +76,10 @@
 - Consumes: `CueRepairAnalysis`.
 - Produces: `DialogResult.OK` after “应用修复”; exposes `SelectedProposals`; cancel remains the default action.
 
-- [ ] Add dialog construction: summary, five-column accessible ListView, cancel-default buttons.
-- [ ] Build project to verify layout compiles.
-- [ ] Add UI smoke check by launching and inspecting with keyboard/UIA.
-- [ ] Commit preview dialog.
+- [x] Add dialog construction: summary, five-column accessible ListView, cancel-default buttons.
+- [x] Build project to verify layout compiles.
+- [x] Add UI smoke check by launching and inspecting with keyboard/UIA.
+- [x] Commit preview dialog.
 
 ### Task 4: Main form integration
 
@@ -92,10 +92,10 @@
 - Consumes: `CueRepairService`, `CueRepairPreviewDialog`, `workspace`.
 - Produces: `RepairDocument()` workflow with no-save semantics, refreshed lists, and accessible status.
 
-- [ ] Add “一键修复（实验性）” button/menu and enable only with a document.
-- [ ] Implement analyze, preview, confirmed apply, refresh, and status messaging.
-- [ ] Build solution and run all tests.
-- [ ] Commit integration.
+- [x] Add “一键修复（实验性）” button/menu and enable only with a document.
+- [x] Implement analyze, preview, confirmed apply, refresh, and status messaging.
+- [x] Build solution and run all tests.
+- [x] Commit integration.
 
 ### Task 5: Documentation and release verification
 
@@ -103,9 +103,9 @@
 - Modify: `README.md`
 - Modify: `docs/accessibility/milestone-4-checklist.md`
 
-- [ ] Document behavior, preview, non-goals, and manual-save requirement.
-- [ ] Run full tests and Release build.
-- [ ] Publish updated binaries to `C:\Tools\CueEditor`.
-- [ ] Run an end-to-end temporary-file repair and verify no disk write occurred before explicit save.
-- [ ] Commit documentation.
+- [x] Document behavior, preview, non-goals, and manual-save requirement.
+- [x] Run full tests and Release build.
+- [x] Publish updated binaries to `C:\Tools\CueEditor`.
+- [x] Run an end-to-end temporary-file repair and verify no disk write occurred before explicit save.
+- [x] Commit documentation.
 

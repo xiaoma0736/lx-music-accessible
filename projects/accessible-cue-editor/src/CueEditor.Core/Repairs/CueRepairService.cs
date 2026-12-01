@@ -52,20 +52,23 @@ public static class CueRepairService
     {
         var track = tracks[trackIndex];
         var arguments = track.Command.Arguments;
-        var hasMalformedFormat = arguments.Count != 2;
         var parsedNumber = track.TrackNumber;
+        var targetNumberText = targetNumber.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        var trackType = arguments.Count > 1 && !string.IsNullOrWhiteSpace(arguments[1])
+            ? arguments[1].Trim()
+            : GetDefaultTrackType(tracks, trackIndex);
         var hasInvalidNumber = parsedNumber != targetNumber;
+        var hasMalformedFormat = arguments.Count != 2
+            || !string.Equals(arguments[0], targetNumberText, StringComparison.Ordinal)
+            || !string.Equals(arguments[1], trackType, StringComparison.Ordinal);
         if (!hasMalformedFormat && !hasInvalidNumber)
         {
             return null;
         }
 
-        var trackType = arguments.Count > 1 && !string.IsNullOrWhiteSpace(arguments[1])
-            ? arguments[1].Trim()
-            : GetDefaultTrackType(tracks, trackIndex);
         var repairedArguments = new[]
         {
-            targetNumber.ToString("00", System.Globalization.CultureInfo.InvariantCulture),
+            targetNumberText,
             trackType
         };
         var indentation = GetLeadingWhitespace(track.Command.RawText);

@@ -151,6 +151,7 @@ dotnet publish projects/accessible-cue-editor/src/CueEditor/CueEditor.csproj -c 
 ### “诊断”和“帮助”菜单
 
 - **验证文档**：刷新校验并显示错误和警告数量。
+- **一键修复（实验性）**：主界面诊断区域提供实验性修复入口。可预览并确认修复曲目编号不连续、重复、无效，以及 `TRACK` 行参数格式问题；确认后只修改当前工作区，不会自动保存。INDEX、时间、音频路径、未知命令和文本内容不会自动修复。
 - **键盘帮助**：显示快捷键（`F1`）。
 
 曲目编辑支持曲目编号 1 到 99，曲目类型 `AUDIO`、`MODE1/2352`、`MODE2/2352`，以及 TITLE、PERFORMER、SONGWRITER、可选 INDEX 00 和必填 INDEX 01。专辑 TITLE 和 PERFORMER 可以编辑后应用。未知 CUE 命令、无关内容和既有换行风格会保留。

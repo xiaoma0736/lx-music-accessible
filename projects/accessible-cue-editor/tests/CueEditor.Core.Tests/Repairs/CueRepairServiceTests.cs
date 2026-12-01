@@ -18,6 +18,21 @@ public sealed class CueRepairServiceTests
 ";
 
     [Fact]
+    public void Analyze_canonicalizes_non_padded_track_number()
+    {
+        const string cue = "FILE \"album.flac\" FLAC\n"
+            + "  TRACK 1 AUDIO\n"
+            + "    INDEX 01 00:00:00\n";
+        var parsed = CueParser.ParseText(cue);
+
+        var analysis = CueRepairService.Analyze(parsed.Document);
+
+        var proposal = Assert.Single(analysis.Proposals);
+        Assert.Equal(1, proposal.TargetNumber);
+        Assert.Contains("TRACK 01 AUDIO", proposal.RepairedText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Analyze_returns_no_proposals_for_valid_sequence()
     {
         var parsed = CueParser.ParseText(ValidCue);

@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CueEditor.Core.Audio;
+using CueEditor.Core.Repairs;
 
 namespace CueEditor.Core;
 
@@ -175,6 +176,12 @@ public sealed class CueWorkspace
         MarkDirty();
     }
 
+    /// <summary>Applies confirmed repair proposals and marks the workspace dirty.</summary>
+    public void ApplyRepairs(IReadOnlyList<CueRepairProposal> proposals)
+    {
+        CueRepairService.Apply(document, proposals);
+        MarkDirty();
+    }
     /// <summary>Applies song text entries to the current document.</summary>
     public void ImportSongText(
         IReadOnlyList<SongText.SongTextEntry> entries,

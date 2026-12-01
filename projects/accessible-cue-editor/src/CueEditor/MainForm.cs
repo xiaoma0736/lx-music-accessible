@@ -160,7 +160,7 @@ public partial class MainForm : Form
                 return;
             }
 
-            CueRepairService.Apply(current.Document, dialog.Proposals);
+            current.ApplyRepairs(dialog.Proposals);
             current.Refresh();
             RefreshAll(selectedTrackIndex);
             var errors = current.Issues.Count(issue => issue.Severity == CueIssueSeverity.Error);

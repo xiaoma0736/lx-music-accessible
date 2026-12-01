@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -59,6 +59,34 @@ public sealed class CueWorkspaceTests
                 workspace.TrackRows.Select(row => row.Title).ToArray());
             Assert.DoesNotContain(workspace.Issues, issue => issue.Code == "CUE001");
             Assert.DoesNotContain(workspace.Issues, issue => issue.Code == "VAL002");
+        }
+        finally
+        {
+            Cleanup(path);
+        }
+    }
+
+    [Fact]
+    public void ApplyRepairs_marks_workspace_dirty_without_saving()
+    {
+        const string cue = "FILE \"album.flac\" FLAC\r\n"
+            + "  TRACK 01 AUDIO\r\n"
+            + "    INDEX 01 00:00:00\r\n"
+            + "  TRACK 04 AUDIO\r\n"
+            + "    INDEX 01 01:00:00\r\n";
+        var path = TemporaryPath(".cue");
+        try
+        {
+            File.WriteAllText(path, cue, new UTF8Encoding(false));
+            var originalBytes = File.ReadAllBytes(path);
+            var workspace = CueWorkspace.Load(path);
+            var analysis = CueEditor.Core.Repairs.CueRepairService.Analyze(workspace.Document);
+
+            workspace.ApplyRepairs(analysis.Proposals);
+
+            Assert.True(workspace.IsDirty);
+            Assert.Equal(new[] { 1, 2 }, workspace.TrackRows.Select(row => row.TrackNumber).ToArray());
+            Assert.Equal(originalBytes, File.ReadAllBytes(path));
         }
         finally
         {
