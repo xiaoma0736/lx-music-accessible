@@ -1,6 +1,9 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using CueEditor.Core;
 using Xunit;
 
@@ -8,6 +11,15 @@ namespace CueEditor.Core.Tests;
 
 public sealed class CueStorageTests
 {
+    private const string ValidCue = "TITLE 专辑\r\n"
+        + "FILE \"album.flac\" WAVE\r\n"
+        + "  TRACK 01 AUDIO\r\n"
+        + "    TITLE First\r\n"
+        + "    INDEX 01 00:00:00\r\n"
+        + "  TRACK 02 AUDIO\r\n"
+        + "    TITLE Second\r\n"
+        + "    INDEX 01 00:02:00\r\n";
+
     [Fact]
     public void Load_detects_gb18030_and_parses_chinese_title()
     {
@@ -213,6 +225,66 @@ INDEX 01 00:00:00
         }
         finally
         {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void Save_retries_transient_file_locks()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
+        var stream = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            var content = new UTF8Encoding(false).GetBytes(ValidCue);
+            stream.Write(content, 0, content.Length);
+            stream.Dispose();
+
+            var workspace = CueWorkspace.Load(path);
+            workspace.SetAlbumInfo("重试后保存", string.Empty);
+
+            // 前约 700 毫秒内独占锁定目标文件，模拟网盘客户端/杀毒软件的瞬时锁。
+            stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var lockThread = new Thread(() =>
+            {
+                Thread.Sleep(700);
+                stream.Dispose();
+            });
+            lockThread.Start();
+
+            workspace.Save();
+            lockThread.Join();
+
+            Assert.False(workspace.IsDirty);
+            Assert.Equal("重试后保存", CueWorkspace.Load(path).AlbumTitle);
+        }
+        finally
+        {
+            stream.Dispose();
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void Save_readonly_destination_reports_actionable_guidance()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".cue");
+        try
+        {
+            File.WriteAllText(path, ValidCue, new UTF8Encoding(false));
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            var workspace = CueWorkspace.Load(path);
+            workspace.SetAlbumInfo("只读目标", string.Empty);
+
+            var error = Assert.Throws<UnauthorizedAccessException>(() => workspace.Save());
+            Assert.Contains("只读", error.Message, StringComparison.Ordinal);
+            Assert.Contains("网盘", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }

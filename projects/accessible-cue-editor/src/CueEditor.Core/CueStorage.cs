@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace CueEditor.Core;
 
@@ -56,6 +57,42 @@ public static class CueStorage
         }
 
         var fullPath = Path.GetFullPath(path);
+
+        // 网盘同步客户端（115、百度网盘等）和杀毒软件会短暂锁定新出现的
+        // 文件，导致原子替换瞬时失败；自动重试两次后再报告。
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                SaveToDisk(document, fullPath, encoding, createBackup);
+                return;
+            }
+            catch (UnauthorizedAccessException) when (attempt < maxAttempts)
+            {
+                Thread.Sleep(500 * attempt);
+            }
+            catch (IOException) when (attempt < maxAttempts)
+            {
+                Thread.Sleep(500 * attempt);
+            }
+            catch (UnauthorizedAccessException error)
+            {
+                throw new UnauthorizedAccessException(
+                    $"对“{fullPath}”没有写入权限（{error.Message}）。"
+                    + "常见原因：文件被设为只读，或被杀毒软件、网盘同步客户端（如 115、百度网盘）临时占用。"
+                    + "请关闭相关程序、去除只读属性后重试；也可以把专辑复制到本地可写文件夹后再导入。",
+                    error);
+            }
+        }
+    }
+
+    private static void SaveToDisk(
+        CueDocument document,
+        string fullPath,
+        CueEncodingInfo encoding,
+        bool createBackup)
+    {
         var directory = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrEmpty(directory)) directory = Directory.GetCurrentDirectory();
 
