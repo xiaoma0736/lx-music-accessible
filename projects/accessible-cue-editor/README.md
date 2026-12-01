@@ -2,6 +2,8 @@
 
 本项目面向屏幕阅读器用户，提供 Windows 平台的 CUE 歌曲列表编辑器。界面语言为简体中文。
 
+当前版本：**1.0.0**（发布说明见 [docs/release-notes-1.0.0.md](docs/release-notes-1.0.0.md)）。
+
 ## 里程碑状态
 
 当前分支包含 Milestone 1、Milestone 2、Milestone 3 和 Milestone 4：
@@ -10,7 +12,7 @@
 - **M2：** 提供 .NET Framework 4.8 WinForms 界面，可打开、检查、编辑、校验和保存现有 CUE 文档。
 - **M3：** 可导入音频文件并读取元数据与时长，生成 CUE 草稿；可根据音频时长校验 INDEX；可选配置 ffprobe 作为回退读取器。
 - **M4：** 可导入 TXT、LRC、CSV、TSV 歌曲说明文档，先预览再选择修补现有曲目、替换曲目列表或生成新 CUE 草稿。
-- **M5 未实现：** 最终无障碍验证和发布打包尚未完成。
+- **M5 进行中：** 发布包已产出（Release 构建 + 版本 1.0.0 元数据 + PerMonitorV2 DPI 清单）；docs/accessibility 下三份人工验证清单（讲述人 + NVDA）全部通过前，不得声称已通过屏幕阅读器验证。
 
 M2 中的“新增曲目”只会在已打开 CUE 的可用 FILE 目标下新增曲目，不会创建音频。M3 的“从音频新建”只读取音频元数据生成 CUE 草稿，不会拆分、转码或播放音频，也不会修改音频内容。
 
@@ -32,6 +34,12 @@ projects\accessible-cue-editor\src\CueEditor\bin\Debug\net48\CueEditor.exe
 
 ```powershell
 dotnet test projects/accessible-cue-editor/AccessibleCueEditor.sln --configuration Debug --nologo
+
+构建发布包：
+
+```powershell
+dotnet publish projects/accessible-cue-editor/src/CueEditor/CueEditor.csproj -c Release -o projects/accessible-cue-editor/release/CueEditor-1.0.0
+```
 ```
 
 如果某些磁盘策略导致 `dotnet test` 报告 0 个测试，请把已跟踪的项目文件复制到受信任的本地路径后再测试。

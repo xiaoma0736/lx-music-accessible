@@ -10,6 +10,13 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>CueEditor</RootNamespace>
     <AssemblyName>CueEditor</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>无障碍 CUE 编辑器</AssemblyTitle>
+    <Product>无障碍 CUE 编辑器</Product>
+    <Description>面向屏幕阅读器用户的 Windows CUE 歌曲列表编辑器。</Description>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CueEditor.Core\CueEditor.Core.csproj" />
