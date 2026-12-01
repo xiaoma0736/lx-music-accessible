@@ -96,11 +96,12 @@ public static class SongTextImporter
         for (var index = 0; index < patchCount; index++)
         {
             var entry = entries[index];
-            var edit = CueDocumentEditor.GetTrackEdit(document, index);
-            if (!string.IsNullOrWhiteSpace(entry.Title)) edit.Title = entry.Title;
-            if (!string.IsNullOrWhiteSpace(entry.Performer)) edit.Performer = entry.Performer;
-            if (entry.StartTime != null) edit.Index01 = entry.StartTime;
-            CueDocumentEditor.UpdateTrack(document, index, edit);
+            CueDocumentEditor.PatchTrackText(
+                document,
+                index,
+                entry.Title,
+                entry.Performer,
+                entry.StartTime);
         }
 
         if (entries.Count > patchCount)
