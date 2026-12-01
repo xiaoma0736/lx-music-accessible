@@ -29,6 +29,7 @@ internal sealed class AlbumFolderImportDialog : Form
 
     public IReadOnlyList<AlbumFolderImportResult> Results { get; private set; }
         = new List<AlbumFolderImportResult>();
+    private bool importCompleted;
 
     public AlbumFolderImportDialog(string? currentDocumentPath, bool createBackup)
     {
@@ -161,7 +162,17 @@ internal sealed class AlbumFolderImportDialog : Form
             Margin = new Padding(3, 9, 3, 3),
             TabIndex = 8
         };
-        okButton.Click += (_, _) => ConfirmImport();
+        okButton.Click += (_, _) =>
+        {
+            if (importCompleted)
+            {
+                DialogResult = DialogResult.OK;
+                Close();
+                return;
+            }
+
+            ConfirmImport();
+        };
 
         var cancelButton = new Button
         {
@@ -256,7 +267,28 @@ internal sealed class AlbumFolderImportDialog : Form
 
         var ready = scanned.Count(IsProcessable);
         var skipped = scanned.Count - ready;
-        summaryTextBox.Text = $"扫描完成：找到 {scanned.Count} 个文件夹，可处理 {ready} 个，跳过 {skipped} 个。";
+        var summary = $"扫描完成：找到 {scanned.Count} 个文件夹，可处理 {ready} 个，跳过 {skipped} 个。";
+        var notReady = scanned.Where(folder => !IsProcessable(folder)).ToList();
+        if (notReady.Count > 0)
+        {
+            summary += Environment.NewLine + string.Join(
+                Environment.NewLine,
+                notReady.Take(6).Select(folder =>
+                    $"『{GetDisplayPath(folder.Directory)}』{DescribeReadiness(folder)}"));
+            if (notReady.Count > 6)
+            {
+                summary += $"{Environment.NewLine}…其余 {notReady.Count - 6} 个未显示。";
+            }
+        }
+
+        if (ready == 0)
+        {
+            summary += Environment.NewLine
+                + "提示：没有可自动处理的文件夹。当前打开文档所在的文件夹请先保存或关闭；"
+                + "处理当前文档请使用“文件 > 导入歌曲说明”（Ctrl+I）。";
+        }
+
+        summaryTextBox.Text = summary;
         summaryTextBox.Focus();
     }
 
@@ -342,11 +374,26 @@ internal sealed class AlbumFolderImportDialog : Form
         var patched = results.Count(item => item.Outcome == AlbumFolderOutcome.Patched);
         var skipped = results.Count(item => item.Outcome == AlbumFolderOutcome.Skipped);
         var failed = results.Count(item => item.Outcome == AlbumFolderOutcome.Failed);
-        summaryTextBox.Text =
-            $"批量导入完成：成功 {patched} 个，跳过 {skipped} 个，失败 {failed} 个。详情见文件夹列表的结果列。";
+        var summary = $"批量导入完成：成功 {patched} 个，跳过 {skipped} 个，失败 {failed} 个。";
+        var notable = results.Where(item => item.Outcome != AlbumFolderOutcome.Patched).ToList();
+        if (notable.Count > 0)
+        {
+            summary += Environment.NewLine + string.Join(
+                Environment.NewLine,
+                notable.Take(6).Select(item =>
+                    $"『{GetDisplayPath(item.Directory)}』{item.Message}"));
+            if (notable.Count > 6)
+            {
+                summary += $"{Environment.NewLine}…其余 {notable.Count - 6} 个未显示。";
+            }
+        }
+
+        summary += Environment.NewLine + "已完成。查看文件夹列表的结果列后，请点击“关闭”退出。";
+        summaryTextBox.Text = summary;
         summaryTextBox.Focus();
 
-        DialogResult = DialogResult.OK;
-        Close();
+        importCompleted = true;
+        okButton.Text = "关闭(&C)";
+        okButton.AccessibleName = "关闭";
     }
 }
