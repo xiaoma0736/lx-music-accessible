@@ -11,9 +11,10 @@ namespace CueEditor;
 internal sealed class AlbumFolderImportDialog : Form
 {
     private const string HelpText =
-        "扫描专辑文件夹并批量修补：每个文件夹需要恰好一个 CUE 和一个歌曲说明文件" +
-        "（TXT/LRC/CSV/TSV），多个或缺失时跳过并说明原因。" +
+        "扫描专辑文件夹并批量修补：每个文件夹需要恰好一个 CUE；歌曲说明文件可多个" +
+        "（自动选择，歌词文件排除），缺失时跳过并说明原因。" +
         "修补会直接保存回 CUE 文件，原文件按备份设置生成 .bak。" +
+        "导入成功后自动返回主界面；有失败时会弹窗列明原因。" +
         "当前打开文档所在的文件夹会被跳过，以免覆盖未保存的更改。";
 
     private readonly TextBox folderTextBox;
@@ -369,31 +370,59 @@ internal sealed class AlbumFolderImportDialog : Form
         }
 
         folderList.EndUpdate();
-        Results = results;
 
         var patched = results.Count(item => item.Outcome == AlbumFolderOutcome.Patched);
         var skipped = results.Count(item => item.Outcome == AlbumFolderOutcome.Skipped);
         var failed = results.Count(item => item.Outcome == AlbumFolderOutcome.Failed);
         var summary = $"批量导入完成：成功 {patched} 个，跳过 {skipped} 个，失败 {failed} 个。";
-        var notable = results.Where(item => item.Outcome != AlbumFolderOutcome.Patched).ToList();
-        if (notable.Count > 0)
+
+        if (patched == 0 && failed == 0)
         {
-            summary += Environment.NewLine + string.Join(
-                Environment.NewLine,
-                notable.Take(6).Select(item =>
-                    $"『{GetDisplayPath(item.Directory)}』{item.Message}"));
-            if (notable.Count > 6)
+            // 全部跳过：留在对话框里让用户查看原因，不空手返回主界面。
+            var notPatched = results.Where(item => item.Outcome == AlbumFolderOutcome.Skipped).ToList();
+            if (notPatched.Count > 0)
             {
-                summary += $"{Environment.NewLine}…其余 {notable.Count - 6} 个未显示。";
+                summary += Environment.NewLine + string.Join(
+                    Environment.NewLine,
+                    notPatched.Take(6).Select(item =>
+                        $"『{GetDisplayPath(item.Directory)}』{item.Message}"));
+                if (notPatched.Count > 6)
+                {
+                    summary += $"{Environment.NewLine}…其余 {notPatched.Count - 6} 个未显示。";
+                }
             }
+
+            summary += Environment.NewLine + "没有实际执行的导入。请查看原因后点击“关闭”退出。";
+            summaryTextBox.Text = summary;
+            summaryTextBox.Focus();
+            importCompleted = true;
+            okButton.Text = "关闭(&C)";
+            okButton.AccessibleName = "关闭";
+            return;
         }
 
-        summary += Environment.NewLine + "已完成。查看文件夹列表的结果列后，请点击“关闭”退出。";
-        summaryTextBox.Text = summary;
-        summaryTextBox.Focus();
+        if (failed > 0)
+        {
+            var failedLines = results
+                .Where(item => item.Outcome == AlbumFolderOutcome.Failed)
+                .Select(item => $"『{GetDisplayPath(item.Directory)}』{item.Message}")
+                .ToList();
+            var message = "以下文件夹导入失败：" + Environment.NewLine
+                + string.Join(Environment.NewLine, failedLines.Take(6))
+                + (failedLines.Count > 6
+                    ? $"{Environment.NewLine}…其余 {failedLines.Count - 6} 个见文件夹列表结果列。"
+                    : string.Empty)
+                + Environment.NewLine + "请根据原因处理后重新扫描导入。";
+            MessageBox.Show(
+                this,
+                message,
+                patched > 0 ? "批量导入部分失败" : "批量导入失败",
+                MessageBoxButtons.OK,
+                patched > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Error);
+        }
 
-        importCompleted = true;
-        okButton.Text = "关闭(&C)";
-        okButton.AccessibleName = "关闭";
+        Results = results;
+        DialogResult = DialogResult.OK;
+        Close();
     }
 }
