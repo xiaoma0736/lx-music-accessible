@@ -287,4 +287,63 @@ public sealed class TxtSongListParserTests
         Assert.Equal("晴天", result.Entries[1].Title);
         Assert.Empty(result.Issues);
     }
+
+    [Fact]
+    public void Vinyl_album_doc_extracts_bracket_titles_and_ignores_trailer()
+    {
+        var content = "\r\n"
+            + "专辑：《西游记》电视剧插曲\r\n"
+            + "演唱：群星\r\n"
+            + "出版：中国录音录像出版总社\r\n"
+            + "\r\n"
+            + " 曲目： \r\n"
+            + "\r\n"
+            + "A01-《敢问路在何方》（阎肃作词，许镜清作曲，蒋大为演唱）：主题歌暨片尾曲\r\n"
+            + "A02-《天竺少女》（阎肃作词，许镜清作曲，李玲玉演唱）：第二十四集插曲\r\n"
+            + "A03-《晴空月儿明》（阎肃作词，许镜清作曲，叶矛演唱）：第十八集插曲\r\n"
+            + "\r\n"
+            + "多年老卡带，难免音质有瑕疵，请斟酌下载。\r\n"
+            + "版权所有 翻录必究 数字音乐论坛\r\n";
+
+        var result = new TxtSongListParser().Parse(content);
+
+        Assert.Equal(3, result.Entries.Count);
+        Assert.Equal("敢问路在何方", result.Entries[0].Title);
+        Assert.Equal("天竺少女", result.Entries[1].Title);
+        Assert.Equal("晴空月儿明", result.Entries[2].Title);
+        Assert.All(result.Entries, entry =>
+        {
+            Assert.Equal(string.Empty, entry.Performer);
+            Assert.Null(entry.StartTime);
+        });
+        Assert.Equal("《西游记》电视剧插曲", result.AlbumTitle);
+        Assert.Equal("群星", result.AlbumPerformer);
+        var issue = Assert.Single(result.Issues);
+        Assert.Equal("TXT005", issue.Code);
+    }
+
+    [Fact]
+    public void Bracket_title_on_single_line_is_extracted()
+    {
+        var result = new TxtSongListParser().Parse("《夜曲》\r\n");
+
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal("夜曲", entry.Title);
+        Assert.Empty(result.Issues);
+    }
+
+    [Theory]
+    [InlineData("CD1曲目：")]
+    [InlineData("CD 1 曲目")]
+    [InlineData("Disc2曲目")]
+    [InlineData("碟1曲目")]
+    public void Cd_prefixed_track_separators_are_recognized(string separator)
+    {
+        var result = new TxtSongListParser().Parse("唱片名称：X\r\n" + separator + "\r\n01 A\r\n02 B\r\n");
+
+        Assert.Equal(2, result.Entries.Count);
+        Assert.Equal("A", result.Entries[0].Title);
+        Assert.Equal("X", result.AlbumTitle);
+        Assert.Empty(result.Issues);
+    }
 }

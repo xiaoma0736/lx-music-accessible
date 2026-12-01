@@ -14,10 +14,13 @@ namespace CueEditor.Core.SongText;
 /// the second one is the performer. Unlabeled lines that look like a time
 /// value become the start time. A single-line song may use "歌手 - 歌名".
 /// Album info documents ("专辑说明") are also supported: a line containing
-/// only "唱片曲目：", "曲目：", "专辑曲目：" or "Track List" splits the file
-/// into a metadata area before it and a track area after it. The metadata
-/// area only provides album title and album performer; every other line is
-/// ignored. The track area follows the normal rules above.
+/// only "唱片曲目：", "曲目：", "专辑曲目：", "CD1曲目：", "CD 1 曲目",
+/// "Disc 2 曲目" or "Track List" splits the file into a metadata area before
+/// it and a track area after it. The metadata area only provides album title
+/// and album performer; every other line is ignored. In the track area,
+/// vinyl-style prefixes ("A01-", "B08-") and bracketed titles ("《标题》…")
+/// are recognized, and trailing text after the last track is reported as
+/// ignored lines instead of being merged into entries.
 /// </summary>
 public sealed class TxtSongListParser : ISongTextParser
 {
@@ -34,7 +37,7 @@ public sealed class TxtSongListParser : ISongTextParser
         new(StringComparer.OrdinalIgnoreCase) { "index", "cue", "索引" };
 
     private static readonly Regex TrackSeparator = new(
-        "^(?:(?:唱片|歌曲|专辑)?曲目(?:列表)?|track[\\s_]?list)[:：]?\\s*$",
+        "^(?:(?:cd|disc|碟)[ \\t_]*[0-9]{1,3}[ \\t_．.、-]*)?(?:(?:唱片|歌曲|专辑)?曲目(?:列表)?|track[\\s_]?list)[:：]?[ \\t]*$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly HashSet<string> AlbumTitleLabels =
@@ -109,32 +112,67 @@ public sealed class TxtSongListParser : ISongTextParser
         List<SongTextIssue> issues)
     {
         var block = new List<(int LineNumber, string Text)>();
+        var hasEmittedEntry = false;
+        var lastEmittedWasPrefixed = false;
 
         foreach (var line in lines)
         {
             if (string.IsNullOrWhiteSpace(line.Text))
             {
-                FlushBlock(block, entries, issues);
+                FlushBlock(block, entries, issues, ref hasEmittedEntry, ref lastEmittedWasPrefixed);
                 continue;
             }
 
             block.Add(line);
         }
 
-        FlushBlock(block, entries, issues);
+        FlushBlock(block, entries, issues, ref hasEmittedEntry, ref lastEmittedWasPrefixed);
     }
 
     private static void FlushBlock(
         List<(int LineNumber, string Text)> block,
         List<SongTextEntry> entries,
-        List<SongTextIssue> issues)
+        List<SongTextIssue> issues,
+        ref bool hasEmittedEntry,
+        ref bool lastEmittedWasPrefixed)
     {
         if (block.Count == 0) return;
+
+        // 本地函数不能给 ref 参数赋值，使用副本并在退出点回写。
+        var hasEmitted = hasEmittedEntry;
+        var lastPrefixed = lastEmittedWasPrefixed;
+
+        // 编号曲目输出后，后续未编号的散行块视为尾部文字（如“版权所有”等）。
+        if (hasEmitted
+            && lastPrefixed
+            && !string.IsNullOrWhiteSpace(block[0].Text.Trim()))
+        {
+            var firstContent = StripTrackNumberPrefix(block[0].Text.Trim(), out var blockHadPrefix);
+            if (!blockHadPrefix
+                && firstContent.Length > 0
+                && !SongTextTime.TryParse(firstContent, out _)
+                && !TrySplitLabel(firstContent, out _, out _))
+            {
+                var lineRange = block.Count == 1
+                    ? $"第 {block[0].LineNumber} 行"
+                    : $"第 {block[0].LineNumber} 到 {block[block.Count - 1].LineNumber} 行";
+                issues.Add(new SongTextIssue(
+                    SongTextIssueSeverity.Warning,
+                    "TXT005",
+                    block[0].LineNumber,
+                    $"{lineRange}：曲目列表之后的尾部文字已被忽略。"));
+                block.Clear();
+                hasEmittedEntry = hasEmitted;
+                lastEmittedWasPrefixed = lastPrefixed;
+                return;
+            }
+        }
 
         string? title = null;
         string? performer = null;
         CueTime? startTime = null;
         int? entryStartLine = null;
+        var prefixMode = false;
 
         void EmitPending(int warningLine)
         {
@@ -156,12 +194,15 @@ public sealed class TxtSongListParser : ISongTextParser
                     StartTime = startTime?.ToString(),
                     SourceLineNumber = entryStartLine ?? block[0].LineNumber
                 });
+                hasEmitted = true;
+                lastPrefixed = prefixMode;
             }
 
             title = null;
             performer = null;
             startTime = null;
             entryStartLine = null;
+            prefixMode = false;
         }
 
         foreach (var (lineNumber, text) in block)
@@ -203,6 +244,14 @@ public sealed class TxtSongListParser : ISongTextParser
 
             if (hadPrefix) EmitPending(lineNumber);
 
+            if (title == null && TryExtractBracketTitle(content, out var bracketTitle))
+            {
+                title = bracketTitle;
+                entryStartLine ??= lineNumber;
+                if (hadPrefix) prefixMode = true;
+                continue;
+            }
+
             var canSplitPerformer = hadPrefix || block.Count == 1;
             if (canSplitPerformer
                 && title == null
@@ -210,8 +259,9 @@ public sealed class TxtSongListParser : ISongTextParser
                 && TrySplitPerformerTitle(content, out var splitPerformer, out var splitTitle))
             {
                 performer = splitPerformer;
-                title = splitTitle;
+                title = TryExtractBracketTitle(splitTitle, out var innerTitle) ? innerTitle : splitTitle;
                 entryStartLine ??= lineNumber;
+                if (hadPrefix) prefixMode = true;
                 continue;
             }
 
@@ -238,8 +288,9 @@ public sealed class TxtSongListParser : ISongTextParser
             {
                 title = content;
                 entryStartLine ??= lineNumber;
+                if (hadPrefix) prefixMode = true;
             }
-            else if (performer == null)
+            else if (performer == null && !prefixMode)
             {
                 performer = content;
             }
@@ -255,6 +306,8 @@ public sealed class TxtSongListParser : ISongTextParser
 
         EmitPending(block[0].LineNumber);
         block.Clear();
+        hasEmittedEntry = hasEmitted;
+        lastEmittedWasPrefixed = lastPrefixed;
     }
 
     private static void AssignTime(
@@ -378,7 +431,7 @@ public sealed class TxtSongListParser : ISongTextParser
     private static string StripTrackNumberPrefix(string text, out bool hadPrefix)
     {
         hadPrefix = false;
-        if (text.Length <= 3 && IsDigits(text, 0, text.Length)) return string.Empty;
+        if (IsTrackIndexOnly(text)) return string.Empty;
 
         if (text[0] == '[')
         {
@@ -386,22 +439,82 @@ public sealed class TxtSongListParser : ISongTextParser
             if (close > 1 && IsDigits(text, 1, close - 1))
             {
                 hadPrefix = true;
-                return text.Substring(close + 1).Trim();
+                return TrimLeadingSeparators(text.Substring(close + 1));
             }
         }
 
-        var digits = 0;
-        while (digits < text.Length && char.IsDigit(text[digits])) digits++;
-        if (digits > 0
-            && digits <= 3
-            && digits < text.Length
-            && IsNumberPunctuation(text[digits]))
+        // 黑胶面别 + 编号前缀："A01-标题"、"B08.标题"、"A-01 标题"。
+        if (IsAsciiLetter(text[0]))
+        {
+            var index = 1;
+            if (index < text.Length && text[index] == '-') index++;
+            var digits = CountDigits(text, index);
+            if (digits > 0
+                && digits <= 3
+                && index + digits < text.Length
+                && IsNumberPunctuation(text[index + digits]))
+            {
+                hadPrefix = true;
+                return TrimLeadingSeparators(text.Substring(index + digits + 1));
+            }
+        }
+
+        var digitsOnly = CountDigits(text, 0);
+        if (digitsOnly > 0
+            && digitsOnly <= 3
+            && digitsOnly < text.Length
+            && IsNumberPunctuation(text[digitsOnly]))
         {
             hadPrefix = true;
-            return text.Substring(digits + 1).TrimStart('.', '、', '．', ')', '）', '-', '－', '—', ' ', '\t').Trim();
+            return TrimLeadingSeparators(text.Substring(digitsOnly + 1));
         }
 
         return text;
+    }
+
+    private static string TrimLeadingSeparators(string text) =>
+        text.TrimStart('.', '、', '．', ')', '）', '-', '－', '—', ' ', '\t').Trim();
+
+    private static bool IsAsciiLetter(char character) =>
+        (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z');
+
+    private static int CountDigits(string text, int start)
+    {
+        var count = 0;
+        while (start + count < text.Length && char.IsDigit(text[start + count])) count++;
+        return count;
+    }
+
+    /// <summary>纯编号行（"01"、"A01"、"B12"）不参与标题解析。</summary>
+    private static bool IsTrackIndexOnly(string text)
+    {
+        if (text.Length == 0) return false;
+        var index = IsAsciiLetter(text[0]) ? 1 : 0;
+        if (index >= text.Length || text.Length - index > 3) return false;
+        for (var position = index; position < text.Length; position++)
+        {
+            if (!char.IsDigit(text[position])) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 从以《开头的行提取书名号内的标题（如"A01-《敢问路在何方》（…）：说明"）。
+    /// </summary>
+    private static bool TryExtractBracketTitle(string content, out string title)
+    {
+        title = string.Empty;
+        if (!content.StartsWith("《", StringComparison.Ordinal)) return false;
+
+        var close = content.IndexOf('》');
+        if (close < 0) return false;
+
+        var inner = content.Substring(1, close - 1).Trim();
+        if (inner.Length == 0 || inner.Length > 60) return false;
+
+        title = inner;
+        return true;
     }
 
     private static bool IsNumberPunctuation(char character) =>

@@ -113,6 +113,35 @@ public static class CueDocumentEditor
         target.Tracks.Add(track);
     }
 
+    /// <summary>
+    /// 歌曲说明修补专用：只更新提供的字段，不创建空命令、不改编号与类型，
+    /// 未提供的字段保持原样（与 M2 的整字段 UpdateTrack 语义不同）。
+    /// </summary>
+    public static void PatchTrackText(
+        CueDocument document,
+        int trackIndex,
+        string? title,
+        string? performer,
+        string? index01)
+    {
+        RequireDocument(document);
+        var track = GetTrack(document, trackIndex);
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            CueModel.SetTrackText(track, "TITLE", title);
+        }
+
+        if (!string.IsNullOrWhiteSpace(performer))
+        {
+            CueModel.SetTrackText(track, "PERFORMER", performer);
+        }
+
+        if (!string.IsNullOrWhiteSpace(index01))
+        {
+            SetIndex(track, 1, index01, optional: false);
+        }
+    }
+
     public static void DeleteTrack(CueDocument document, int trackIndex)
     {
         RequireDocument(document);

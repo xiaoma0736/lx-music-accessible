@@ -49,17 +49,9 @@ public static class AlbumFolderImporter
             }
 
             var cuePath = folder.CueFiles[0];
-            var songTextPath = folder.SongTextFiles[0];
-            if (!SongTextParsers.TryResolveFromExtension(Path.GetExtension(songTextPath), out var format))
+            if (!TrySelectSongText(folder, out var songTextPath, out var parse, out var selectionFailure))
             {
-                return Skipped(folder, "跳过：不支持的歌曲说明扩展名。");
-            }
-
-            var songFile = SongTextStorage.Read(songTextPath);
-            var parse = SongTextParsers.Resolve(format).Parse(songFile.Text);
-            if (parse.Entries.Count == 0)
-            {
-                return Skipped(folder, "跳过：歌曲说明没有解析到歌曲。");
+                return Skipped(folder, selectionFailure);
             }
 
             var loaded = CueWorkspace.Load(cuePath);
@@ -73,7 +65,7 @@ public static class AlbumFolderImporter
             return new AlbumFolderImportResult(
                 folder.Directory,
                 AlbumFolderOutcome.Patched,
-                $"已修补 {parse.Entries.Count} 首；诊断：{errors} 个错误，{warnings} 个警告。");
+                $"已修补 {parse.Entries.Count} 首（来源：{Path.GetFileName(songTextPath)}）；诊断：{errors} 个错误，{warnings} 个警告。");
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -97,10 +89,69 @@ public static class AlbumFolderImporter
             AlbumFolderReadiness.MultipleCues =>
                 $"跳过：找到 {folder.CueFiles.Count} 个 CUE 文件，需要手动处理。",
             AlbumFolderReadiness.MissingSongText => "跳过：未找到歌曲说明文件。",
-            AlbumFolderReadiness.MultipleSongTexts =>
-                $"跳过：找到 {folder.SongTextFiles.Count} 个歌曲说明文件，需要手动处理。",
             _ => "跳过。"
         };
+    }
+
+    /// <summary>
+    /// 多个歌曲说明文件时按优先级自动选择：文件名含“曲目”优先，其次取
+    /// 能解析出歌曲的第一个；全部失败时返回带原因的失败信息。
+    /// </summary>
+    private static bool TrySelectSongText(
+        AlbumFolderInfo folder,
+        out string songTextPath,
+        out SongTextParseResult parse,
+        out string failure)
+    {
+        songTextPath = string.Empty;
+        parse = null!;
+        failure = string.Empty;
+        if (folder.SongTextFiles.Count == 0)
+        {
+            failure = "跳过：未找到歌曲说明文件。";
+            return false;
+        }
+
+        var candidates = folder.SongTextFiles
+            .OrderByDescending(path =>
+                Path.GetFileNameWithoutExtension(path).IndexOf("曲目", StringComparison.Ordinal) >= 0)
+            .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var failures = new List<string>();
+        foreach (var candidate in candidates)
+        {
+            if (!SongTextParsers.TryResolveFromExtension(Path.GetExtension(candidate), out var format))
+            {
+                continue;
+            }
+
+            SongTextFile file;
+            try
+            {
+                file = SongTextStorage.Read(candidate);
+            }
+            catch (Exception error)
+            {
+                failures.Add($"{Path.GetFileName(candidate)}：读取失败（{error.Message}）");
+                continue;
+            }
+
+            var parsed = SongTextParsers.Resolve(format).Parse(file.Text);
+            if (parsed.Entries.Count > 0)
+            {
+                songTextPath = candidate;
+                parse = parsed;
+                return true;
+            }
+
+            failures.Add($"{Path.GetFileName(candidate)}：没有解析到歌曲");
+        }
+
+        failure = folder.SongTextFiles.Count == 1
+            ? "跳过：" + (failures.Count > 0 ? failures[0] : "歌曲说明没有解析到歌曲。") + "。"
+            : $"跳过：{folder.SongTextFiles.Count} 个歌曲说明文件均无法解析出歌曲（{string.Join("；", failures.Take(3))}）。";
+        return false;
     }
 
     private static void AttachAudioBestEffort(CueWorkspace workspace, AlbumFolderInfo folder)

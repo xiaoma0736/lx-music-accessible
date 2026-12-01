@@ -25,25 +25,31 @@ public sealed class AlbumFolderInfo
     public string Directory { get; }
     public IReadOnlyList<string> CueFiles { get; }
     public IReadOnlyList<string> SongTextFiles { get; }
+    public IReadOnlyList<string> LyricsFiles { get; }
     public IReadOnlyList<string> AudioFiles { get; }
 
+    /// <summary>
+    /// 歌词文件不是曲目来源，不计入歌曲说明候选；多个歌曲说明文件由导入器
+    /// 按“文件名含曲目 → 能解析出歌曲”的优先级自动选择。
+    /// </summary>
     public AlbumFolderReadiness Readiness =>
         CueFiles.Count == 0 ? AlbumFolderReadiness.MissingCue
         : CueFiles.Count > 1 ? AlbumFolderReadiness.MultipleCues
         : SongTextFiles.Count == 0 ? AlbumFolderReadiness.MissingSongText
-        : SongTextFiles.Count > 1 ? AlbumFolderReadiness.MultipleSongTexts
         : AlbumFolderReadiness.Ready;
 
     public AlbumFolderInfo(
         string directory,
         IReadOnlyList<string> cueFiles,
         IReadOnlyList<string> songTextFiles,
-        IReadOnlyList<string> audioFiles)
+        IReadOnlyList<string> audioFiles,
+        IReadOnlyList<string> lyricsFiles)
     {
         Directory = directory ?? throw new ArgumentNullException(nameof(directory));
         CueFiles = cueFiles ?? throw new ArgumentNullException(nameof(cueFiles));
         SongTextFiles = songTextFiles ?? throw new ArgumentNullException(nameof(songTextFiles));
         AudioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
+        LyricsFiles = lyricsFiles ?? throw new ArgumentNullException(nameof(lyricsFiles));
     }
 }
 
@@ -87,6 +93,7 @@ public static class AlbumFolderScanner
         var cueFiles = new List<string>();
         var songTextFiles = new List<string>();
         var audioFiles = new List<string>();
+        var lyricsFiles = new List<string>();
 
         foreach (var file in files)
         {
@@ -97,7 +104,14 @@ public static class AlbumFolderScanner
             }
             else if (SongTextExtensions.Contains(extension))
             {
-                songTextFiles.Add(file);
+                if (Path.GetFileNameWithoutExtension(file).IndexOf("歌词", StringComparison.Ordinal) >= 0)
+                {
+                    lyricsFiles.Add(file);
+                }
+                else
+                {
+                    songTextFiles.Add(file);
+                }
             }
             else if (AudioExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
             {
@@ -108,7 +122,8 @@ public static class AlbumFolderScanner
         SortByFileName(cueFiles);
         SortByFileName(songTextFiles);
         SortByFileName(audioFiles);
-        return new AlbumFolderInfo(directory, cueFiles, songTextFiles, audioFiles);
+        SortByFileName(lyricsFiles);
+        return new AlbumFolderInfo(directory, cueFiles, songTextFiles, audioFiles, lyricsFiles);
     }
 
     private static void SortByFileName(List<string> files)

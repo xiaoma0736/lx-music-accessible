@@ -219,4 +219,75 @@ public sealed class AlbumFolderTests : IDisposable
         Assert.Equal(AlbumFolderOutcome.Skipped, result.Outcome);
         Assert.Contains("没有解析到歌曲", result.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Lyrics_files_are_excluded_from_song_text_candidates()
+    {
+        WriteFile("album.cue", ValidCue);
+        WriteFile("专辑简介.txt", NumberedSongText);
+        WriteFile("歌词.txt", "歌词内容");
+
+        var folder = Assert.Single(AlbumFolderScanner.Scan(root, false));
+
+        Assert.Equal(AlbumFolderReadiness.Ready, folder.Readiness);
+        Assert.Single(folder.SongTextFiles);
+        Assert.Single(folder.LyricsFiles);
+        Assert.Contains("专辑简介", folder.SongTextFiles[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Process_selects_intro_doc_containing_track_section()
+    {
+        WriteFile("album.cue", ValidCue);
+        WriteFile("album.ape", string.Empty);
+        WriteFile("专辑简介.txt",
+            "专辑：测试专辑\r\n演唱：群星\r\n\r\n曲目：\r\n\r\n"
+            + "A01-《新一》（词，曲，歌手一）：说明\r\n"
+            + "A02-《新二》（词，曲，歌手二）：说明\r\n");
+        WriteFile("歌词.txt", "1、歌名\r\n歌词正文\r\n");
+        var folder = AlbumFolderScanner.Scan(root, false).Single();
+
+        var result = AlbumFolderImporter.Process(folder, createBackup: true);
+
+        Assert.Equal(AlbumFolderOutcome.Patched, result.Outcome);
+        Assert.Contains("专辑简介.txt", result.Message, StringComparison.Ordinal);
+        Assert.Contains("已修补 2 首", result.Message, StringComparison.Ordinal);
+
+        var reloaded = CueStorage.Load(Path.Combine(root, "album.cue"));
+        var tracks = CueDocumentEditor.GetTracks(reloaded.Document);
+        Assert.Equal("新一", CueModel.GetTrackText(tracks[0], "TITLE"));
+        Assert.Equal("新二", CueModel.GetTrackText(tracks[1], "TITLE"));
+    }
+
+    [Fact]
+    public void Process_prefers_track_named_song_text()
+    {
+        WriteFile("album.cue", ValidCue);
+        WriteFile("其他.txt", "随便写一行\r\n");
+        WriteFile("曲目.txt", "01 新一\r\n02 新二\r\n");
+        var folder = AlbumFolderScanner.Scan(root, false).Single();
+
+        var result = AlbumFolderImporter.Process(folder, createBackup: true);
+
+        Assert.Equal(AlbumFolderOutcome.Patched, result.Outcome);
+        Assert.Contains("曲目.txt", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("其他.txt", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PatchTrackText_adds_no_empty_commands_and_keeps_other_fields()
+    {
+        var document = CueParser.ParseText(ValidCue).Document;
+
+        CueDocumentEditor.PatchTrackText(document, 0, "新一", null, "01:30:00");
+
+        var track = CueDocumentEditor.GetTracks(document)[0];
+        Assert.Equal("新一", CueModel.GetTrackText(track, "TITLE"));
+        Assert.Null(CueModel.GetTrackText(track, "PERFORMER"));
+        Assert.Null(CueModel.GetTrackText(track, "SONGWRITER"));
+        Assert.Equal("01:30:00", CueModel.GetIndex(track, 1)?.Command.Arguments[1]);
+
+        var written = CueWriter.Write(document);
+        Assert.DoesNotContain("SONGWRITER", written, StringComparison.Ordinal);
+    }
 }
