@@ -1753,6 +1753,15 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
                 "音源导入验证失败: SourceId={SourceId}, Status={Status}",
                 source.Id,
                 activation.Status);
+            if (activation.Status == ScriptActivationStatus.PersistenceFailed)
+            {
+                // 持久化失败与脚本格式无关，必须把精确原因传给界面，而不是退回泛化的“格式错误”。
+                return new(source, MusicSourceImportStatus.PersistenceFailed, activation.Message);
+            }
+            if (activation.Status == ScriptActivationStatus.ValidationFailed)
+            {
+                return new(source, MusicSourceImportStatus.ValidationFailed, activation.Message);
+            }
             return null!;
         }
 

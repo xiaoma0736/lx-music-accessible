@@ -195,6 +195,26 @@ public class SourceManagerForm : Form
                 return;
             }
 
+            if (result.Status == MusicSourceImportStatus.ValidationFailed)
+            {
+                Announce(
+                    $"导入音源失败：{result.Source.Name}，脚本未通过运行安全校验，已保留原有音源。",
+                    "source-import",
+                    AnnouncementKind.Error);
+                return;
+            }
+            if (result.Status == MusicSourceImportStatus.PersistenceFailed)
+            {
+                // 脚本本身已通过校验；失败发生在写入数据目录，必须给出与“脚本格式”不同的指引。
+                var persistenceReason = string.IsNullOrWhiteSpace(result.FailureReason)
+                    ? "数据目录写入失败，请检查磁盘空间、目录权限或杀毒软件后重试。"
+                    : $"数据目录写入失败（{result.FailureReason}），请检查磁盘空间、目录权限或杀毒软件后重试。";
+                Announce(
+                    $"导入音源失败：{result.Source.Name}，{persistenceReason}",
+                    "source-import",
+                    AnnouncementKind.Error);
+                return;
+            }
             var verb = result.Status switch
             {
                 MusicSourceImportStatus.Merged when result.Source.IsDefault => "已合并并设为默认音源",

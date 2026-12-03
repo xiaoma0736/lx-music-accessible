@@ -273,12 +273,17 @@ public enum MusicSourceImportStatus
     Imported,
     Merged,
     Replaced,
-    VersionConflict
+    VersionConflict,
+
+    // 失败状态：Source 保留未注册的候选对象，供界面播报精确原因。
+    ValidationFailed,
+    PersistenceFailed
 }
 
 public sealed record MusicSourceImportResult(
     MusicSource Source,
-    MusicSourceImportStatus Status);
+    MusicSourceImportStatus Status,
+    string? FailureReason = null);
 
 public enum ScriptActivationStatus
 {

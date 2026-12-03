@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -140,6 +140,8 @@ public sealed class MolanSourceImportUsabilityTests
     [InlineData(MusicSourceImportStatus.Merged, "已合并并设为默认音源：Imported source")]
     [InlineData(MusicSourceImportStatus.Replaced, "已用高版本替换并设为默认音源：Imported source")]
     [InlineData(MusicSourceImportStatus.VersionConflict, "导入音源失败：已存在相同或更高版本的 Imported source，保留当前音源。")]
+    [InlineData(MusicSourceImportStatus.ValidationFailed, "导入音源失败：Imported source，脚本未通过运行安全校验，已保留原有音源。")]
+    [InlineData(MusicSourceImportStatus.PersistenceFailed, "导入音源失败：Imported source，数据目录写入失败，请检查磁盘空间、目录权限或杀毒软件后重试。")]
     public async Task Detailed_import_results_have_explicit_announcements(
         MusicSourceImportStatus status,
         string expectedMessage)

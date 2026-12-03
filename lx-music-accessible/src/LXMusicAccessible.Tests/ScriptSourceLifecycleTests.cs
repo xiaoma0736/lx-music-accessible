@@ -1,4 +1,4 @@
-﻿using System.Net.Http;
+using System.Net.Http;
 using System.Net;
 using System.IO;
 using LXMusicAccessible.Core.MusicApi;
@@ -491,9 +491,9 @@ public sealed class ScriptSourceLifecycleTests
         await sources.InitializeScriptSourcesAsync();
         var trusted = Assert.Single(sources.GetAllSources(), source =>
             source.TrustState == ScriptTrustState.Bundled);
-        var imported = await sources.ImportFromUrlAsync(ScriptUrl);
-
-        Assert.Null(imported);
+        var result = await sources.ImportFromUrlDetailedAsync(ScriptUrl);
+        Assert.NotNull(result);
+        Assert.Equal(MusicSourceImportStatus.ValidationFailed, result!.Status);
         Assert.Single(sources.GetAllSources());
         Assert.NotNull(sources.GetScriptSource().GetScript(trusted.Id));
     }

@@ -531,35 +531,59 @@ public class DatabaseInitializer
 /// </summary>
 internal static class SqliteDatabaseConnection
 {
+    // 杀毒扫描、备份工具或资源管理器会短暂锁住 lxmusic.db，SQLite 以 5(Busy)/14(CannotOpen) 报错。
+    // 持久化是导入/启用的必经步骤，一次瞬时锁不该让整个操作回滚，因此做有界退避重试。
+    private static readonly int[] TransientRetryDelaysMilliseconds = [250, 750, 1500];
+
     public static async Task<SqliteConnection> OpenAsync(
         string dbFilePath,
         CancellationToken cancellationToken = default)
     {
+        // 数据目录可能被外部清理或尚未由启动初始化器创建；SQLite 只会报 14(CannotOpen)。
+        var directory = Path.GetDirectoryName(dbFilePath);
+        if (!string.IsNullOrWhiteSpace(directory))
+            Directory.CreateDirectory(directory);
         var builder = new SqliteConnectionStringBuilder
         {
             DataSource = dbFilePath,
             ForeignKeys = true,
             DefaultTimeout = 5
         }.ToString();
-        var connection = new SqliteConnection(builder);
-        try
+
+        for (var attempt = 0; ; attempt++)
         {
-            await connection.OpenAsync(cancellationToken);
-            await connection.ExecuteAsync(new CommandDefinition("PRAGMA busy_timeout = 5000", cancellationToken: cancellationToken));
-            var journalMode = await connection.QuerySingleAsync<string>(new CommandDefinition("PRAGMA journal_mode = WAL", cancellationToken: cancellationToken));
-            if (!string.Equals(journalMode, "wal", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("SQLite WAL journaling could not be enabled.");
-            await connection.ExecuteAsync(new CommandDefinition("PRAGMA synchronous = NORMAL", cancellationToken: cancellationToken));
-            if (await connection.QuerySingleAsync<int>(new CommandDefinition("PRAGMA foreign_keys", cancellationToken: cancellationToken)) != 1)
-                throw new InvalidOperationException("SQLite foreign key enforcement is disabled.");
-            return connection;
+            var connection = new SqliteConnection(builder);
+            try
+            {
+                await connection.OpenAsync(cancellationToken);
+                await connection.ExecuteAsync(new CommandDefinition("PRAGMA busy_timeout = 5000", cancellationToken: cancellationToken));
+                var journalMode = await connection.QuerySingleAsync<string>(new CommandDefinition("PRAGMA journal_mode = WAL", cancellationToken: cancellationToken));
+                if (!string.Equals(journalMode, "wal", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("SQLite WAL journaling could not be enabled.");
+                await connection.ExecuteAsync(new CommandDefinition("PRAGMA synchronous = NORMAL", cancellationToken: cancellationToken));
+                if (await connection.QuerySingleAsync<int>(new CommandDefinition("PRAGMA foreign_keys", cancellationToken: cancellationToken)) != 1)
+                    throw new InvalidOperationException("SQLite foreign key enforcement is disabled.");
+                return connection;
+            }
+            catch (OperationCanceledException)
+            {
+                connection.Dispose();
+                throw;
+            }
+            catch (SqliteException ex) when (
+                attempt < TransientRetryDelaysMilliseconds.Length
+                && (ex.SqliteErrorCode & 0xFF) is 5 or 14)
+            {
+                connection.Dispose();
+                await Task.Delay(TransientRetryDelaysMilliseconds[attempt], cancellationToken);
+            }
+            catch
+            {
+                connection.Dispose();
+                throw;
+            }
         }
-        catch
-        {
-            connection.Dispose();
-            throw;
-        }
-}
+    }
 }
 public class DataService : IDataService
 {
