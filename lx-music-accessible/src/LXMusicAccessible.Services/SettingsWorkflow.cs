@@ -170,13 +170,19 @@ public sealed class SettingsWorkflow : IDisposable
 
     public string DataDirectory => AppDataPaths.ResolveDataDir();
 
-    public async Task<DataDirectoryChangeResult> ChangeDataDirectoryAsync(string selectedParent, CancellationToken cancellationToken = default)
+    public Task<DataDirectoryChangeResult> ChangeDataDirectoryAsync(string selectedParent, CancellationToken cancellationToken = default) =>
+        ChangeDataDirectoryAsync(selectedParent, AppDataPaths.LocalAppDataRoot, cancellationToken);
+
+    internal async Task<DataDirectoryChangeResult> ChangeDataDirectoryAsync(
+        string selectedParent,
+        string localApplicationDataDirectory,
+        CancellationToken cancellationToken = default)
     {
         if (!await _dataDirectoryGate.WaitAsync(0, cancellationToken))
             return new(false, DataDirectory, "Data directory change is already running.");
         try
         {
-            return await Task.Run(() => ChangeDataDirectoryInRoot(selectedParent, AppDataPaths.LocalAppDataRoot), cancellationToken);
+            return await Task.Run(() => ChangeDataDirectoryInRoot(selectedParent, localApplicationDataDirectory), cancellationToken);
         }
         finally
         {
