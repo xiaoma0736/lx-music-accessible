@@ -16,16 +16,25 @@ class Program
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         Console.WriteLine("=== LX Music 音源模块全链路验证 v3 ===\n");
 
-        using var host = Host.CreateDefaultBuilder(args)
-            .UseDefaultServiceProvider((_, options) =>
-            {
-                options.ValidateOnBuild = true;
-                options.ValidateScopes = true;
-            })
+        IHost host;
+        try
+        {
+            host = Host.CreateDefaultBuilder(args)
+                .UseDefaultServiceProvider((_, options) =>
+                {
+                    options.ValidateOnBuild = true;
+                    options.ValidateScopes = true;
+                })
             .ConfigureServices(services =>
             {
                 services.AddLogging(b => b.SetMinimumLevel(LogLevel.Warning));
-                services.AddSingleton<string>("testdata"); // DataService 需要的 dataDir
+                // 诊断模式使用隔离的临时数据目录，避免与套件或真实应用数据互相干扰。
+                services.AddSingleton<string>(args.Length >= 1 && args[0] == "--diag-source"
+                    ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lx-diag-" + Guid.NewGuid().ToString("N")[..8])
+                    : "testdata");
+                // 与 App 宿主（WinFormsAppHost.cs）保持一致：MusicSourceService/MusicPlayerService 需要裸 HttpClient。
+                services.AddSingleton(_ => new HttpClient { Timeout = Timeout.InfiniteTimeSpan });
+                services.AddSingleton<BackgroundWorkHost>();
                 services.AddSingleton<MusicHttpClient>();
                 services.AddSingleton<ScriptMusicSource>();
                 services.AddSingleton<LxScriptEngine>();
@@ -44,10 +53,38 @@ class Program
                 services.AddSingleton<ILyricService, LyricService>();
             })
             .Build();
+        }
+        catch (Exception buildEx)
+        {
+            Console.WriteLine("BUILD FAILED: " + buildEx.GetType().FullName);
+            if (buildEx is AggregateException aggregate)
+                foreach (var inner in aggregate.InnerExceptions)
+                    Console.WriteLine("  [di] " + inner.GetType().Name + ": " + inner.Message.Split(Environment.NewLine[0])[0]);
+            var buildMsg = buildEx.Message;
+            Console.WriteLine("BUILD MSG: " + (buildMsg.Length > 3000 ? buildMsg[..3000] : buildMsg));
+            return 3;
+        }
         await host.StartAsync();
         var sp = host.Services;
+
+        // 聚焦诊断模式：复现「导入网络音源」的下载、解析与加载校验链路，输出精确失败码。
+        if (args.Length >= 1 && args[0] == "--diag-source")
+        {
+            var diag = await RunSourceDiagAsync(sp, args.Skip(1).ToArray());
+            await host.StopAsync();
+            return diag;
+        }
+
         var src = (MusicSourceService)sp.GetRequiredService<IMusicSourceService>();
         var scriptSource = sp.GetRequiredService<ScriptMusicSource>();
+
+        // 聚焦诊断模式：复现「导入网络音源」的下载、解析与加载校验链路，输出精确失败码。
+        if (args.Length >= 1 && args[0] == "--diag-source")
+        {
+            var diag = await RunSourceDiagAsync(sp, args.Skip(1).ToArray());
+            await host.StopAsync();
+            return diag;
+        }
         int pass = 0, fail = 0;
 
         void Check(bool ok, string name)
@@ -772,6 +809,64 @@ Console.WriteLine($"\n=== 验证完成：通过 {pass}，失败 {fail} ===");
         await host.StopAsync();
         return fail == 0 ? 0 : 1;
     }
+    /// <summary>诊断模式：--diag-source <url>... 逐阶段复现网络音源导入，输出精确失败码。</summary>
+    static async Task<int> RunSourceDiagAsync(IServiceProvider sp, string[] urls)
+    {
+        if (urls.Length == 0)
+        {
+            Console.WriteLine("用法: --diag-source <url1> [url2 ...]");
+            return 2;
+        }
+
+        var dataDir = sp.GetRequiredService<string>();
+        var initializer = new DatabaseInitializer(sp.GetRequiredService<ILogger<DatabaseInitializer>>(), dataDir);
+        var migration = await initializer.InitializeAsync();
+        Console.WriteLine($"  [db] 初始化: ok={migration.Succeeded} v{migration.PreviousVersion}->{migration.CurrentVersion} ({dataDir})");
+        var scriptSource = sp.GetRequiredService<ScriptMusicSource>();
+        var engine = sp.GetRequiredService<LxScriptEngine>();
+        var src = (MusicSourceService)sp.GetRequiredService<IMusicSourceService>();
+        int failures = 0;
+        foreach (var url in urls)
+        {
+            Console.WriteLine($"==== {url}");
+            try
+            {
+                var stageId = "diag_" + Guid.NewGuid().ToString("N")[..8];
+                var info = await scriptSource.StageFromUrlAsync(url, stageId);
+                if (info is null)
+                {
+                    Console.WriteLine($"  [stage] 失败: {scriptSource.LastFailureCode}");
+                    failures++;
+                    continue;
+                }
+                Console.WriteLine($"  [stage] OK: {info.Name} v{info.Version} kind={info.Kind} apiUrl={info.ApiUrl}");
+                Console.WriteLine($"  [stage] supportedSources=[{string.Join(",", info.SupportedSources)}]");
+                var load = await engine.TestLoadAsync(info);
+                Console.WriteLine($"  [testload] {load} code={engine.LastError}");
+
+                var result = await src.ImportFromUrlDetailedAsync(url);
+                if (result is null)
+                {
+                    Console.WriteLine("  [import] 失败: 服务返回 null（判定以上方阶段输出为准）");
+                    failures++;
+                }
+                else
+                {
+                    Console.WriteLine($"  [import] 成功: {result.Source.Name} status={result.Status} trust={result.Source.TrustState} enabled={result.Source.IsEnabled}");
+                    src.RemoveSource(result.Source);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"  [exception] {ex.GetType().Name}: {ex.Message}");
+                if (ex.InnerException is { } inner)
+                    Console.WriteLine($"  [inner] {inner.GetType().Name}: {inner.Message}");
+                failures++;
+            }
+        }
+        return failures == 0 ? 0 : 1;
+    }
+
     /// <summary>生成指定时长/频率的正弦单声道 16bit WAV（用于播放器冒烟测试）</summary>
     static void GenerateSineWav(string path, double seconds, double freq)
     {
