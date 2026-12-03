@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using LXMusicAccessible.Data;
 using LXMusicAccessible.Models;
 using Microsoft.Data.Sqlite;
@@ -46,8 +46,8 @@ public sealed class SettingsDataDirectorySafetyTests : IDisposable
         {
             fixture.CreateCurrentContent();
             var workflow = fixture.CreateWorkflow();
-            var first = workflow.ChangeDataDirectoryAsync(fixture.SelectedParent);
-            var second = workflow.ChangeDataDirectoryAsync(fixture.SelectedParent);
+            var first = workflow.ChangeDataDirectoryAsync(fixture.SelectedParent, fixture.LocalAppData);
+            var second = workflow.ChangeDataDirectoryAsync(fixture.SelectedParent, fixture.LocalAppData);
             var results = await Task.WhenAll(first, second);
 
             Assert.Equal(1, results.Count(result => result.Succeeded));
