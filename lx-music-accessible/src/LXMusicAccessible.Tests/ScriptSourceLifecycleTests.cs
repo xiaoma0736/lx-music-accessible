@@ -248,7 +248,7 @@ public sealed class ScriptSourceLifecycleTests
         Assert.False(string.IsNullOrWhiteSpace(bundled.ContentSha256));
         Assert.NotNull(sources.GetScriptSource().GetScript(bundled.Id));
         var official = sources.GetEnabledSources().Where(source => source.IsSystemHidden).ToList();
-        Assert.Equal(5, official.Count);
+        Assert.Equal(6, official.Count);
         Assert.All(official, source =>
             Assert.Equal(ScriptTrustState.UserApproved, source.TrustState));
     }

@@ -4,14 +4,14 @@
 
 #define MyAppName "落雪音乐无障碍版"
 #define MyAppPublisher "LX Music Accessible Team"
-#define MyAppExeName "落雪音乐无障碍版V3.0.exe"
+#define MyAppExeName "落雪音乐无障碍版V3.1.exe"
 
 #ifndef AppSource
 #define AppSource "..\artifacts\release-staging\app-framework-dependent"
 #endif
 
 #ifndef AppVersion
-#define AppVersion "3.0.0"
+#define AppVersion "3.1.0"
 #endif
 
 #ifndef OutputDir
@@ -56,6 +56,7 @@ Source: "{#AppSource}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignorevers
 [InstallDelete]
 Type: files; Name: "{app}\*.pdb"
 Type: files; Name: "{app}\LXMusicAccessible.Setup.exe"
+Type: files; Name: "{app}\落雪音乐无障碍版V3.0.exe"
 Type: files; Name: "{app}\落雪音乐无障碍版V2.0.exe"
 Type: files; Name: "{app}\.lxmusic-install-owner.json"
 Type: files; Name: "{app}\.lxmusic-install-manifest.json"

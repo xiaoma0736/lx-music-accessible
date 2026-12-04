@@ -82,6 +82,9 @@ public sealed record PlaybackResult(
     string Message,
     PlaybackTrigger Trigger = PlaybackTrigger.UserInitiated);
 
+/// <summary>音源测试结果：<see cref="Ok"/> 供界面选择播报语气，<see cref="Message"/> 可直接交给读屏。</summary>
+public sealed record SourceTestResult(bool Ok, string Message);
+
 public sealed class PlaybackQueueCompletedEventArgs(
     PlaybackQueueOrigin origin) : EventArgs
 {
@@ -399,6 +402,12 @@ public interface IMusicSourceService
     /// 测试音源
     /// </summary>
     Task<bool> TestSourceAsync(MusicSource source);
+
+    /// <summary>测试音源并返回可直接播报的结果（包含卡密状态）</summary>
+    Task<string> TestSourceDetailedAsync(MusicSource source);
+
+    /// <summary>测试音源并返回结构化结果（是否可用 + 可直接播报的原因）。</summary>
+    Task<SourceTestResult> TestSourceResultAsync(MusicSource source);
 
     /// <summary>
     /// 启用音源

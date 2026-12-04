@@ -267,6 +267,9 @@ public class AudioPlayer : IAudioPlayer
                 LoadPlugin("bassflac.dll");
                 LoadPlugin("bassape.dll");
                 LoadPlugin("bassopus.dll");
+                // 可选：HLS 合成出的 AAC/M4A 需要 AAC 解码插件。文件不存在时静默跳过，
+                // 不会影响 MP3/FLAC 等原有格式。
+                LoadPlugin("bass_aac.dll");
                 _pluginsLoaded = true;
             }
             // 高质量配置：32 位浮点 DSP + 高质量重采样（0~5），减少过载/爆音
@@ -417,6 +420,13 @@ public class AudioPlayer : IAudioPlayer
 
     public async Task LoadAsync(string url, CancellationToken cancellationToken = default)
     {
+        // HLS 清单是文本索引，不是音频；直接交给 BASS 只会得到含糊的建流失败，
+        // 还会被当成“下载后播放”白白拉一遍清单。这里提前给出明确原因。
+        if (IsHlsManifestUrl(url))
+        {
+            State = AudioPlayerState.Error;
+            throw new InvalidOperationException("HLS 播放清单需要先合成为音频文件，不能直接播放");
+        }
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -486,14 +496,21 @@ public class AudioPlayer : IAudioPlayer
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         try
         {
-            using var response = await _httpClient.GetAsync(
+            using (var response = await _httpClient.GetAsync(
                 url,
                 HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token);
-            response.EnsureSuccessStatusCode();
-            using var fs = File.Create(_tempFilePath);
-            using var contentStream = await response.Content.ReadAsStreamAsync();
-            await contentStream.CopyToAsync(fs, 81920, timeout.Token);
+                timeout.Token))
+            {
+                response.EnsureSuccessStatusCode();
+                using var fs = File.Create(_tempFilePath);
+                using var contentStream = await response.Content.ReadAsStreamAsync();
+                await contentStream.CopyToAsync(fs, 81920, timeout.Token);
+            }
+
+            // 有些音源返回的不是音频而是清单文本（Content-Type 也不可靠），
+            // 下载完再确认一次，避免把几 KB 的清单当成歌曲播放。
+            if (LooksLikeManifestFile(_tempFilePath))
+                throw new InvalidOperationException("下载到的内容是 HLS 播放清单，不是音频文件");
         }
         catch
         {
@@ -712,6 +729,31 @@ public class AudioPlayer : IAudioPlayer
     private static bool IsHttpUrl(string url) =>
         url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
         url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsHlsManifestUrl(string url)
+    {
+        var path = url.Split('?', '#')[0];
+        return path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool LooksLikeManifestFile(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var head = new byte[7];
+            if (stream.Read(head, 0, head.Length) != head.Length) return false;
+            return head[0] == (byte)'#' && head[1] == (byte)'E' && head[2] == (byte)'X'
+                && head[3] == (byte)'T' && head[4] == (byte)'M' && head[5] == (byte)'3'
+                && head[6] == (byte)'U';
+        }
+        catch (Exception exception) { LogManifestCheckFailure(exception); return false; }
+    }
+
+    private void LogManifestCheckFailure(Exception exception) =>
+        _logger.LogDebug(
+            "Audio manifest check failed: {ErrorType}",
+            exception.GetType().Name);
 
     /// <summary>Releases the native stream and any fallback temp file before the process exits.</summary>
     public void Unload()

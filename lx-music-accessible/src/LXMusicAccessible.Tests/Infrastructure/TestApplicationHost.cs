@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -79,6 +80,12 @@ internal sealed class TestApplicationHost : IAsyncDisposable, IDisposable
                     services.AddSingleton<KugouMusicService>();
                     services.AddSingleton<KuwoMusicService>();
                     services.AddSingleton<MiguMusicService>();
+                    services.AddSingleton<QishuiServiceHost>();
+                    services.AddSingleton<IQishuiServiceHost>(sp => sp.GetRequiredService<QishuiServiceHost>());
+                    services.AddSingleton<IQishuiAppSigner>(new UnavailableQishuiAppSigner());
+                    services.AddSingleton<QishuiSessionProvider>();
+                    services.AddSingleton<IQishuiSessionProvider>(sp => sp.GetRequiredService<QishuiSessionProvider>());
+                    services.AddSingleton<QishuiMusicService>();
                     services.AddSingleton<ScriptMusicSource>();
                     services.AddSingleton<IDataService>(sp => new DataService(sp.GetRequiredService<ILogger<DataService>>(), dataDirectory));
                     services.AddSingleton(sp => new DatabaseInitializer(sp.GetRequiredService<ILogger<DatabaseInitializer>>(), dataDirectory));
@@ -225,4 +232,19 @@ internal sealed class RecordingAudioPlayer : IAudioPlayer
     public bool SwitchOutputDevice(int index) => false;
     public void SeekTo(TimeSpan position) => Position = position;
     public void Dispose() { }
+}
+
+internal sealed class UnavailableQishuiAppSigner : IQishuiAppSigner
+{
+    public bool IsAvailable => false;
+
+    public QishuiSignerIdentity Identity { get; } =
+        new("1234567890123456", "123456789012345", "1234567890123456", "LunaPC/3.3.0");
+
+    public Task<QishuiAppSignature?> SignAsync(
+        string url,
+        string body,
+        IReadOnlyDictionary<string, string> headers,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<QishuiAppSignature?>(null);
 }

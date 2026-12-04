@@ -40,8 +40,8 @@ public sealed class ReleasePackagingTests
         Assert.Equal("net48", project.Elements("PropertyGroup").Elements("TargetFramework").Single().Value);
         Assert.Equal("x64", project.Elements("PropertyGroup").Elements("PlatformTarget").Single().Value);
         Assert.Equal("win-x64", project.Elements("PropertyGroup").Elements("RuntimeIdentifier").Single().Value);
-        Assert.Equal("落雪音乐无障碍版V3.0", project.Elements("PropertyGroup").Elements("AssemblyName").Single().Value);
-        Assert.Equal("3.0.0", project.Elements("PropertyGroup").Elements("Version").Single().Value);
+        Assert.Equal("落雪音乐无障碍版V3.1", project.Elements("PropertyGroup").Elements("AssemblyName").Single().Value);
+        Assert.Equal("3.1.0", project.Elements("PropertyGroup").Elements("Version").Single().Value);
     }
 
     [Fact]

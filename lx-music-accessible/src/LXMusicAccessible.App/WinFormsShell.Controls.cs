@@ -318,7 +318,7 @@ public partial class WinFormsShell : Form
     {
         var page = new TabPage("搜索") { AccessibleName = "搜索", Padding = new Padding(10), AutoScroll = true };
         var sourceLabel = WinFormsUi.Caption("音源：", 1);
-        SearchSource = WinFormsUi.Combo("搜索音源", 2, "全部音源", "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐", "咪咕音乐");
+        SearchSource = WinFormsUi.Combo("搜索音源", 2, "全部音源", "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐", "咪咕音乐", "汽水音乐", "IKUN·苹果音乐");
         var typeLabel = WinFormsUi.Caption("类型：", 3);
         SearchType = WinFormsUi.Combo("搜索类型", 4, "歌曲", "歌手", "专辑");
         SearchText = new TextBox { Width = 300 };
@@ -475,7 +475,7 @@ public partial class WinFormsShell : Form
     {
         var page = new TabPage("分类歌单") { AccessibleName = "分类歌单", Padding = new Padding(10) };
         var sourceLabel = WinFormsUi.Caption("音源：", 1);
-        CategorySource = WinFormsUi.Combo("分类歌单音源", 2, "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐", "咪咕音乐");
+        CategorySource = WinFormsUi.Combo("分类歌单音源", 2, "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐", "咪咕音乐", "汽水音乐");
         var refresh = CreateButton("刷新", 3, (_, _) => LoadCategories());
         CategoryList = WinFormsUi.ListBox("CategoryList", "分类", 4);
         CategoryPlaylists = WinFormsUi.ListBox("CategoryPlaylists", "歌单", 5);
@@ -577,7 +577,7 @@ public partial class WinFormsShell : Form
     {
         var page = new TabPage("排行榜") { AccessibleName = "排行榜", Padding = new Padding(10) };
         var sourceLabel = WinFormsUi.Caption("音源：", 1);
-        RankingSource = WinFormsUi.Combo("排行榜音源", 2, "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐", "咪咕音乐");
+        RankingSource = WinFormsUi.Combo("排行榜音源", 2, "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐", "咪咕音乐", "汽水音乐");
         var refresh = CreateButton("刷新", 3, (_, _) => LoadRankings());
         RankingList = WinFormsUi.ListBox("RankingList", "排行榜", 4);
         RankingSongs = WinFormsUi.ListBox("RankingSongs", "排行榜歌曲", 5);
@@ -639,6 +639,8 @@ public partial class WinFormsShell : Form
         "酷狗音乐" => "kg",
         "酷我音乐" => "kw",
         "咪咕音乐" => "migu",
+        "汽水音乐" => "qishui",
+        "IKUN·苹果音乐" => "ikun-apple",
         _ => "all"
     };
 
@@ -658,6 +660,7 @@ public partial class WinFormsShell : Form
         "kg" => "酷狗",
         "kw" => "酷我",
         "migu" or "mg" => "咪咕",
+        "qishui" or "qs" => "汽水",
         "local" => "本地",
         var id => string.IsNullOrWhiteSpace(id) ? "未知" : sourceId!.Trim()
     };

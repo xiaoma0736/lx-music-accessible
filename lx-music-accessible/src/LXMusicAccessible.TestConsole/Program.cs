@@ -29,7 +29,7 @@ class Program
             {
                 services.AddLogging(b => b.SetMinimumLevel(LogLevel.Warning));
                 // 诊断模式使用隔离的临时数据目录，避免与套件或真实应用数据互相干扰。
-                services.AddSingleton<string>(args.Length >= 1 && args[0] == "--diag-source"
+                services.AddSingleton<string>(args.Length >= 1 && (args[0] == "--diag-source" || args[0] == "--diag-local")
                     ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lx-diag-" + Guid.NewGuid().ToString("N")[..8])
                     : "testdata");
                 // 与 App 宿主（WinFormsAppHost.cs）保持一致：MusicSourceService/MusicPlayerService 需要裸 HttpClient。
@@ -43,6 +43,11 @@ class Program
                 services.AddSingleton<KugouMusicService>();
                 services.AddSingleton<KuwoMusicService>();
                 services.AddSingleton<MiguMusicService>();
+                services.AddSingleton<QishuiServiceHost>();
+                services.AddSingleton<IQishuiServiceHost>(sp => sp.GetRequiredService<QishuiServiceHost>());
+                services.AddSingleton<IQishuiAppSigner, QishuiAppSigner>();
+                services.AddSingleton<IQishuiSessionProvider, QishuiSessionProvider>();
+                services.AddSingleton<QishuiMusicService>();
                 services.AddSingleton<IPlaylistImportProvider, NeteasePlaylistProvider>();
                 services.AddSingleton<IPlaylistImportProvider, QqPlaylistProvider>();
                 services.AddSingleton<IPlaylistImportProvider, KugouPlaylistProvider>();
@@ -71,6 +76,14 @@ class Program
         if (args.Length >= 1 && args[0] == "--diag-source")
         {
             var diag = await RunSourceDiagAsync(sp, args.Skip(1).ToArray());
+            await host.StopAsync();
+            return diag;
+        }
+
+        // 聚焦诊断模式：用真实 V8 引擎直接运行本地脚本，观察鉴权/卡密类错误与可播 URL。
+        if (args.Length >= 1 && args[0] == "--diag-local")
+        {
+            var diag = await RunLocalScriptDiagAsync(sp, args.Skip(1).ToArray());
             await host.StopAsync();
             return diag;
         }
@@ -817,6 +830,84 @@ Console.WriteLine($"\n=== 验证完成：通过 {pass}，失败 {fail} ===");
         await host.StopAsync();
         return fail == 0 ? 0 : 1;
     }
+    /// <summary>诊断模式：--diag-local &lt;script.js&gt; [platform] 在真实引擎下运行本地脚本，观察鉴权/卡密类错误。</summary>
+    static async Task<int> RunLocalScriptDiagAsync(IServiceProvider sp, string[] paths)
+    {
+        if (paths.Length == 0)
+        {
+            Console.WriteLine("用法: --diag-local <script.js> [platform=qq]");
+            return 2;
+        }
+
+        var dataDir = sp.GetRequiredService<string>();
+        var initializer = new DatabaseInitializer(sp.GetRequiredService<ILogger<DatabaseInitializer>>(), dataDir);
+        await initializer.InitializeAsync();
+
+        var scriptSource = sp.GetRequiredService<ScriptMusicSource>();
+        var engine = sp.GetRequiredService<LxScriptEngine>();
+        engine.UpdateAlert += (_, e) =>
+            Console.WriteLine($"  [updateAlert] log={e.Log} url={e.UpdateUrl}");
+
+        var platform = paths.Length > 1 ? paths[1] : "qq";
+        var id = "diag_local_" + Guid.NewGuid().ToString("N")[..8];
+        var info = await scriptSource.StageFromFileAsync(paths[0], id);
+        if (info is null)
+        {
+            Console.WriteLine($"  [stage] 失败: {scriptSource.LastFailureCode}");
+            return 1;
+        }
+        Console.WriteLine($"  [stage] OK: {info.Name} v{info.Version} sources=[{string.Join(",", info.SupportedSources)}]");
+
+        var load = await engine.TestLoadAsync(info);
+        Console.WriteLine($"  [testload] {load} code={engine.LastError}");
+        if (!load) return 1;
+
+        var music = new MusicInfo
+        {
+            Id = "0027oMO61wWi55",
+            Songmid = "0027oMO61wWi55",
+            Title = "发如雪",
+            Artist = "周杰伦",
+            Album = "十一月的萧邦",
+            Source = platform,
+            Duration = "04:59"
+        };
+        try
+        {
+            var url = await engine.GetPlayUrlAsync(info, music, platform, "128k");
+            Console.WriteLine($"  [playurl] {(url is null ? "NULL" : url)}");
+            Console.WriteLine($"  [lastFailure] code={engine.LastFailure?.Code} msg={engine.LastFailure?.Message}");
+
+            // 继续验证完整链路：导入 → 启用 → 服务层解析（与搜索/排行榜点击播放走同一条路径）。
+            var sources = (MusicSourceService)sp.GetRequiredService<IMusicSourceService>();
+            var importResult = await sources.ImportFromFileDetailedAsync(paths[0]);
+            Console.WriteLine($"  [full] 导入状态: {importResult?.Status} reason={importResult?.FailureReason}");
+            var imported = importResult is not null && (
+                importResult.Status == MusicSourceImportStatus.Imported
+                || importResult.Status == MusicSourceImportStatus.Merged
+                || importResult.Status == MusicSourceImportStatus.Replaced)
+                ? importResult.Source
+                : null;
+            if (imported is null)
+            {
+                Console.WriteLine("  [full] 导入失败");
+                return url is null ? 1 : 0;
+            }
+            var activation = await sources.EnableSourceAsync(imported);
+            Console.WriteLine($"  [full] 导入/启用: {activation.Status} enabled={imported.IsEnabled}");
+            var resolution = await sources.ResolvePlaybackAsync(music, platform, "128k");
+            Console.WriteLine($"  [full] 服务层解析: {(resolution is null ? "NULL" : resolution.Url)} interface={resolution?.InterfaceId ?? "(none)"}");
+            sources.RemoveSource(imported);
+            return url is null || resolution is null ? 1 : 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  [playurl] 异常 {ex.GetType().Name}: {ex.Message}");
+            Console.WriteLine($"  [lastFailure] code={engine.LastFailure?.Code} msg={engine.LastFailure?.Message}");
+            return 1;
+        }
+    }
+
     /// <summary>诊断模式：--diag-source <url>... 逐阶段复现网络音源导入，输出精确失败码。</summary>
     static async Task<int> RunSourceDiagAsync(IServiceProvider sp, string[] urls)
     {
@@ -866,6 +957,54 @@ Console.WriteLine($"\n=== 验证完成：通过 {pass}，失败 {fail} ===");
                 else
                 {
                     Console.WriteLine($"  [import] 成功: {result.Source.Name} status={result.Status} trust={result.Source.TrustState} enabled={result.Source.IsEnabled}");
+
+                    // 继续复现播放链路：精确音源解析（用户手动切换）与普通解析（默认音源优先）。
+                    var registered = scriptSource.GetScript(result.Source.Id);
+                    if (registered is null)
+                    {
+                        Console.WriteLine("  [playback] 脚本未进入运行时注册表");
+                        failures++;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"  [playback] 运行时声明源=[{string.Join(",", registered.SupportedSources)}] 动作=[{string.Join(",", registered.ActionMap.SelectMany(kv => kv.Value).Distinct())}]");
+                        // /app/getUrl 还支持脚本声明里未写出的 apple/qishui，逐平台验证协议覆盖。
+                        var playbackPlatforms = registered.SupportedSources
+                            .Concat(["qq", "kg", "kw", "netease", "apple", "qishui"])
+                            .Where(item => KunyinMediaBackend.PlatformId(item) is not null)
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToArray();
+                        Console.WriteLine($"  [playback] 协议支持平台=[{string.Join(",", playbackPlatforms)}]");
+                        foreach (var platform in playbackPlatforms)
+                        {
+                            MusicInfo? song = null;
+                            try
+                            {
+                                // Apple 搜索是 IKUN 专属通道，用 ikun-apple 路由；其余平台照常。
+                                var searchSourceId = string.Equals(platform, "apple", StringComparison.OrdinalIgnoreCase)
+                                    ? "ikun-apple"
+                                    : platform;
+                                song = (await src.SearchAsync("晴天", 1, 1, "song", searchSourceId)).Items.FirstOrDefault();
+                            }
+                            catch (Exception searchEx)
+                            {
+                                Console.WriteLine($"  [playback] {platform} 搜索失败: {searchEx.Message}");
+                            }
+                            if (song is null)
+                            {
+                                Console.WriteLine($"  [playback] {platform} 无搜索结果，跳过");
+                                continue;
+                            }
+
+                            var exact = await src.ResolveExactPlaybackAsync(song, result.Source.Id, "128k");
+                            Console.WriteLine($"  [playback] {platform} 精确解析={(exact is null ? "NULL" : exact.Url[..Math.Min(80, exact.Url.Length)] + "...")} engine={engine.LastError ?? "(none)"}");
+
+                            var normal = await src.ResolvePlaybackAsync(song, platform, "128k");
+                            Console.WriteLine($"  [playback] {platform} 普通解析={(normal is null ? "NULL" : normal.Url[..Math.Min(80, normal.Url.Length)] + "...")} interface={normal?.InterfaceId ?? "(none)"} engine={engine.LastError ?? "(none)"}");
+                            if (exact is null) failures++;
+                        }
+                    }
+
                     src.RemoveSource(result.Source);
                 }
             }

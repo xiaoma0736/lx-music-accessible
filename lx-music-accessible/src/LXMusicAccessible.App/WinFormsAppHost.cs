@@ -388,6 +388,11 @@ public static class ApplicationHost
                 services.AddSingleton<KugouMusicService>();
                 services.AddSingleton<KuwoMusicService>();
                 services.AddSingleton<MiguMusicService>();
+                services.AddSingleton<QishuiServiceHost>();
+                services.AddSingleton<IQishuiServiceHost>(sp => sp.GetRequiredService<QishuiServiceHost>());
+                services.AddSingleton<IQishuiAppSigner, QishuiAppSigner>();
+                services.AddSingleton<IQishuiSessionProvider, QishuiSessionProvider>();
+                services.AddSingleton<QishuiMusicService>();
                 services.AddSingleton<ScriptNetworkClient>();
                 services.AddSingleton<ScriptMusicSource>();
                 services.AddSingleton<IAccessibleAnnouncer, WinFormsAccessibleAnnouncer>();

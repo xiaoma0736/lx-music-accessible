@@ -131,6 +131,39 @@ public sealed class MusicPlayerBackgroundTests
     }
 
     [Fact]
+    public async Task Short_license_notice_audio_is_rejected_before_playback_and_falls_back()
+    {
+        var sources = new ControlledPlaybackSources(["b"]);
+        var requested = NetworkSong("original", "qq");
+        requested.PlayUrl = "notice-audio";
+        sources.AddAlternative("b", NetworkSong("match-b", "b"), "good-b");
+        using var fixture = new PlayerFixture(sources: sources);
+        fixture.Audio.UrlDurations["notice-audio"] = TimeSpan.FromSeconds(7);
+
+        var result = await fixture.Player.PlayAsync(new([requested], requested, "128k"));
+
+        Assert.Equal(PlaybackResultStatus.Playing, result.Status);
+        Assert.Equal("b", result.Music?.Source);
+        Assert.Contains("notice-audio", fixture.Audio.LoadedUrls);
+        Assert.DoesNotContain("notice-audio", fixture.Audio.PlayedUrls);
+        Assert.Equal("good-b", fixture.Audio.PlayedUrls.Single());
+    }
+
+    [Fact]
+    public async Task Unknown_audio_duration_does_not_reject_normal_playback()
+    {
+        var requested = NetworkSong("unknown-duration", "qq");
+        requested.PlayUrl = "unknown-audio";
+        using var fixture = new PlayerFixture();
+        fixture.Audio.UrlDurations["unknown-audio"] = TimeSpan.Zero;
+
+        var result = await fixture.Player.PlayAsync(new([requested], requested, "128k"));
+
+        Assert.Equal(PlaybackResultStatus.Playing, result.Status);
+        Assert.Equal("unknown-audio", fixture.Audio.PlayedUrls.Single());
+    }
+
+    [Fact]
     public async Task Preferred_source_success_opens_audio_without_starting_unrelated_sources()
     {
         var sources = new DelayedAlternativeSources(
@@ -277,9 +310,10 @@ public sealed class MusicPlayerBackgroundTests
             IPlaybackSourceAdapter? sources = null,
             string? blockedUrl = null,
             HttpClient? httpClient = null,
-            Random? random = null)
+            Random? random = null,
+            TimeSpan? audioDuration = null)
         {
-            Audio = new ControlledAudioPlayer(blockedUrl);
+            Audio = new ControlledAudioPlayer(blockedUrl, audioDuration);
             Sources = sources ?? new ControlledPlaybackSources([]);
             Announcer = new RecordingAnnouncer();
             Background = new BackgroundWorkHost(NullLogger<BackgroundWorkHost>.Instance);
@@ -448,17 +482,25 @@ public sealed class MusicPlayerBackgroundTests
             CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
-    private sealed class ControlledAudioPlayer(string? blockedUrl = null) : IAudioPlayer
+    private sealed class ControlledAudioPlayer(
+        string? blockedUrl = null,
+        TimeSpan? duration = null) : IAudioPlayer
     {
         private readonly Stopwatch _timer = Stopwatch.StartNew();
+        private readonly TimeSpan _duration = duration ?? TimeSpan.FromMinutes(3);
+        private string? _loadedUrl;
         public TaskCompletionSource<object?> BlockedLoadStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public List<string> LoadedUrls { get; } = [];
+        public List<string> PlayedUrls { get; } = [];
         public HashSet<string> FailingUrls { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, TimeSpan> UrlDurations { get; } = new(StringComparer.Ordinal);
         public TimeSpan FirstLoadElapsed { get; private set; } = Timeout.InfiniteTimeSpan;
         public double Volume { get; set; }
         public TimeSpan Position { get; set; }
-        public TimeSpan Duration => TimeSpan.FromMinutes(3);
+        public TimeSpan Duration => _loadedUrl is not null && UrlDurations.TryGetValue(_loadedUrl, out var duration)
+            ? duration
+            : _duration;
         public int CurrentOutputDeviceIndex => -1;
         public AudioPlayerState State { get; set; }
         public event EventHandler<AudioPlayerState>? StateChanged { add { } remove { } }
@@ -468,6 +510,7 @@ public sealed class MusicPlayerBackgroundTests
         {
             if (FirstLoadElapsed == Timeout.InfiniteTimeSpan) FirstLoadElapsed = _timer.Elapsed;
             LoadedUrls.Add(url);
+            _loadedUrl = url;
             if (FailingUrls.Contains(url)) throw new InvalidOperationException("fixture failure");
             if (!string.Equals(url, blockedUrl, StringComparison.Ordinal)) return;
             BlockedLoadStarted.TrySetResult(null);
@@ -476,6 +519,7 @@ public sealed class MusicPlayerBackgroundTests
 
         public Task PlayAsync()
         {
+            if (_loadedUrl is not null) PlayedUrls.Add(_loadedUrl);
             State = AudioPlayerState.Playing;
             return Task.CompletedTask;
         }

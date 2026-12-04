@@ -63,7 +63,18 @@ internal static class WinFormsUi
         return combo;
     }
 
-    public static T? Selected<T>(ListBox list) => list.SelectedItem is ObjectBox<T> box ? box.Value : default;
+    public static T? Selected<T>(ListBox list)
+    {
+        try
+        {
+            return list.SelectedItem is ObjectBox<T> box ? box.Value : default;
+        }
+        catch (IndexOutOfRangeException)
+        {
+            // 刷新列表时原生选中项可能短暂越界；视为未选择，避免切换分类/电台时弹异常框。
+            return default;
+        }
+    }
 
     /// <summary>Moves a multi-simple list to exactly one item; SelectedIndex would otherwise add to the set.</summary>
     public static void SelectOnly(ListBox list, int index)

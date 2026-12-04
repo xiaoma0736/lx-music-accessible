@@ -57,8 +57,10 @@ public class LxScriptEngine
         "script_encoding_invalid",
         "url_invalid",
         "action_not_declared",
-        "script_result_invalid"
+        "script_result_invalid",
+        "script_license_required"
     ];
+
     private readonly ILogger<LxScriptEngine> _logger;
     private readonly ScriptNetworkClient _networkClient;
 
@@ -229,8 +231,15 @@ public class LxScriptEngine
 
         if (root.TryGetProperty("err", out var err) && err.ValueKind == JsonValueKind.String)
         {
-            SetFailure(SanitizeFailureCode(err.GetString()));
-            throw new LxScriptActionException($"{action}: {err.GetString()}");
+            var message = err.GetString() ?? string.Empty;
+            // 卡密/鉴权类文案来自音源自身授权状态，不能原样冒泡成播放错误提示。
+            if (IsLicenseFailure(message))
+            {
+                SetFailure("script_license_required");
+                throw new LxScriptActionException($"{action}: 音源授权不可用");
+            }
+            SetFailure(SanitizeFailureCode(message));
+            throw new LxScriptActionException($"{action}: {message}");
         }
         return default;
     }
@@ -435,6 +444,7 @@ public class LxScriptEngine
         "tx" => "qq",
         "wy" => "netease",
         "mg" => "migu",
+        "qs" or "sd" or "qishui" => "qishui",
         "kg" => "kg",
         "kw" => "kw",
         "git" or "github" => null,
@@ -443,9 +453,23 @@ public class LxScriptEngine
 
     private static bool IsActionDeclared(LxScriptInfo script, string action, string source)
     {
-        if (!script.ActionMap.TryGetValue(source.ToLowerInvariant(), out var declared) || declared.Count == 0)
-            return true;
-        return declared.Contains(action, StringComparer.OrdinalIgnoreCase);
+        var key = source.ToLowerInvariant();
+        var alternate = key switch
+        {
+            "qq" => "tx", "tx" => "qq",
+            "netease" => "wy", "wy" => "netease",
+            "migu" => "mg", "mg" => "migu",
+            "qishui" => "qs", "qs" or "sd" => "qishui",
+            _ => key
+        };
+        var declaredKeys = new[] { key, alternate }
+            .Where(script.ActionMap.ContainsKey)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (declaredKeys.Length == 0) return true;
+        return declaredKeys.Any(candidate =>
+            script.ActionMap[candidate].Count == 0
+            || script.ActionMap[candidate].Contains(action, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool IsValidActionResult<T>(string action, JsonElement value, T? parsed)
@@ -489,6 +513,7 @@ public class LxScriptEngine
         "qq" => "tx",
         "netease" => "wy",
         "migu" => "mg",
+        "qishui" => "qs",
         _ => source
     };
 
@@ -521,6 +546,7 @@ public class LxScriptEngine
             case "kw":
             case "mg":
             case "tx":
+            case "qs":
                 if (string.IsNullOrEmpty(songmid) && !string.IsNullOrEmpty(music.Id)) songmid = music.Id;
                 break;
             case "kg":
@@ -841,6 +867,10 @@ public class LxScriptEngine
         return "script_execution_failed";
     }
 
+    /// <summary>是否为音源卡密/鉴权类文案。公开给上层用于区分"授权不可用"与真实播放错误。</summary>
+    internal static bool IsLicenseFailure(string? message) =>
+        ScriptLicenseDetector.IsLicenseFailure(message);
+
     private static string SanitizeFailureCode(string? value)
     {
         if (value is null) return "script_execution_failed";
@@ -872,6 +902,10 @@ public class LxScriptEngine
                 || l.ValueKind != JsonValueKind.String
                 || l.GetString() is not { Length: > 0 } rawLog)
                 return "{}";
+
+            // 赞助/加密音源常在 checkUpdate 的 updateMsg 里夹带卡密、鉴权文案。它不是版本更新，
+            // 播放时每次执行脚本都会触发上抛，读屏会把"购买卡密"当作错误播报，必须在此拦截。
+            if (IsLicenseFailure(rawLog)) return "{}";
 
             var log = rawLog.Length > 1024 ? rawLog[..1024] + "..." : rawLog;
             string? updateUrl = null;

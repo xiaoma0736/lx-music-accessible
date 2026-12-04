@@ -786,6 +786,19 @@ catch (OperationCanceledException) when (cancellationToken.IsCancellationRequest
                     actual);
                 return false;
             }
+            // Some sponsored script sources answer musicUrl with a short spoken license notice
+            // instead of the song. Reject it before playback so it is never announced by the
+            // screen reader, and let the normal source fallback chain pick a real track.
+            if (!IsLocal(music) && IsNoticeClip(music.Duration, _audioPlayer.Duration))
+            {
+                _audioPlayer.Stop();
+                _logger.LogWarning(
+                    "Playback stream rejected as a notice clip ({SourceId}, Expected={Expected}, Actual={Actual})",
+                    music.Source,
+                    music.Duration,
+                    _audioPlayer.Duration);
+                return false;
+            }
             await StartPlaybackAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             return _audioPlayer.State == AudioPlayerState.Playing;
@@ -902,7 +915,9 @@ catch (OperationCanceledException) when (cancellationToken.IsCancellationRequest
         var applied = false;
         var failureMessage = message ?? (IsLocal(music)
             ? $"本地歌曲播放失败：{music.Title}"
-            : $"无法播放《{music.Title}》，已尝试所有可用音源");
+            : IsDrmOnlySource(music)
+                ? $"《{music.Title}》是 Apple Music 曲目，受 FairPlay 版权保护，本机无法直接播放；其他音源也没有找到可替代的版本"
+                : $"无法播放《{music.Title}》，已尝试所有可用音源");
         context.TryCommit(() =>
         {
             lock (_gate)
@@ -1177,6 +1192,10 @@ catch (OperationCanceledException) when (cancellationToken.IsCancellationRequest
         {
             var url = GetDirectUrl(next) ?? await TryResolveAsync(next, DefaultQuality, token);
             if (string.IsNullOrWhiteSpace(url)) return;
+            // ikun 的加密音频会在解析阶段解密为本地文件；本地文件无需也不能走 HTTP 预缓存。
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var mediaUri)
+                || (mediaUri.Scheme != "http" && mediaUri.Scheme != "https"))
+                return;
             token.ThrowIfCancellationRequested();
 
             // Register the candidate atomically with the cleanup-in-progress check. Otherwise
@@ -1517,6 +1536,39 @@ catch (OperationCanceledException) when (cancellationToken.IsCancellationRequest
 
     private static bool IsLocal(MusicInfo music) =>
         string.Equals(music.Source, "Local", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Apple Music 只提供 FairPlay 加密流，播不了要说明原因，而不是笼统说“已尝试所有音源”。</summary>
+    private static bool IsDrmOnlySource(MusicInfo music) =>
+        string.Equals(music.Source, "apple", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 判断已加载的音频是否为“授权提示/试听片段”：元数据是一首正常歌曲，但流本身极短。
+    /// 时长未知或元数据缺失时返回 false，避免误伤正常短曲。
+    /// </summary>
+    private static bool IsNoticeClip(string? expectedDuration, TimeSpan actualDuration)
+    {
+        if (actualDuration <= TimeSpan.Zero) return false;
+        var expected = ParseDurationSeconds(expectedDuration);
+        if (expected < 60) return false;
+        var actual = actualDuration.TotalSeconds;
+        return actual < 15 && actual < expected * 0.4;
+    }
+
+    private static int ParseDurationSeconds(string? duration)
+    {
+        if (string.IsNullOrWhiteSpace(duration)) return 0;
+        var total = 0;
+        var unit = 1;
+        var parts = duration.Split(':');
+        for (var index = parts.Length - 1; index >= 0; index--)
+        {
+            var clean = parts[index].Split('.')[0];
+            if (!int.TryParse(clean, out var value)) return 0;
+            total += value * unit;
+            unit *= 60;
+        }
+        return total;
+    }
 
     private static string MusicKey(MusicInfo music) => $"{music.Source}|{music.Id}";
     private sealed record AlternativeResolution(MusicInfo Music, string Url);

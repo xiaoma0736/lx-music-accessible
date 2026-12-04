@@ -332,9 +332,11 @@ public class ScriptMusicSource : IDisposable
         var apiUrlMatch = Regex.Match(script, @"(?:const|let|var)\s+API_URL\s*=\s*(?:[`""'])([^`""']+)(?:[`""'])");
         info.ApiUrl = apiUrlMatch.Success ? apiUrlMatch.Groups[1].Value : "";
 
-        // 3. 提取 API_KEY
-        var apiKeyMatch = Regex.Match(script, @"const\s+API_KEY\s*=\s*[""']([^""']*)[""']");
-        info.ApiKey = apiKeyMatch.Success ? apiKeyMatch.Groups[1].Value : "";
+        // 3. 提取 API_KEY：兼容 const/let/var 与单双引号/模板字符串；脚本混淆时回退到导入 URL 上的 key。
+        var apiKeyMatch = Regex.Match(
+            script,
+            @"(?:const|let|var)\s+API_KEY\s*=\s*[`""']([^`""']+)[`""']");
+        info.ApiKey = apiKeyMatch.Success ? apiKeyMatch.Groups[1].Value : ExtractKeyFromUrl(source);
 
         // 4. 提取 MUSIC_QUALITY → 支持的音乐源列表（兼容字面量对象与 JSON.parse('{...}') 两种写法）
         var qualityBlock = ExtractMusicQualityBlock(script);
@@ -371,7 +373,12 @@ public class ScriptMusicSource : IDisposable
                         .Select(q => q.Trim().Trim('"', '\''))
                         .Where(q => q.Length > 0)
                         .ToList();
-                    info.QualityMap[src] = qualities;
+                    // 同一应用源可能有多个 LX 别名（如 qs/sd → qishui），累加而不是覆盖。
+                    if (!info.QualityMap.TryGetValue(src, out var existingQualities))
+                        info.QualityMap[src] = existingQualities = [];
+                    foreach (var quality in qualities)
+                        if (!existingQualities.Contains(quality, StringComparer.OrdinalIgnoreCase))
+                            existingQualities.Add(quality);
                 }
             }
         }
@@ -480,6 +487,75 @@ public class ScriptMusicSource : IDisposable
         }
     }
 
+    /// <summary>
+    /// 校验脚本内卡密的购买状态。使用脚本自身 checkUpdate 通道（与音源启动时同一端点），
+    /// 不消耗播放额度；没有该通道的脚本返回 Unknown，由调用方按传统加载校验处理。
+    /// </summary>
+    public async Task<ScriptLicenseStatus> CheckLicenseAsync(
+        LxScriptInfo script,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(script.ApiKey)) return ScriptLicenseStatus.NotConfigured;
+        if (string.IsNullOrWhiteSpace(script.ApiUrl)
+            || string.IsNullOrEmpty(script.RawScript)
+            || !script.RawScript.Contains("checkUpdate", StringComparison.OrdinalIgnoreCase))
+            return ScriptLicenseStatus.Unknown;
+
+        var digestMatch = Regex.Match(
+            script.RawScript,
+            @"(?:const|let|var)\s+SCRIPT_MD5\s*=\s*['""]([^'""]+)['""]");
+        var digest = digestMatch.Success ? digestMatch.Groups[1].Value : ComputeSha256(script.RawScript);
+        var api = script.ApiUrl.TrimEnd('/');
+        // /api/music/url → /api/script，/api → /api/script
+        var root = api.EndsWith("/music", StringComparison.OrdinalIgnoreCase)
+            ? api[..^"/music".Length]
+            : api;
+        var url = $"{root.TrimEnd('/')}/script?checkUpdate={Uri.EscapeDataString(digest)}"
+            + $"&key={Uri.EscapeDataString(script.ApiKey)}&type=lx";
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", "lx-music-request/1.0");
+            var response = await _networkClient.SendAsync(request, MaxLicenseResponseBytes, cancellationToken);
+            if (response.StatusCode is 401 or 403) return ScriptLicenseStatus.Invalid;
+            if (response.StatusCode is < 200 or >= 300) return ScriptLicenseStatus.CheckFailed;
+
+            var body = Encoding.UTF8.GetString(response.Body);
+            using var document = JsonDocument.Parse(body);
+            var rootJson = document.RootElement;
+            var code = rootJson.TryGetProperty("code", out var codeElement)
+                ? codeElement.ValueKind switch
+                {
+                    JsonValueKind.Number => codeElement.GetInt32(),
+                    JsonValueKind.String => int.TryParse(codeElement.GetString(), out var parsed) ? parsed : int.MinValue,
+                    _ => int.MinValue
+                }
+                : int.MinValue;
+            var message = rootJson.TryGetProperty("message", out var messageElement)
+                && messageElement.ValueKind == JsonValueKind.String
+                ? messageElement.GetString()
+                : null;
+
+            if (ScriptLicenseDetector.IsLicenseFailureCode(code)
+                || ScriptLicenseDetector.IsLicenseFailure(message))
+                return ScriptLicenseStatus.Invalid;
+            if (code is 0 or 200) return ScriptLicenseStatus.Valid;
+            return ScriptLicenseStatus.CheckFailed;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(
+                "Script license check failed ({ScriptId}): {ErrorType}",
+                script.Id,
+                exception.GetType().Name);
+            return ScriptLicenseStatus.CheckFailed;
+        }
+    }
+
+    private const int MaxLicenseResponseBytes = 64 * 1024;
+
     /// <summary>获取所有脚本源</summary>
     public IReadOnlyList<LxScriptInfo> GetAllScripts() => _scripts.Values.ToList().AsReadOnly();
 
@@ -512,16 +588,61 @@ public class ScriptMusicSource : IDisposable
     private static string BuildScriptUrl(LxScriptInfo script, string source, string songId, string quality)
     {
         var api = script.ApiUrl.TrimEnd('/');
+        // 真实脚本可能使用 /music/url、/api/url 等前缀。硬编码 /url 会让已购密钥请求打到错误端点，
+        // 服务端返回 404 后只能依赖引擎兜底，甚至误判为卡密无效。
+        var path = ExtractApiPath(script.RawScript);
 
         return script.UrlPattern switch
         {
             LxUrlPattern.PathSegments =>
-                $"{api}/url/{source}/{songId}/{quality}",
+                $"{api}{path}/{source}/{songId}/{quality}",
             LxUrlPattern.QueryStringId =>
-                $"{api}/url?source={source}&id={songId}&quality={quality}",
+                $"{api}{path}?source={source}&id={songId}&quality={quality}",
             _ => // QueryString (default)
-                $"{api}/url?source={source}&songId={songId}&quality={quality}"
+                $"{api}{path}?source={source}&songId={songId}&quality={quality}"
         };
+    }
+
+    /// <summary>从脚本的 ${API_URL}/... 模板中提取真实接口路径；未找到时保持旧行为 /url。</summary>
+    private static string ExtractApiPath(string? script)
+    {
+        if (string.IsNullOrEmpty(script)) return "/url";
+        // 同一脚本会多次拼接 ${API_URL}（鉴权、搜索、取流）。按“取流端点”优先挑选，
+        // 避免把 checkUpdate 或搜索路径误当成播放接口。
+        var candidates = Regex.Matches(script, @"\$\{API_URL\}(/[^`""'?\s]+)")
+            .Cast<Match>()
+            .Select(match => match.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length == 0) return "/url";
+        var path = candidates.FirstOrDefault(item => item.EndsWith("/url", StringComparison.OrdinalIgnoreCase))
+            ?? candidates.FirstOrDefault(item => item.IndexOf("/url/", StringComparison.OrdinalIgnoreCase) >= 0)
+            ?? candidates[0];
+        return path.Length > 1 && path.EndsWith("/", StringComparison.Ordinal)
+            ? path.TrimEnd('/')
+            : path;
+    }
+
+    /// <summary>从导入 URL 查询串读取卡密；仅接受 http/https 地址，避免把本地路径参数当密钥。</summary>
+    private static string ExtractKeyFromUrl(string? location)
+    {
+        if (string.IsNullOrWhiteSpace(location)) return "";
+        if (!Uri.TryCreate(location, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || string.IsNullOrEmpty(uri.Query))
+            return "";
+        string[] keyNames = ["key", "apikey", "api_key", "token", "license", "card"];
+        foreach (var part in uri.Query.TrimStart('?').Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var pair = part.Split(new[] { '=' }, 2);
+            if (pair.Length != 2) continue;
+            var name = Uri.UnescapeDataString(pair[0]);
+            if (Array.FindIndex(keyNames, item => string.Equals(item, name, StringComparison.OrdinalIgnoreCase)) < 0)
+                continue;
+            var value = Uri.UnescapeDataString(pair[1]).Trim();
+            if (value.Length > 0) return value;
+        }
+        return "";
     }
 
     private string? ExtractUrlFromResponse(string body, string sourceName)
@@ -529,21 +650,34 @@ public class ScriptMusicSource : IDisposable
         try
         {
             var json = JsonSerializer.Deserialize<JsonElement>(body);
+            var message = json.TryGetProperty("message", out var messageElement)
+                && messageElement.ValueKind == JsonValueKind.String
+                ? messageElement.GetString()
+                : null;
 
             // code 可能为数字或字符串；0/200 均视为成功
             if (json.TryGetProperty("code", out var code))
             {
-                bool codeOk = code.ValueKind switch
+                var codeValue = code.ValueKind switch
                 {
-                    JsonValueKind.Number => code.GetInt32() is 0 or 200,
-                    JsonValueKind.String => code.GetString() is "0" or "200",
-                    _ => false
+                    JsonValueKind.Number => code.GetInt32(),
+                    JsonValueKind.String => int.TryParse(code.GetString(), out var parsed) ? parsed : int.MinValue,
+                    _ => int.MinValue
                 };
-                if (codeOk && json.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String)
+                if (codeValue is not (0 or 200))
+                {
+                    // 已购卡密失效/未购买时服务端返回 401/403。不能把错误响应里的任何 url 当成功结果。
+                    LastFailureCode = ScriptLicenseDetector.IsLicenseFailureCode(codeValue)
+                        || ScriptLicenseDetector.IsLicenseFailure(message)
+                        ? "script_license_required"
+                        : "script_result_invalid";
+                    return null;
+                }
+                if (json.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String)
                     return u.GetString();
             }
 
-            // 无 code 或 code 非预期时仍尝试 url / data.url / body.url
+            // 无 code 时仍尝试 url / data.url / body.url
             if (json.TryGetProperty("url", out var url2) && url2.ValueKind == JsonValueKind.String)
                 return url2.GetString();
 
@@ -563,7 +697,12 @@ public class ScriptMusicSource : IDisposable
                 exception.GetType().Name);
         }
 
-        // 最后尝试正则提取 URL
+        // 最后尝试正则提取 URL；卡密提示文本绝不参与匹配。
+        if (ScriptLicenseDetector.IsLicenseFailure(body))
+        {
+            LastFailureCode = "script_license_required";
+            return null;
+        }
         var m = Regex.Match(body, @"https?://[^\s""'<>]+\.(?:mp3|m4a|flac|wav|ogg|aac)");
         return m.Success ? m.Value : null;
     }
@@ -572,6 +711,7 @@ public class ScriptMusicSource : IDisposable
     private static string? MapSourceId(string lxId) => lxId.ToLower() switch
     {
         "tx" => "qq", "wy" => "netease", "mg" => "migu",
+        "qs" or "sd" or "qishui" => "qishui",
         "kg" => "kg", "kw" => "kw",
         "git" => "github",
         _ => lxId
@@ -590,6 +730,7 @@ public class ScriptMusicSource : IDisposable
     private static string ReverseMapSource(string ourId) => ourId.ToLower() switch
     {
         "qq" => "tx", "netease" => "wy", "migu" => "mg",
+        "qishui" => "qs",
         "kg" => "kg", "kw" => "kw",
         _ => ourId
     };
@@ -619,6 +760,16 @@ public class LxScriptInfo
     public DateTime LoadedAt { get; set; }
     public LxSourceType Kind { get; set; } = LxSourceType.Script;
     public JsonSourceDefinition? JsonSource { get; set; }
+}
+
+/// <summary>脚本卡密购买状态。</summary>
+public enum ScriptLicenseStatus
+{
+    Unknown,       // 脚本没有可识别的卡密校验通道
+    NotConfigured, // 未购买或未配置卡密
+    Invalid,       // 卡密无效/已过期
+    CheckFailed,   // 校验请求失败（网络/服务端异常）
+    Valid          // 已购买且卡密有效
 }
 
 public enum LxUrlPattern

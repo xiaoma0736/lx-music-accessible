@@ -24,7 +24,7 @@ public sealed class ManualSourceSwitchGatewayTests
         var interfaces = service.GetPlaybackInterfaces(target);
 
         Assert.Equal(
-            ["netease", "qq", "kg", "kw", "migu"],
+            ["netease", "qq", "kg", "kw", "migu", "qishui"],
             interfaces.Where(item => !item.IsScript)
                 .Select(item => item.Platform)
                 .ToArray());

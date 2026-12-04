@@ -35,14 +35,20 @@ public sealed class MusicPlaybackSourceAdapter(
 {
     private static readonly TimeSpan ResolutionBudget = TimeSpan.FromSeconds(10);
 
-    public IReadOnlyList<string> GetAlternativeSourceIds(string currentSource) =>
-        sources.GetEnabledSources()
+    public IReadOnlyList<string> GetAlternativeSourceIds(string currentSource)
+    {
+        // 这里必须返回「平台 id」：下游 FindAlternativesAsync 只会用 GetApi(platform) 搜索同曲，
+        // 脚本音源 id（如 IKUN）没有对应的 IMusicApi，塞进来只会被静默丢弃，反而挤占回退预算。
+        // 脚本音源（含 IKUN）由 MusicSourceService.GetPlayUrlCoreAsync 的第 2 级按平台统一遍历，
+        // 无需也不能出现在这个列表里。
+        return sources.GetEnabledSources()
             .Where(source => source.IsEnabled
                 && source.Type == SourceType.BuiltIn
                 && !string.Equals(source.Id, currentSource, StringComparison.OrdinalIgnoreCase))
             .Select(source => source.Id)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
 
     public async Task<PlaybackSourceResolution?> ResolveAsync(
         MusicInfo music,

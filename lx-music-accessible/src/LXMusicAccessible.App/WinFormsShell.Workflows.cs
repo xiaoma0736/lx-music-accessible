@@ -534,12 +534,24 @@ public partial class WinFormsShell
     private void LoadCategories()
     {
         _browse.SelectCategorySource(SourceId(CategorySource.Text), CategorySource.Text);
+        // 切换音源（如切到汽水音乐）时清掉上一音源的内容，避免把旧列表误认为新内容。
+        CategoryList.Items.Clear();
+        CategoryPlaylists.Items.Clear();
+        CategorySongs.Items.Clear();
+        _categorySongs.Clear();
+        UpdateLoadMore(CategoryPlaylistsLoadMore, CategoryPlaylists, false);
+        UpdateLoadMore(CategorySongsLoadMore, CategorySongs, false);
+        SetBrowseStatus("正在加载歌单分类");
         _ = RunAsync(async () => await _browse.ActivateCategorySourceAsync(), result =>
         {
-            if (!result.Succeeded || result.Value is null) return;
-            CategoryList.Items.Clear();
+            if (!result.Succeeded || result.Value is null)
+            {
+                SetBrowseStatus(result.Message);
+                return;
+            }
             foreach (var category in result.Value)
                 CategoryList.Items.Add(new ObjectBox<PlaylistCategory>(category.Name, category));
+            SetBrowseStatus(result.Message);
             Announce(result.Message, "categories");
         }, "加载分类");
     }
@@ -556,7 +568,15 @@ public partial class WinFormsShell
         var requestedPage = Math.Max(1, page);
         var revision = ++_categoryPlaylistsRevision;
         _categoryPlaylistsLoading = true;
-        if (!append) UpdateLoadMore(CategoryPlaylistsLoadMore, CategoryPlaylists, false);
+        if (!append)
+        {
+            SetBrowseStatus($"正在加载分类：{category.Name}");
+            CategoryPlaylists.Items.Clear();
+            CategorySongs.Items.Clear();
+            _categorySongs.Clear();
+            UpdateLoadMore(CategoryPlaylistsLoadMore, CategoryPlaylists, false);
+            UpdateLoadMore(CategorySongsLoadMore, CategorySongs, false);
+        }
         try
         {
             if (!append) _browse.SelectCategory(category);
@@ -573,7 +593,11 @@ public partial class WinFormsShell
                 SetBrowseStatus(result.Message);
                 if (!append && ContainsFocus) CategoryPlaylists.Focus();
             }
-            else SetBrowseStatus(result.Message);
+            else
+            {
+                if (!append) CategoryPlaylists.Items.Clear();
+                SetBrowseStatus(result.Message);
+            }
         }
         finally
         {
@@ -593,7 +617,13 @@ public partial class WinFormsShell
         var previousSongCount = append ? _categorySongs.Count : -1;
         var focusNewSong = CategorySongs.ContainsFocus || CategorySongsLoadMore.Focused;
         _categorySongsLoading = true;
-        if (!append) UpdateLoadMore(CategorySongsLoadMore, CategorySongs, false);
+        if (!append)
+        {
+            SetBrowseStatus($"正在加载歌单：{playlist.Name}");
+            CategorySongs.Items.Clear();
+            _categorySongs.Clear();
+            UpdateLoadMore(CategorySongsLoadMore, CategorySongs, false);
+        }
         try
         {
             if (!append) _browse.SelectPlaylist(playlist);
@@ -609,7 +639,11 @@ public partial class WinFormsShell
                 SetBrowseStatus(result.Message);
                 if (!append && ContainsFocus) CategorySongs.Focus();
             }
-            else SetBrowseStatus(result.Message);
+            else
+            {
+                if (!append) CategorySongs.Items.Clear();
+                SetBrowseStatus(result.Message);
+            }
         }
         finally
         {

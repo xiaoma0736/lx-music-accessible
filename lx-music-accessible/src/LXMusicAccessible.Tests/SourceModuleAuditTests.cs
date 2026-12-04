@@ -326,6 +326,8 @@ public sealed class SourceModuleAuditTests
         public Task<bool> RefreshSourceAsync(MusicSource source, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<MusicSourceService.MusicSourceRefreshResult> RefreshSourceDetailedAsync(MusicSource source, CancellationToken cancellationToken = default) => Task.FromResult(new MusicSourceService.MusicSourceRefreshResult(true, false, source.TrustState, source.IsEnabled));
         public Task<bool> TestSourceAsync(MusicSource source) => Task.FromResult(true);
+        public Task<string> TestSourceDetailedAsync(MusicSource source) => Task.FromResult("音源可用");
+        public Task<SourceTestResult> TestSourceResultAsync(MusicSource source) => Task.FromResult(new SourceTestResult(true, "音源可用"));
         public void SetDefaultSource(string id) { }
         public Task<bool> SetDefaultSourceAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<LxLyricRaw?> GetLyricFromScriptsAsync(MusicInfo music, CancellationToken cancellationToken = default) => Task.FromResult<LxLyricRaw?>(null);

@@ -430,13 +430,17 @@ public sealed class ManualSourceDiscoveryWorkflow(
                 "Manual source URL probe failed ({SourceId}, {Quality})",
                 source.Id,
                 quality);
+            // 音源脚本抛出的卡密/鉴权文案属于其自身授权状态，原样读给用户会误导为"需要购买"。
+            var reason = LxScriptEngine.IsLicenseFailure(exception.Message)
+                ? "音源授权不可用"
+                : (string.IsNullOrWhiteSpace(exception.Message) ? "解析失败" : exception.Message);
             return ManualSourceOption.Unavailable(
                 source.Id,
                 source.DisplayName,
                 source.Platform,
                 candidate,
                 quality,
-                string.IsNullOrWhiteSpace(exception.Message) ? "解析失败" : exception.Message);
+                reason);
         }
         finally
         {

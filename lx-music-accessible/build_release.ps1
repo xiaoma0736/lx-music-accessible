@@ -277,7 +277,7 @@ if (-not $innoCompiler) {
 
 [xml]$appProjectXml = [System.IO.File]::ReadAllText($appProject)
 $version = [string]$appProjectXml.Project.PropertyGroup.Version
-if ($version -ne "3.0.0") { throw "Expected application/release version 3.0.0, found $version" }
+if ($version -ne "3.1.0") { throw "Expected application/release version 3.1.0, found $version" }
 $assemblyName = [string]$appProjectXml.Project.PropertyGroup.AssemblyName
 if ([string]::IsNullOrWhiteSpace($assemblyName)) { throw "Application assembly name is missing from $appProject" }
 $userDocuments = @(
@@ -298,7 +298,8 @@ $nativeFiles = @(
     "e_sqlite3.dll",
     "prism.dll",
     "tolk.dll",
-    "WebView2Loader.dll"
+    "WebView2Loader.dll",
+    "vendor\qishui\node.exe"
 )
 $requiredPayload = @(
     $applicationExecutable,
@@ -307,6 +308,33 @@ $requiredPayload = @(
     "UninstallCleanup.ps1",
     $userDocuments[0]
 ) + $nativeFiles
+$qishuiPayload = @(
+    "vendor\qishui\.env",
+    "vendor\qishui\app.js",
+    "vendor\qishui\server.js",
+    "vendor\qishui\qishui-signer.cjs",
+    "vendor\qishui\package.json",
+    "vendor\qishui\LICENSE",
+    "vendor\qishui\THIRD_PARTY_NOTICES.md",
+    "vendor\qishui\QISHUI_API_VERSION",
+    "vendor\qishui\module\api_capabilities.js",
+    "vendor\qishui\module\audio_decrypt.js",
+    "vendor\qishui\module\audio_info.js",
+    "vendor\qishui\module\auth_me.js",
+    "vendor\qishui\module\auth_qrcode.js",
+    "vendor\qishui\module\auth_qrcode_status.js",
+    "vendor\qishui\module\search_mixed.js",
+    "vendor\qishui\module\track_detail.js",
+    "vendor\qishui\src\audioDecryptor.js",
+    "vendor\qishui\src\capabilities.js",
+    "vendor\qishui\src\config.js",
+    "vendor\qishui\src\http.js",
+    "vendor\qishui\src\qishuiClient.js",
+    "vendor\qishui\src\response.js",
+    "vendor\qishui\node_modules\express\package.json",
+    "vendor\qishui\node_modules\dotenv\package.json"
+)
+$requiredPayload = $requiredPayload + $qishuiPayload
 
 $minimumSqliteVersion = [Version]"3.50.2"
 $frameworkZip = Join-Path $releaseRoot "LXMusicAccessible-$version-win-x64-framework-dependent.zip"
@@ -324,6 +352,10 @@ Invoke-DotNet @(
     "-p:ContinuousIntegrationBuild=true",
     "--output", $application
 ) "Application publish failed."
+
+Write-Host "== 1.5/5 Stage Qishui local API runtime =="
+& (Join-Path $PSScriptRoot "packaging\fetch-qishui-runtime.ps1") -Destination $application
+if (-not $?) { throw "Qishui runtime staging failed." }
 
 Assert-Payload $application $requiredPayload
 # Portable release payloads do not distribute PDBs; their source-index metadata is machine-specific.

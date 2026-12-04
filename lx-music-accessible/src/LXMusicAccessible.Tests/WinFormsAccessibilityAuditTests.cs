@@ -1184,6 +1184,8 @@ public sealed class WinFormsAccessibilityAuditTests
         public MusicSourceService.MusicSourceRefreshResult RefreshResult { get; set; } = new(true, false, ScriptTrustState.UserApproved, true);
         public Task<MusicSourceService.MusicSourceRefreshResult> RefreshSourceDetailedAsync(MusicSource source, CancellationToken cancellationToken = default) => Task.FromResult(RefreshResult);
         public Task<bool> TestSourceAsync(MusicSource source) => Task.FromResult(true);
+        public Task<string> TestSourceDetailedAsync(MusicSource source) => Task.FromResult("音源可用");
+        public Task<SourceTestResult> TestSourceResultAsync(MusicSource source) => Task.FromResult(new SourceTestResult(true, "音源可用"));
         public MusicSource? GetDefaultSource() => _sources.FirstOrDefault(source => source.IsDefault);
         public void SetDefaultSource(string id) { }
         public Task<bool> SetDefaultSourceAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(true);

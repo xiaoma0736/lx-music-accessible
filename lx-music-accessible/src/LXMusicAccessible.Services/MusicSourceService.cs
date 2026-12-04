@@ -16,6 +16,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
     private readonly KugouMusicService _kugou;
     private readonly KuwoMusicService _kuwo;
     private readonly MiguMusicService _migu;
+    private readonly QishuiMusicService _qishui;
     private readonly ScriptMusicSource _scriptSource;
     private readonly LxScriptEngine _scriptEngine;
     private readonly IDataService _dataService;
@@ -25,6 +26,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
     private bool _scriptsInitialized = false;
     private bool _defaultTouchedByUser = false;
     private readonly HttpClient _playUrlProbeClient;
+    private readonly AppleMusicSearchService _appleMusic;
     private readonly Dictionary<string, ScriptHealth> _scriptHealth = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _scriptHealthGate = new();
     private const string BundledScriptId = "bundled_verified_fallback";
@@ -61,8 +63,8 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
     private const int MaxSearchSessions = 3;      // 最多保留的会话数（超出淘汰最旧）
     private const int MaxSearchFetchRounds = 8;   // 单次调用最多抓取轮数（防极端重复）
 
-    // Search results are shown grouped by source in this fixed order: QQ, Kugou, Kuwo, Netease, Migu.
-    private static readonly string[] SearchResultSourceOrder = { "qq", "kg", "kw", "netease", "migu" };
+    // Search results are shown grouped by source in this fixed order: QQ, Kugou, Kuwo, Netease, Migu, Qishui.
+    private static readonly string[] SearchResultSourceOrder = { "qq", "kg", "kw", "netease", "migu", "qishui" };
 
     private static int SourceDisplayRank(string source)
     {
@@ -78,6 +80,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         KugouMusicService kugou,
         KuwoMusicService kuwo,
         MiguMusicService migu,
+        QishuiMusicService qishui,
         ScriptMusicSource scriptSource,
         LxScriptEngine scriptEngine,
         IDataService dataService,
@@ -90,16 +93,18 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         _kugou = kugou;
         _kuwo = kuwo;
         _migu = migu;
+        _qishui = qishui;
         _scriptSource = scriptSource;
         _scriptEngine = scriptEngine;
         _dataService = dataService;
         _backgroundWork = backgroundWork;
         _playUrlProbeClient = httpClient;
+        _appleMusic = new AppleMusicSearchService(httpClient, logger);
 
         _apiMap = new Dictionary<string, IMusicApi>(StringComparer.OrdinalIgnoreCase)
         {
             ["netease"] = _netease, ["qq"] = _qq, ["kg"] = _kugou,
-            ["kw"] = _kuwo, ["migu"] = _migu
+            ["kw"] = _kuwo, ["migu"] = _migu, ["qishui"] = _qishui
         };
 
         InitializeDefaultSources();
@@ -129,7 +134,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
                 Version = "2.0.0", Type = SourceType.BuiltIn, IsEnabled = true,
                 TrustState = ScriptTrustState.UserApproved,
                 IsSystemHidden = true,   // 官方API：仅作搜索/歌单/排行/歌词底层，不在音源管理列表展示
-                Priority = kvp.Key switch { "netease" => 1, "qq" => 2, "kg" => 3, "kw" => 4, "migu" => 5, _ => 99 },
+                Priority = kvp.Key switch { "netease" => 1, "qq" => 2, "kg" => 3, "kw" => 4, "migu" => 5, "qishui" => 6, _ => 99 },
                 AddedDate = DateTime.Now, LastUpdateDate = DateTime.Now
             });
         }
@@ -322,6 +327,18 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         if (string.IsNullOrWhiteSpace(query)) return PagedResult<MusicInfo>.Empty(page, pageSize);
         if (page < 1) page = 1;
         if (pageSize < 1) pageSize = 20;
+
+        // Apple Music 搜索只属于 IKUN 音源：搜索下拉选中“IKUN·苹果音乐”时才走这里。
+        // 未启用 IKUN 时返回空，避免用户在其他音源下拿到 Apple 结果却无法播放。
+        if (string.Equals(sourceId, "ikun-apple", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!HasEnabledKunyinSource())
+            {
+                _logger.LogInformation("Apple Music search ignored because no IKUN source is enabled");
+                return PagedResult<MusicInfo>.Empty(page, pageSize);
+            }
+            return await _appleMusic.SearchAsync(query, page, pageSize, searchType, cancellationToken);
+        }
 
         try
         {
@@ -749,17 +766,37 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         return null;
     }
 
-    private static bool SupportsRequestedSource(LxScriptInfo script, string source) =>
-        script.SupportedSources.Contains(source, StringComparer.OrdinalIgnoreCase)
-        && (!script.ActionMap.TryGetValue(ToLxSourceId(source), out var actions)
-            || actions.Count == 0
-            || actions.Contains("musicUrl", StringComparer.OrdinalIgnoreCase));
+    private static bool SupportsRequestedSource(LxScriptInfo script, string source)
+    {
+        // IKUN 系音源的真实取流走 /app/getUrl，服务端支持 qq/kg/kw/wyy/apple/qishui。
+        // 脚本声明里未列出的平台（例如只声明 kg/kw/qq/netease 的 IKUN 脚本播汽水）
+        // 也应允许进入新协议解析，否则会被这里提前挡掉，退化成旧脚本的提示音频。
+        if (KunyinMediaBackend.CanResolve(script)
+            && KunyinMediaBackend.PlatformId(source) is not null)
+            return true;
+
+        var aliases = new[] { source.ToLowerInvariant(), ToLxSourceId(source) };
+        if (!aliases.Any(alias => script.SupportedSources.Contains(alias, StringComparer.OrdinalIgnoreCase)))
+            return false;
+
+        // 运行时清单与静态解析可能分别使用应用源ID（netease）和 LX 源ID（wy）作为 ActionMap 键，
+        // 两种写法都应能声明 musicUrl；只有明确声明了别的动作时才拒绝。
+        var declaredActions = aliases
+            .Where(script.ActionMap.ContainsKey)
+            .SelectMany(alias => script.ActionMap[alias])
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return declaredActions.Length == 0
+            || declaredActions.Contains("musicUrl", StringComparer.OrdinalIgnoreCase);
+    }
 
     private static string ToLxSourceId(string source) => source.ToLowerInvariant() switch
     {
         "qq" => "tx",
         "netease" => "wy",
         "migu" => "mg",
+        "qishui" => "qs",
+        "qs" or "sd" => "qishui",
         _ => source.ToLowerInvariant()
     };
 
@@ -784,12 +821,62 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
             return null;
         }
 
+        // ikun/kunyin 的旧 LX 脚本会返回“购买卡密”提示音频；永久卡密的真实取流协议是
+        // POST /app/getUrl。命中该协议后直接返回真实音轨（或已解密的本地文件），
+        // 不再执行旧脚本，避免提示音频进入播放链路。
+        if (KunyinMediaBackend.CanResolve(script))
+        {
+            try
+            {
+                var kunyin = await KunyinMediaBackend.ResolveAsync(
+                    script,
+                    music,
+                    musicId,
+                    source,
+                    quality,
+                    _playUrlProbeClient,
+                    _logger,
+                    cancellationToken);
+                if (!string.IsNullOrWhiteSpace(kunyin.Url))
+                {
+                    MarkScriptSuccess(script.Id);
+                    return kunyin.Url;
+                }
+
+                // 内容本身不可播（例如 Apple Music 的 FairPlay 流）不是音源故障：
+                // 若计入失败，听几首 Apple 歌曲就会把整个音源降级、连 QQ/网易也一起不可用。
+                if (kunyin.Outcome is KunyinMediaBackend.KunyinOutcome.DrmProtected
+                    or KunyinMediaBackend.KunyinOutcome.Unsupported)
+                {
+                    MarkScriptSuccess(script.Id);
+                    return null;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception)
+            {
+                _logger.LogDebug(
+                    "ikun backend resolution failed ({ScriptId}): {ErrorType}",
+                    script.Id,
+                    exception.GetType().Name);
+            }
+            MarkScriptFailure(script.Id);
+            return null;
+        }
+
         var url = await _scriptSource.GetPlayUrlAsync(
             script.Id,
             musicId,
             source,
             quality,
             cancellationToken);
+        if (url is null && _scriptSource.LastFailureCode == "script_license_required")
+        {
+            // 不把卡密文案读给视障用户；仅记录精确失败码供诊断，并继续让真实脚本/其他音源尝试。
+            _logger.LogWarning(
+                "Script source [{Script}] reports license failure while resolving playback",
+                script.Name);
+        }
         if (!string.IsNullOrEmpty(url) &&
             (url.Contains("undefined", StringComparison.OrdinalIgnoreCase) ||
              url.Contains("null", StringComparison.OrdinalIgnoreCase)))
@@ -1083,6 +1170,17 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
     public List<MusicSource> GetAllSources() => _sources.Where(s => !s.IsSystemHidden).ToList();
     public List<MusicSource> GetEnabledSources() => _sources.Where(s => s.IsEnabled).OrderBy(s => s.Priority).ToList();
 
+    /// <summary>当前是否有已启用且可走 IKUN /app/getUrl 协议的脚本源。</summary>
+    private bool HasEnabledKunyinSource() =>
+        _sources.Any(source => source.IsEnabled
+            && !source.IsSystemHidden
+            && KunyinMediaBackend.CanResolve(_scriptSource.GetScript(source.Id)));
+
+    /// <summary>脚本是否属于 IKUN / 坤音系（这类音源必须配置有效卡密才能播放）。</summary>
+    private static bool IsKunyinScript(LxScriptInfo info) =>
+        KunyinMediaBackend.IsKunyinIdentity(string.Join(" ",
+            info.Name, info.Author, info.SourceUrl, info.ApiUrl));
+
     /// <summary>获取默认音源</summary>
     public MusicSource? GetDefaultSource()
         => _sources.FirstOrDefault(s => s.IsDefault) ?? _sources.FirstOrDefault(s => string.Equals(s.Id, "netease", StringComparison.OrdinalIgnoreCase));
@@ -1166,6 +1264,28 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         }
 
         return interfaces;
+    }
+
+    /// <summary>自动播放回退时可尝试的已启用脚本源（如 IKUN），按用户设置的优先级排序。</summary>
+    public IReadOnlyList<string> GetEnabledScriptIds(string platform)
+    {
+        if (string.IsNullOrWhiteSpace(platform)) return [];
+
+        return _sources
+            .Where(source => source.IsEnabled
+                && !source.IsSystemHidden
+                && !string.Equals(source.Id, platform, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(source => source.Priority)
+            .Where(source =>
+            {
+                var script = _scriptSource.GetScript(source.Id);
+                return script is not null
+                    && SupportsRequestedSource(script, platform)
+                    && GetScriptQualities(script, platform).Count > 0;
+            })
+            .Select(source => source.Id)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<MusicInfo>> SearchCandidatesAsync(
@@ -1808,7 +1928,13 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
             existingDigest,
             StringComparison.OrdinalIgnoreCase);
 
-        if (isReplacement)
+        // 卡密刷新：同一音源换新密钥时脚本版本往往不变。此时必须允许替换，否则用户购买后
+        // 导入的新脚本会被旧版本挡住，播放仍走旧卡密（或未授权）的链接。
+        var previousKey = _scriptSource.GetScript(existing.Id)?.ApiKey ?? "";
+        var isCredentialRefresh = isReplacement
+            && !string.IsNullOrWhiteSpace(info.ApiKey)
+            && !string.Equals(info.ApiKey, previousKey, StringComparison.Ordinal);
+        if (isReplacement && !isCredentialRefresh)
         {
             var comparison = CompareSourceVersions(info.Version, existing.Version);
             if (comparison <= 0)
@@ -1854,6 +1980,13 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         existing.Type = type;
         existing.TrustState = ScriptTrustState.UserApproved;
         existing.LastUpdateDate = DateTime.Now;
+        // 换卡密刷新或用户重新导入同一份已购脚本，都视为“现在使用这个音源”：恢复启用并
+        // 清除会话内降级计数。普通版本升级仍保留用户此前的启用/禁用选择。
+        if (isCredentialRefresh || (!isReplacement && !existing.IsEnabled))
+        {
+            existing.IsEnabled = true;
+            MarkScriptSuccess(existing.Id);
+        }
 
         if (!_scriptSource.RegisterVerified(candidate, candidateDigest))
         {
@@ -2017,31 +2150,66 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         return true;
     }
 
-    public async Task<bool> TestSourceAsync(MusicSource s)
+    public async Task<bool> TestSourceAsync(MusicSource s) => (await TestSourceCoreAsync(s)).Ok;
+
+    public async Task<string> TestSourceDetailedAsync(MusicSource s) =>
+        (await TestSourceCoreAsync(s)).Message;
+
+    public async Task<SourceTestResult> TestSourceResultAsync(MusicSource s)
+    {
+        var (ok, message) = await TestSourceCoreAsync(s);
+        return new SourceTestResult(ok, message);
+    }
+
+    private async Task<(bool Ok, string Message)> TestSourceCoreAsync(MusicSource s)
     {
         try
         {
             if (IsOfficialBuiltIn(s))
             {
-                if (!_apiMap.TryGetValue(s.Id, out var api)) return false;
+                if (!_apiMap.TryGetValue(s.Id, out var api)) return (false, "音源不可用");
                 var r = await api.SearchAsync("测试", 1, 1);
-                return r != null && r.Items != null && r.Items.Count > 0;
+                var ok = r is { Items.Count: > 0 };
+                return (ok, ok ? "音源可用" : "音源未返回测试结果");
             }
 
-            // 脚本源：Jint 加载校验通过即有效
             var info = _scriptSource.GetScript(s.Id);
             if (info is { Kind: LxSourceType.JsonManifest, JsonSource: not null })
-                return true;
-            if (info != null && await _scriptEngine.TestLoadAsync(info))
-                return true;
+                return (true, "音源可用");
 
-            return await ReloadSourceAsync(s);
+            // 已购卡密必须先通过购买状态校验：仅“脚本能加载”不代表密钥有效。
+            // 但只有 IKUN 系音源把卡密当作硬性前置条件；免费脚本没有卡密是正常状态，
+            // 不能因为“未配置卡密”就判定音源不可用。
+            if (info is not null)
+            {
+                var licensed = IsKunyinScript(info);
+                var license = await _scriptSource.CheckLicenseAsync(info);
+                switch (license)
+                {
+                    case ScriptLicenseStatus.Invalid:
+                        return (false, "卡密无效或已过期");
+                    case ScriptLicenseStatus.NotConfigured when licensed:
+                        return (false, "未购买或未配置卡密");
+                    case ScriptLicenseStatus.CheckFailed when licensed:
+                        return (false, "卡密状态获取失败，请检查网络");
+                    case ScriptLicenseStatus.Valid:
+                        if (!await _scriptEngine.TestLoadAsync(info))
+                            return (false, "音源加载失败，请检查脚本");
+                        return (true, licensed ? "卡密有效，音源可用" : "音源可用");
+                }
+            }
+
+            if (info != null && await _scriptEngine.TestLoadAsync(info))
+                return (true, "音源可用");
+
+            var reloaded = await ReloadSourceAsync(s);
+            return (reloaded, reloaded ? "音源可用" : "音源加载失败，请重新导入");
         }
         catch (Exception ex)
         {
             _logger.LogWarning("Music source test failed: SourceId={SourceId}, ErrorType={ErrorType}",
                 s.Id, ex.GetType().Name);
-            return false;
+            return (false, "音源测试失败");
         }
     }
 
@@ -2154,7 +2322,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         if (separator > 0)
         {
             var source = id.Substring(0, separator).ToLower();
-            if (source is "qq" or "kg" or "kw" or "migu" or "netease")
+            if (source is "qq" or "kg" or "kw" or "migu" or "netease" or "qishui")
                 return (source, id.Substring(separator + 1));
         }
         return (defaultSource, id);

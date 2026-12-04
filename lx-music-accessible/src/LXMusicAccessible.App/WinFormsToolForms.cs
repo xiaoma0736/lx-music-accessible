@@ -306,8 +306,11 @@ public class SourceManagerForm : Form
     {
         var source = Selected();
         if (source is null) return;
-        var ok = await _sources.TestSourceAsync(source);
-        Announce(ok ? $"音源测试成功：{source.Name}" : $"音源测试失败：{source.Name}", "source-test", ok ? AnnouncementKind.Success : AnnouncementKind.Error);
+        var result = await _sources.TestSourceResultAsync(source);
+        Announce(
+            $"{result.Message}：{source.Name}",
+            "source-test",
+            result.Ok ? AnnouncementKind.Success : AnnouncementKind.Error);
     }
 
     private async Task UpdateAsync()
