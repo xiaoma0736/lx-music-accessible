@@ -661,6 +661,8 @@ public partial class WinFormsShell : Form
         "kw" => "酷我",
         "migu" or "mg" => "咪咕",
         "qishui" or "qs" => "汽水",
+        // Apple Music 结果只从 IKUN·苹果音乐搜索进入；播报中文名，避免读屏念出英文源 ID。
+        "apple" or "am" => "Apple Music",
         "local" => "本地",
         var id => string.IsNullOrWhiteSpace(id) ? "未知" : sourceId!.Trim()
     };

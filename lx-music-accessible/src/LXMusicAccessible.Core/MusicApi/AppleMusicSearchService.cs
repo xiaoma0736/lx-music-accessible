@@ -19,6 +19,7 @@ public sealed class AppleMusicSearchService
 {
     private const string SearchEndpoint = "https://itunes.apple.com/search";
     private const int MaxPageSize = 200;
+    private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(12);
 
     // Apple Music 中国区目录对中文歌返回 0 条（iTunes Search API 限制），港台区可正常检索。
     // 按港、台、美顺序回退，既覆盖中文歌也覆盖英文歌；只在第一页做跨区回退，避免翻页重复。
@@ -77,8 +78,11 @@ public sealed class AppleMusicSearchService
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.TryAddWithoutValidation("Accept", "application/json");
-            request.Headers.TryAddWithoutValidation("User-Agent", "LXMusicAccessible/3.0");
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            request.Headers.TryAddWithoutValidation("User-Agent", "LXMusicAccessible/3.1");
+            // 共享 HttpClient 的 Timeout 是无限，搜索必须自带超时，否则网络半开时界面会一直等。
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(SearchTimeout);
+            using var response = await _httpClient.SendAsync(request, timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning(
