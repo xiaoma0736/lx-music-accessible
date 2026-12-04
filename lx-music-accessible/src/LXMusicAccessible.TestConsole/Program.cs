@@ -85,6 +85,14 @@ class Program
             await host.StopAsync();
             return diag;
         }
+
+        // 聚焦诊断模式：用真实引擎验证随版本备用音源能否解析出可播地址。
+        if (args.Length >= 1 && args[0] == "--diag-bundled")
+        {
+            var bundledDiag = await RunBundledDiagAsync(sp);
+            await host.StopAsync();
+            return bundledDiag;
+        }
         int pass = 0, fail = 0;
 
         void Check(bool ok, string name)
@@ -850,6 +858,11 @@ Console.WriteLine($"\n=== 验证完成：通过 {pass}，失败 {fail} ===");
                     Console.WriteLine("  [import] 失败: 服务返回 null（判定以上方阶段输出为准）");
                     failures++;
                 }
+                else if (result.Status == MusicSourceImportStatus.DownloadFailed)
+                {
+                    Console.WriteLine($"  [import] 下载阶段失败: code={result.FailureReason ?? "(none)"}");
+                    failures++;
+                }
                 else
                 {
                     Console.WriteLine($"  [import] 成功: {result.Source.Name} status={result.Status} trust={result.Source.TrustState} enabled={result.Source.IsEnabled}");
@@ -865,6 +878,75 @@ Console.WriteLine($"\n=== 验证完成：通过 {pass}，失败 {fail} ===");
             }
         }
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>诊断模式：--diag-bundled 用真实引擎验证随版本备用音源的实际解析能力。</summary>
+    static async Task<int> RunBundledDiagAsync(IServiceProvider sp)
+    {
+        var dataDir = sp.GetRequiredService<string>();
+        var initializer = new DatabaseInitializer(sp.GetRequiredService<ILogger<DatabaseInitializer>>(), dataDir);
+        await initializer.InitializeAsync();
+
+        var scriptSource = sp.GetRequiredService<ScriptMusicSource>();
+        var engine = sp.GetRequiredService<LxScriptEngine>();
+
+        // 分步复现随版本音源的加载链路，定位到底哪一环拒绝。
+        var staged = await scriptSource.StageBundledAsync(
+            "LXMusicAccessible.Core.MusicApi.Scripts.verified-fallback.js",
+            "bundled_verified_fallback");
+        if (staged?.RawScript is null)
+        {
+            Console.WriteLine("  [stage] 嵌入资源读取失败");
+            return 1;
+        }
+        var actualSha = ScriptMusicSource.ComputeSha256(staged.RawScript);
+        Console.WriteLine($"  [stage] OK {staged.Name} v{staged.Version} sha={actualSha}");
+        Console.WriteLine($"  [stage] 支持源=[{string.Join(",", staged.SupportedSources)}]");
+        var loadOk = await engine.TestLoadAsync(staged);
+        Console.WriteLine($"  [testload] {loadOk} code={engine.LastError}");
+        var registered = scriptSource.RegisterVerified(staged, actualSha);
+        Console.WriteLine($"  [register] {registered}");
+        if (!loadOk || !registered) return 1;
+
+        var info = staged;
+
+        // 用真实歌曲ID直接验证脚本能否从上游拿到播放地址。
+        var probe = new MusicInfo
+        {
+            Id = "1974443814",
+            Source = "netease",
+            Title = "probe",
+            Artist = "probe"
+        };
+        foreach (var quality in new[] { "128k", "320k", "flac" })
+        {
+            try
+            {
+                var url = await engine.GetPlayUrlAsync(info!, probe, probe.Source, quality);
+                Console.WriteLine($"  [playurl:{quality}] {(string.IsNullOrEmpty(url) ? "NULL" : url[..Math.Min(70, url.Length)] + "...")}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"  [playurl:{quality}] 异常 {ex.GetType().Name}: {ex.Message.Split('\n')[0]}");
+            }
+        }
+
+        // 不支持的平台必须明确拒绝，而不是静默返回空地址。
+        foreach (var unsupported in new[] { "qq", "kg", "kw", "migu" })
+        {
+            var other = new MusicInfo { Id = "0039MnYb0qxYhV", Source = unsupported, Title = "probe", Artist = "probe" };
+            try
+            {
+                var url = await engine.GetPlayUrlAsync(info!, other, other.Source, "128k");
+                Console.WriteLine($"  [unsupported:{unsupported}] {(string.IsNullOrEmpty(url) ? "已拒绝(NULL)" : "意外返回URL")}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"  [unsupported:{unsupported}] 已拒绝 {ex.GetType().Name}");
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>生成指定时长/频率的正弦单声道 16bit WAV（用于播放器冒烟测试）</summary>

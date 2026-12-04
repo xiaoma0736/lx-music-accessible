@@ -215,6 +215,15 @@ public class SourceManagerForm : Form
                     AnnouncementKind.Error);
                 return;
             }
+            if (result.Status == MusicSourceImportStatus.DownloadFailed)
+            {
+                // 脚本根本没下载下来，与脚本格式无关。按失败码给出可操作的指引。
+                Announce(
+                    $"导入音源失败：{DescribeDownloadFailure(result.FailureReason)}",
+                    "source-import",
+                    AnnouncementKind.Error);
+                return;
+            }
             var verb = result.Status switch
             {
                 MusicSourceImportStatus.Merged when result.Source.IsDefault => "已合并并设为默认音源",
@@ -227,6 +236,36 @@ public class SourceManagerForm : Form
         }
         catch (Exception ex) { WinFormsUi.Error(this, ex, "导入音源"); }
     }
+
+    /// <summary>
+    /// 把下载阶段的失败码翻译成屏幕阅读器可播报、且用户能据此行动的说明。
+    /// 传输层故障一律指向网络或服务端，绝不能误导成“脚本格式有问题”。
+    /// </summary>
+    private static string DescribeDownloadFailure(string? code) => code switch
+    {
+        "tls_handshake_failed" =>
+            "无法与音源服务器建立安全连接，可能是服务器已下线、证书失效或被网络代理拦截。请确认该音源地址仍然有效，或改用本地脚本文件导入。",
+        "dns_resolution_failed" =>
+            "无法解析音源服务器地址，该域名可能已失效。请向音源提供方确认最新地址。",
+        "request_timeout" =>
+            "连接音源服务器超时，请检查网络连接后重试。",
+        "network_unreachable" =>
+            "无法连接到音源服务器，请检查网络连接或代理设置后重试。",
+        "http_status_rejected" =>
+            "音源服务器拒绝了请求，可能是密钥已过期或地址不正确。请向音源提供方确认。",
+        "network_target_blocked" =>
+            "该音源地址指向本地或保留网络，已被安全策略拒绝。请改用公开可访问的地址。",
+        "script_encoding_invalid" =>
+            "音源脚本不是有效的 UTF-8 文本，无法解析。请确认下载到的是脚本本身而不是错误页面。",
+        "script_limit_exceeded" =>
+            "音源脚本体积超出上限，可能下载到了错误页面而非脚本。",
+        "url_invalid" =>
+            "音源地址格式不正确，请输入以 http 或 https 开头的完整地址。",
+        "script_stage_failed" =>
+            "读取音源脚本时发生未预期的错误，请检查网络连接后重试。",
+        _ =>
+            "无法下载音源脚本，请检查网络连接和音源地址后重试。"
+    };
 
     private async void SetDefault()
     {

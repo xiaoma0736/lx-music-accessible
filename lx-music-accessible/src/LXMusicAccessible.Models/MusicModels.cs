@@ -277,7 +277,10 @@ public enum MusicSourceImportStatus
 
     // 失败状态：Source 保留未注册的候选对象，供界面播报精确原因。
     ValidationFailed,
-    PersistenceFailed
+    PersistenceFailed,
+
+    // 脚本从未到达本机：下载/读取阶段就失败，Source 只是承载位置的占位对象。
+    DownloadFailed
 }
 
 public sealed record MusicSourceImportResult(

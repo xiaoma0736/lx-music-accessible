@@ -80,10 +80,70 @@ public class ScriptMusicSource : IDisposable
         }
         catch (Exception ex)
         {
-            LastFailureCode = "script_stage_failed";
-            _logger.LogError(ex, "暂存网络脚本失败");
+            LastFailureCode = ClassifyDownloadFailure(ex);
+            _logger.LogError(ex, "暂存网络脚本失败: {Code}", LastFailureCode);
             return null;
         }
+    }
+
+    /// <summary>
+    /// 把下载阶段的异常归类为可播报的失败码。
+    /// 传输层故障（TLS 握手被拒、连接重置、DNS 无解析）必须与脚本本身的问题区分开，
+    /// 否则界面只能给出“请检查脚本格式”这种误导性指引。
+    /// </summary>
+    private static string ClassifyDownloadFailure(Exception exception)
+    {
+        // 第一遍：显式的 TLS 证据优先。schannel 握手被对端关闭时，外层 WebException 的
+        // Status 往往只是笼统的 ConnectFailure/UnknownError，真正的线索在内层 IOException
+        // 的消息里。若先按外层状态码返回，就会把证书/服务端下线误报成普通网络不通。
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is ScriptNetworkException network) return network.Code;
+            if (current is System.Net.WebException { Status: System.Net.WebExceptionStatus.TrustFailure
+                or System.Net.WebExceptionStatus.SecureChannelFailure })
+                return "tls_handshake_failed";
+            if (IsTlsFailure(current.Message)) return "tls_handshake_failed";
+        }
+
+        // 第二遍：结构化的传输层状态码。
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            switch (current)
+            {
+                case System.Net.Sockets.SocketException socket:
+                    return socket.SocketErrorCode switch
+                    {
+                        System.Net.Sockets.SocketError.HostNotFound
+                            or System.Net.Sockets.SocketError.NoData => "dns_resolution_failed",
+                        System.Net.Sockets.SocketError.TimedOut => "request_timeout",
+                        _ => "network_unreachable"
+                    };
+                case System.Net.WebException web:
+                    return web.Status switch
+                    {
+                        System.Net.WebExceptionStatus.NameResolutionFailure => "dns_resolution_failed",
+                        System.Net.WebExceptionStatus.Timeout => "request_timeout",
+                        _ => "network_unreachable"
+                    };
+            }
+        }
+
+        return "script_stage_failed";
+    }
+
+    /// <summary>
+    /// schannel 在握手被对端关闭时不会给出结构化状态码，只能从消息文本识别。
+    /// 覆盖中英文两种本地化措辞，避免误判成脚本格式问题。
+    /// </summary>
+    private static bool IsTlsFailure(string? message)
+    {
+        if (string.IsNullOrEmpty(message)) return false;
+        return message.IndexOf("身份验证失败", StringComparison.Ordinal) >= 0
+            || message.IndexOf("authentication failed", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("SSL", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("TLS", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("secure channel", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("安全通道", StringComparison.Ordinal) >= 0;
     }
 
     /// <summary>读取并解析到暂存对象，不注册也不执行。</summary>

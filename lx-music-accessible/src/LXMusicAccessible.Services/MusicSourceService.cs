@@ -29,7 +29,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
     private readonly object _scriptHealthGate = new();
     private const string BundledScriptId = "bundled_verified_fallback";
     private const string BundledScriptResource = "LXMusicAccessible.Core.MusicApi.Scripts.verified-fallback.js";
-    private const string BundledScriptSha256 = "9d4aa71b7814860242f2cdfc3370da9cd6d415e290757c9cf122e74069641d50";
+    private const string BundledScriptSha256 = "6e902942295cc6b0a5a0b8b1587d7cb6dafc2ad71e04c7ecee6ca69d3f202f01";
     private static readonly SubscriptionSource[] SubscriptionSources =
     [
         new(
@@ -1654,7 +1654,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         CancellationToken cancellationToken = default)
     {
         var result = await ImportFromUrlDetailedAsync(url, cancellationToken);
-        return result?.Source;
+        return IsSuccessfulImport(result) ? result!.Source : null;
     }
 
     public async Task<MusicSourceImportResult?> ImportFromUrlDetailedAsync(
@@ -1671,7 +1671,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         CancellationToken cancellationToken = default)
     {
         var result = await ImportFromFileDetailedAsync(filePath, cancellationToken);
-        return result?.Source;
+        return IsSuccessfulImport(result) ? result!.Source : null;
     }
 
     public async Task<MusicSourceImportResult?> ImportFromFileDetailedAsync(
@@ -1684,6 +1684,16 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         return await ImportValidatedSourceDetailedAsync(info, filePath, SourceType.Custom, cancellationToken);
     }
 
+    /// <summary>
+    /// 只有真正落库并启用的导入才算成功。失败结果里的 Source 只是承载失败原因的占位对象，
+    /// 不能让只关心“有没有导入成功”的调用方把它当成已导入音源。
+    /// </summary>
+    private static bool IsSuccessfulImport(MusicSourceImportResult? result)
+        => result is not null
+            && result.Status is MusicSourceImportStatus.Imported
+                or MusicSourceImportStatus.Merged
+                or MusicSourceImportStatus.Replaced;
+
     private async Task<MusicSourceImportResult?> ImportValidatedSourceDetailedAsync(
         LxScriptInfo? info,
         string location,
@@ -1691,7 +1701,22 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (info?.RawScript is null) return null;
+        if (info?.RawScript is null)
+        {
+            // 脚本从未到达本机：下载或读取阶段就失败了。必须把真实原因交给界面，
+            // 否则用户只会看到“请检查脚本格式”，而问题其实在网络、证书或文件本身。
+            return new(
+                new MusicSource
+                {
+                    Id = $"script_{Guid.NewGuid():N}"[..16],
+                    Name = location,
+                    ScriptUrl = location,
+                    Type = type,
+                    IsEnabled = false
+                },
+                MusicSourceImportStatus.DownloadFailed,
+                _scriptSource.LastFailureCode);
+        }
 
         var matches = FindImportMergeTargets(info);
         if (matches.Count > 0)
