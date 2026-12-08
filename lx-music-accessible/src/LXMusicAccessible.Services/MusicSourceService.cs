@@ -663,6 +663,16 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
         var defaultSourceId = defaultSource?.Id;
         var scripts = _scriptSource.GetAllScripts();
 
+        // Apple Music 必须先把整轨 HLS 分片合成为本地文件才能播放，解析耗时取决于整轨大小。
+        // 沿用其他平台的“只取一个地址”预算会在分片下载完成前就被取消，表现为永远播不了。
+        var needsAssembly = KunyinMediaBackend.RequiresLocalAssembly(source);
+        var defaultBudget = needsAssembly
+            ? TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds)
+            : TimeSpan.FromSeconds(10);
+        var fallbackBudget = needsAssembly
+            ? TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds)
+            : TimeSpan.FromSeconds(20);
+
         // 第1级: 默认音源（限时 3 秒，超时回退，避免卡住播放）
         if (!string.IsNullOrEmpty(defaultSourceId))
         {
@@ -675,7 +685,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
                 {
                     using var attempt = CancellationTokenSource.CreateLinkedTokenSource(
                         cancellationToken);
-                    attempt.CancelAfter(TimeSpan.FromSeconds(10));
+                    attempt.CancelAfter(defaultBudget);
                     var url = await TryResolveScriptUrlAsync(
                         defaultScript,
                         musicId,
@@ -718,7 +728,7 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
             {
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(
                     cancellationToken);
-                attempt.CancelAfter(TimeSpan.FromSeconds(20));
+                attempt.CancelAfter(fallbackBudget);
                 var url = await TryResolveScriptUrlAsync(
                     script,
                     musicId,
@@ -846,7 +856,8 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
                 // 内容本身不可播（例如 Apple Music 的 FairPlay 流）不是音源故障：
                 // 若计入失败，听几首 Apple 歌曲就会把整个音源降级、连 QQ/网易也一起不可用。
                 if (kunyin.Outcome is KunyinMediaBackend.KunyinOutcome.DrmProtected
-                    or KunyinMediaBackend.KunyinOutcome.Unsupported)
+                    or KunyinMediaBackend.KunyinOutcome.Unsupported
+                    or KunyinMediaBackend.KunyinOutcome.Unplayable)
                 {
                     MarkScriptSuccess(script.Id);
                     return null;
@@ -1354,7 +1365,9 @@ public class MusicSourceService : IMusicSourceService, IMusicBrowseSource, IManu
             return null;
 
         using var scriptAttempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        scriptAttempt.CancelAfter(TimeSpan.FromSeconds(10));
+        scriptAttempt.CancelAfter(KunyinMediaBackend.RequiresLocalAssembly(candidate.Source)
+            ? TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds)
+            : TimeSpan.FromSeconds(10));
         var resolvedUrl = await TryResolveScriptUrlAsync(
             script,
             candidate.Id,

@@ -463,7 +463,10 @@ public class AudioPlayer : IAudioPlayer
             if (_stream == 0)
             {
                 State = AudioPlayerState.Error;
-                throw new InvalidOperationException($"无法创建音频流: {Bass.LastError}");
+                // HLS 合成出来的 .m4a 依赖系统 AAC/MP4 解码（Media Foundation）。
+                // 建流失败时把这一点说清楚，读屏用户和排查日志都能直接看到原因，而不是只看到一个错误码。
+                throw new InvalidOperationException(
+                    $"无法创建音频流: {Bass.LastError}{DescribeDecoderHint(url)}");
             }
 
             AttachEndSync();
@@ -734,6 +737,16 @@ public class AudioPlayer : IAudioPlayer
     {
         var path = url.Split('?', '#')[0];
         return path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>MP4/M4A 建流失败时的补充说明：这类文件由系统 Media Foundation 解码。</summary>
+    private static string DescribeDecoderHint(string source)
+    {
+        var path = source.Split('?', '#')[0];
+        return path.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+            ? "（AAC/MP4 需要系统媒体解码组件，缺失时请安装 Windows 媒体功能包）"
+            : "";
     }
 
     private bool LooksLikeManifestFile(string path)

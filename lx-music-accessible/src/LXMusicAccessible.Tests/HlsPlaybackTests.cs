@@ -280,6 +280,154 @@ public class HlsPlaybackTests
         Assert.Equal("https://media.example.test/song.mp3", resolution.Url);
     }
 
+    /// <summary>
+    /// 服务端用 kind 声明这是 HLS、但地址没有 .m3u8 后缀时，清单必须被真正读取并合成。
+    /// 只看扩展名会把清单当成普通音频交给播放器，表现为 Apple Music 歌曲永远无法播放。
+    /// </summary>
+    [Fact]
+    public async Task Kunyin_reads_manifest_when_server_declares_hls_without_extension()
+    {
+        const string manifestUrl = "https://aod.example.test/stream?track=1";
+        var handler = new KunyinHandler(PlainManifest, playlistUrl: manifestUrl);
+        using var http = new HttpClient(handler);
+        var id = "noext-" + Guid.NewGuid().ToString("N");
+
+        var resolution = await KunyinMediaBackend.ResolveAsync(
+            IkunScript(),
+            new MusicInfo { Id = id, Source = "apple" },
+            id, "apple", "320k",
+            http,
+            NullLogger.Instance,
+            CancellationToken.None);
+
+        Assert.Equal(KunyinMediaBackend.KunyinOutcome.Resolved, resolution.Outcome);
+        Assert.NotNull(resolution.Url);
+        Assert.Contains(handler.Requests, url => url.Contains("/stream?track=1"));
+        try
+        {
+            Assert.True(File.Exists(resolution.Url));
+            Assert.Equal(MediaBytes(), File.ReadAllBytes(resolution.Url!));
+        }
+        finally
+        {
+            if (resolution.Url is not null && File.Exists(resolution.Url)) File.Delete(resolution.Url);
+        }
+    }
+
+    /// <summary>清单不是 fMP4（没有 EXT-X-MAP）时如实归类为“本机不支持”，不能谎报成版权保护。</summary>
+    [Fact]
+    public async Task Kunyin_reports_unplayable_instead_of_drm_for_non_fragmented_stream()
+    {
+        const string segmented = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:10
+            #EXTINF:10.0,
+            seg1.aac
+            #EXT-X-ENDLIST
+            """;
+        var handler = new KunyinHandler(segmented);
+        using var http = new HttpClient(handler);
+
+        var resolution = await KunyinMediaBackend.ResolveAsync(
+            IkunScript(),
+            new MusicInfo { Id = "seg-1", Source = "apple" },
+            "seg-1", "apple", "320k",
+            http,
+            NullLogger.Instance,
+            CancellationToken.None);
+
+        Assert.Null(resolution.Url);
+        Assert.Equal(KunyinMediaBackend.KunyinOutcome.Unplayable, resolution.Outcome);
+    }
+
+    /// <summary>AES-128 是标准 HLS 加密而不是 DRM；不能把它播报成“受版权保护”。</summary>
+    [Fact]
+    public async Task Aes128_stream_is_unsupported_rather_than_drm()
+    {
+        const string aesManifest = """
+            #EXTM3U
+            #EXT-X-MAP:URI="a.mp4",BYTERANGE="100@0"
+            #EXT-X-KEY:METHOD=AES-128,URI="https://keys.example.test/k"
+            #EXTINF:15.0,
+            #EXT-X-BYTERANGE:200@100
+            a.mp4
+            #EXT-X-ENDLIST
+            """;
+        var handler = new KunyinHandler(aesManifest);
+        using var http = new HttpClient(handler);
+
+        var resolution = await KunyinMediaBackend.ResolveAsync(
+            IkunScript(),
+            new MusicInfo { Id = "aes-1", Source = "apple" },
+            "aes-1", "apple", "320k",
+            http,
+            NullLogger.Instance,
+            CancellationToken.None);
+
+        Assert.Null(resolution.Url);
+        Assert.Equal(KunyinMediaBackend.KunyinOutcome.Unplayable, resolution.Outcome);
+    }
+
+    /// <summary>清单只读一次：探测后再重新拉一遍会让整轨合成白白多一次往返。</summary>
+    [Fact]
+    public async Task Prepare_reads_the_manifest_only_once()
+    {
+        var handler = new HlsHandler(PlainManifest, MediaBytes(), FairPlayManifest);
+        using var http = new HttpClient(handler);
+        var key = "once-" + Guid.NewGuid().ToString("N");
+
+        var result = await HlsPlayback.PrepareAsync(
+            PlaylistUrl, key, "320k", http, NullLogger.Instance, CancellationToken.None);
+
+        Assert.Equal(HlsOutcome.Materialized, result.Outcome);
+        Assert.Equal(1, handler.Requests.Count(url => url.Contains(".m3u8")));
+        try
+        {
+            if (result.Path is not null && File.Exists(result.Path)) File.Delete(result.Path);
+        }
+        catch (IOException)
+        {
+            // 缓存清理失败不影响断言。
+        }
+    }
+
+    /// <summary>分片必须并发拉取：整轨逐片串行下载会超出播放解析预算。</summary>
+    [Fact]
+    public async Task Segments_are_downloaded_concurrently()
+    {
+        var handler = new HlsHandler(PlainManifest, MediaBytes(), FairPlayManifest);
+        using var http = new HttpClient(handler);
+        var key = "parallel-" + Guid.NewGuid().ToString("N");
+
+        var result = await HlsPlayback.PrepareAsync(
+            PlaylistUrl, key, "320k", http, NullLogger.Instance, CancellationToken.None);
+
+        Assert.Equal(HlsOutcome.Materialized, result.Outcome);
+        Assert.True(
+            handler.MaxConcurrent > 1,
+            $"分片下载没有并发（最大并发 {handler.MaxConcurrent}）");
+        try
+        {
+            if (result.Path is not null && File.Exists(result.Path)) File.Delete(result.Path);
+        }
+        catch (IOException)
+        {
+            // 缓存清理失败不影响断言。
+        }
+    }
+
+    [Theory]
+    [InlineData("apple", true)]
+    [InlineData("am", true)]
+    [InlineData("Apple", true)]
+    [InlineData("qq", false)]
+    [InlineData("qishui", false)]
+    [InlineData("migu", false)]
+    public void Apple_requires_a_local_assembly_budget(string source, bool expected)
+    {
+        Assert.Equal(expected, KunyinMediaBackend.RequiresLocalAssembly(source));
+    }
+
     private static LxScriptInfo IkunScript() => new()
     {
         Id = "script_ikun",
@@ -295,9 +443,22 @@ public class HlsPlaybackTests
     private sealed class HlsHandler(
         string plainManifest,
         byte[] media,
-        string fairPlayManifest) : HttpMessageHandler
+        string fairPlayManifest,
+        string? extraManifestUrl = null) : HttpMessageHandler
     {
+        private readonly object _gate = new();
+        private int _inFlight;
+        private int _maxInFlight;
+
         public List<string> Requests { get; } = [];
+
+        /// <summary>观测到的最大并发请求数；用来证明分片是并发拉取而不是逐片串行。</summary>
+        public int MaxConcurrent => Volatile.Read(ref _maxInFlight);
+
+        internal void Record(string url)
+        {
+            lock (_gate) Requests.Add(url);
+        }
 
         internal Task<HttpResponseMessage> HandleAsync(
             HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -308,44 +469,63 @@ public class HlsPlaybackTests
             CancellationToken cancellationToken)
         {
             var url = request.RequestUri!.ToString();
-            Requests.Add(url);
-            await Task.Yield();
-            if (url.Contains(".m3u8"))
+            Record(url);
+            var current = Interlocked.Increment(ref _inFlight);
+            int observed;
+            while (current > (observed = Volatile.Read(ref _maxInFlight)))
             {
-                var body = url.Contains("fairplay=1") ? fairPlayManifest : plainManifest;
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(body, Encoding.UTF8, "application/vnd.apple.mpegurl")
-                };
+                if (Interlocked.CompareExchange(ref _maxInFlight, current, observed) == observed) break;
             }
 
-            var range = request.Headers.Range?.Ranges.FirstOrDefault();
-            if (range is null)
+            try
             {
-                return new HttpResponseMessage(HttpStatusCode.OK)
+                // 让同一批次里的并发请求确实重叠，MaxConcurrent 才能反映真实行为。
+                await Task.Delay(15, cancellationToken);
+                if (url.Contains(".m3u8")
+                    || (extraManifestUrl is not null
+                        && string.Equals(url, extraManifestUrl, StringComparison.Ordinal)))
                 {
-                    Content = new ByteArrayContent(media)
-                };
-            }
+                    var body = url.Contains("fairplay=1") ? fairPlayManifest : plainManifest;
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(body, Encoding.UTF8, "application/vnd.apple.mpegurl")
+                    };
+                }
 
-            var start = (int)(range.From ?? 0);
-            var end = (int)Math.Min(range.To ?? media.Length - 1, media.Length - 1);
-            var slice = media.Skip(start).Take(end - start + 1).ToArray();
-            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                var range = request.Headers.Range?.Ranges.FirstOrDefault();
+                if (range is null)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent(media)
+                    };
+                }
+
+                var start = (int)(range.From ?? 0);
+                var end = (int)Math.Min(range.To ?? media.Length - 1, media.Length - 1);
+                var slice = media.Skip(start).Take(end - start + 1).ToArray();
+                var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(slice)
+                };
+                response.Content.Headers.ContentRange =
+                    new System.Net.Http.Headers.ContentRangeHeaderValue(start, end, media.Length);
+                return response;
+            }
+            finally
             {
-                Content = new ByteArrayContent(slice)
-            };
-            response.Content.Headers.ContentRange =
-                new System.Net.Http.Headers.ContentRangeHeaderValue(start, end, media.Length);
-            return response;
+                Interlocked.Decrement(ref _inFlight);
+            }
         }
     }
 
     /// <summary>先应答 /app/getUrl，再按清单地址返回 HLS 内容。</summary>
-    private sealed class KunyinHandler(string manifest, string? directUrl = null) : HttpMessageHandler
+    private sealed class KunyinHandler(string manifest, string? directUrl = null, string? playlistUrl = null)
+        : HttpMessageHandler
     {
-        private readonly HlsHandler _hls = new(manifest, MediaBytes(), manifest);
+        private readonly HlsHandler _hls = new(manifest, MediaBytes(), manifest, playlistUrl);
         public List<string> Requests => _hls.Requests;
+        public int MaxConcurrent => _hls.MaxConcurrent;
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -354,9 +534,10 @@ public class HlsPlaybackTests
             var url = request.RequestUri!.ToString();
             if (url.Contains("/app/getUrl"))
             {
-                Requests.Add(url);
+                _hls.Record(url);
                 var payload = directUrl is null
-                    ? "{\"code\":200,\"kind\":\"apple-hls\",\"quality\":\"128k\",\"url\":\"" + PlaylistUrl + "\"}"
+                    ? "{\"code\":200,\"kind\":\"apple-hls\",\"quality\":\"128k\",\"url\":\""
+                        + (playlistUrl ?? PlaylistUrl) + "\"}"
                     : "{\"code\":200,\"kind\":\"\",\"quality\":\"128k\",\"url\":\"" + directUrl + "\"}";
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {

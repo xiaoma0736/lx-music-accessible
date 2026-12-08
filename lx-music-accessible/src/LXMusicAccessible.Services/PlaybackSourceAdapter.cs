@@ -1,3 +1,4 @@
+using LXMusicAccessible.Core.MusicApi;
 using LXMusicAccessible.Models;
 
 namespace LXMusicAccessible.Services;
@@ -35,6 +36,15 @@ public sealed class MusicPlaybackSourceAdapter(
 {
     private static readonly TimeSpan ResolutionBudget = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Apple Music 的解析包含整轨 HLS 分片下载与本地合成，10 秒的“取地址”预算会在合成完成前取消它。
+    /// 这里按平台给独立预算，其他平台与原有行为完全一致。
+    /// </summary>
+    private static TimeSpan BudgetFor(string? source) =>
+        KunyinMediaBackend.RequiresLocalAssembly(source)
+            ? TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds)
+            : ResolutionBudget;
+
     public IReadOnlyList<string> GetAlternativeSourceIds(string currentSource)
     {
         // 这里必须返回「平台 id」：下游 FindAlternativesAsync 只会用 GetApi(platform) 搜索同曲，
@@ -56,7 +66,7 @@ public sealed class MusicPlaybackSourceAdapter(
         CancellationToken cancellationToken)
     {
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        attempt.CancelAfter(ResolutionBudget);
+        attempt.CancelAfter(BudgetFor(music.Source));
         try
         {
             return await sources.ResolvePlaybackAsync(
@@ -78,7 +88,7 @@ public sealed class MusicPlaybackSourceAdapter(
         CancellationToken cancellationToken)
     {
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        attempt.CancelAfter(ResolutionBudget);
+        attempt.CancelAfter(BudgetFor(music.Source));
         try
         {
             return await sources.ResolveExactPlaybackAsync(

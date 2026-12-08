@@ -1,4 +1,5 @@
 using LXMusicAccessible.Audio;
+using LXMusicAccessible.Core.MusicApi;
 using LXMusicAccessible.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +20,31 @@ public sealed class MusicPlayerService : IPlaybackCoordinator, IExactPlaybackCoo
     private static readonly TimeSpan RequestedPlaybackBudget = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DowngradePlaybackBudget = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan AlternativeResolutionBudget = TimeSpan.FromSeconds(10);
+
+    // Apple Music 的播放地址不是现成的音频流：解析阶段必须把整轨 HLS 分片下载并合成为本地文件，
+    // 5 秒的“取地址 + 建流”预算必然在合成完成前取消它。给需要本地合成的平台独立预算，
+    // 其他平台的预算与原有行为完全一致。
+    private static readonly TimeSpan AssemblyPlaybackAttemptBudget =
+        TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds + 30);
+    private static readonly TimeSpan AssemblyRequestedBudget =
+        TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds);
+    private static readonly TimeSpan AssemblyDowngradeBudget =
+        TimeSpan.FromSeconds(KunyinMediaBackend.AssemblyResolutionSeconds / 2);
+
+    private static TimeSpan AttemptBudgetFor(MusicInfo music) =>
+        KunyinMediaBackend.RequiresLocalAssembly(music.Source)
+            ? AssemblyPlaybackAttemptBudget
+            : PlaybackAttemptBudget;
+
+    private static TimeSpan RequestedBudgetFor(MusicInfo music) =>
+        KunyinMediaBackend.RequiresLocalAssembly(music.Source)
+            ? AssemblyRequestedBudget
+            : RequestedPlaybackBudget;
+
+    private static TimeSpan DowngradeBudgetFor(MusicInfo music) =>
+        KunyinMediaBackend.RequiresLocalAssembly(music.Source)
+            ? AssemblyDowngradeBudget
+            : DowngradePlaybackBudget;
 
     private readonly object _gate = new();
     private readonly ILogger<MusicPlayerService> _logger;
@@ -224,9 +250,9 @@ public sealed class MusicPlayerService : IPlaybackCoordinator, IExactPlaybackCoo
     {
         var generationToken = context.CancellationToken;
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(generationToken);
-        attempt.CancelAfter(PlaybackAttemptBudget);
+        attempt.CancelAfter(AttemptBudgetFor(music));
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(attempt.Token);
-        budget.CancelAfter(RequestedPlaybackBudget);
+        budget.CancelAfter(RequestedBudgetFor(music));
 
         if (!PublishState(context, revision, PlayerState.Loading, music))
             return Superseded(trigger);
@@ -458,7 +484,7 @@ public sealed class MusicPlayerService : IPlaybackCoordinator, IExactPlaybackCoo
     {
         var generationToken = context.CancellationToken;
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(generationToken);
-        attempt.CancelAfter(PlaybackAttemptBudget);
+        attempt.CancelAfter(AttemptBudgetFor(requestedMusic));
         var token = attempt.Token;
         if (!PublishState(context, revision, PlayerState.Loading, requestedMusic))
             return Superseded(trigger);
@@ -467,7 +493,7 @@ public sealed class MusicPlayerService : IPlaybackCoordinator, IExactPlaybackCoo
         {
             var directUrl = forceResolve ? null : GetDirectUrl(requestedMusic);
             using var requestedBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
-            requestedBudget.CancelAfter(RequestedPlaybackBudget);
+            requestedBudget.CancelAfter(RequestedBudgetFor(requestedMusic));
             var (started, playedUrl) = await TryPlayAtQualityAsync(
                 requestedMusic,
                 directUrl,
@@ -482,7 +508,7 @@ public sealed class MusicPlayerService : IPlaybackCoordinator, IExactPlaybackCoo
             if (!string.IsNullOrWhiteSpace(downgradeQuality))
             {
                 using var downgradeBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
-                downgradeBudget.CancelAfter(DowngradePlaybackBudget);
+                downgradeBudget.CancelAfter(DowngradeBudgetFor(requestedMusic));
                 (started, playedUrl) = await TryPlayAtQualityAsync(
                     requestedMusic,
                     directUrl,
@@ -916,7 +942,7 @@ catch (OperationCanceledException) when (cancellationToken.IsCancellationRequest
         var failureMessage = message ?? (IsLocal(music)
             ? $"本地歌曲播放失败：{music.Title}"
             : IsDrmOnlySource(music)
-                ? $"《{music.Title}》是 Apple Music 曲目，受 FairPlay 版权保护，本机无法直接播放；其他音源也没有找到可替代的版本"
+                ? $"《{music.Title}》是 Apple Music 曲目，本机无法直接播放（受版权保护或流格式不受支持）；其他音源也没有找到可替代的版本"
                 : $"无法播放《{music.Title}》，已尝试所有可用音源");
         context.TryCommit(() =>
         {
@@ -1537,7 +1563,11 @@ catch (OperationCanceledException) when (cancellationToken.IsCancellationRequest
     private static bool IsLocal(MusicInfo music) =>
         string.Equals(music.Source, "Local", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Apple Music 只提供 FairPlay 加密流，播不了要说明原因，而不是笼统说“已尝试所有音源”。</summary>
+    /// <summary>
+    /// Apple Music 播不了时要说明原因，而不是笼统说“已尝试所有音源”。
+    /// 原因可能是 FairPlay 版权保护，也可能是流格式不受支持或合成本地文件失败，
+    /// 因此文案只陈述“本机无法直接播放”，不把版权保护当成唯一原因。
+    /// </summary>
     private static bool IsDrmOnlySource(MusicInfo music) =>
         string.Equals(music.Source, "apple", StringComparison.OrdinalIgnoreCase);
 

@@ -37,6 +37,39 @@ public sealed record HlsProbeResult(
         IsHls && Encryption == HlsEncryptionKind.None && FragmentedMp4 && SegmentCount > 0;
 }
 
+/// <summary>一次 HLS 准备的结论；调用方据此区分“音源故障”和“内容不可播”。</summary>
+public enum HlsOutcome
+{
+    /// <summary>地址其实不是清单，按普通音频处理。</summary>
+    NotHls,
+
+    /// <summary>已在本地合成为可播文件。</summary>
+    Materialized,
+
+    /// <summary>受 DRM 保护（FairPlay / SAMPLE-AES），本机没有合法解密路径。</summary>
+    DrmProtected,
+
+    /// <summary>清单可读，但分片封装或加密方式本机不支持（不是 DRM，也不是音源故障）。</summary>
+    Unsupported,
+
+    /// <summary>清单读取、解析或分片下载失败。</summary>
+    Failed
+}
+
+/// <summary>
+/// HLS 准备结果。<see cref="Path"/> 是本地合成文件，<see cref="Url"/> 是可直接播放的普通音频地址，
+/// 两者互斥；<see cref="Probe"/> 保留清单探测结论供日志与测试使用。
+/// </summary>
+public sealed record HlsResolution(
+    HlsOutcome Outcome,
+    string? Path,
+    string? Url,
+    HlsProbeResult? Probe)
+{
+    public static HlsResolution NotHls(string url) =>
+        new(HlsOutcome.NotHls, null, url, HlsProbeResult.NotHls);
+}
+
 public sealed record HlsVariant(Uri Uri, long Bandwidth);
 
 public sealed record HlsSegment(Uri Uri, long Offset, long Length);
@@ -221,6 +254,8 @@ public static class HlsPlayback
     private const int MaxManifestBytes = 2 * 1024 * 1024;
     private const long MaxMediaBytes = 96L * 1024 * 1024;
     private const int MaxVariantDepth = 2;
+    private const int MaxParallelSegments = 4;
+    private const int MaxInitBytes = 4 * 1024 * 1024;
 
     /// <summary>地址看起来是 HLS 清单（.m3u8）。</summary>
     public static bool IsHlsUrl(string? url)
@@ -248,23 +283,82 @@ public static class HlsPlayback
     /// <summary>
     /// 探测地址是否为 HLS 以及加密方式。返回 null 表示清单读取失败（调用方应放弃该地址，
     /// 而不是把它当普通音频交给播放器）。
+    /// <paramref name="treatAsHls"/> 为 true 时不看扩展名：服务端已经明确声明这是 HLS，
+    /// 地址不带 .m3u8 后缀也必须读一次内容再判断，否则清单会被当成音频交给播放器。
     /// </summary>
     public static async Task<HlsProbeResult?> ProbeAsync(
         string url,
         HttpClient httpClient,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool treatAsHls = false)
     {
-        if (!IsHlsUrl(url)) return HlsProbeResult.NotHls;
+        if (!treatAsHls && !IsHlsUrl(url)) return HlsProbeResult.NotHls;
 
-        var manifest = await LoadAsync(url, "320k", httpClient, logger, cancellationToken)
+        var (status, manifest) = await LoadAsync(url, "320k", httpClient, logger, cancellationToken)
             .ConfigureAwait(false);
-        if (manifest is null) return null;
+        if (status == LoadStatus.NotManifest) return HlsProbeResult.NotHls;
+        if (status != LoadStatus.Loaded || manifest is null) return null;
         return new HlsProbeResult(
             true,
             manifest.Encryption,
             manifest.Segments.Count,
             manifest.IsFragmentedMp4);
+    }
+
+    /// <summary>
+    /// 一次读取清单并给出结论：不是清单就按普通音频返回原地址；受 DRM 保护明确拒绝；
+    /// 未加密的 fMP4 在本地合成为 <c>.m4a</c>。清单只读一次，不再“先探测再重新拉一遍”。
+    /// </summary>
+    public static async Task<HlsResolution> PrepareAsync(
+        string url,
+        string cacheKey,
+        string quality,
+        HttpClient httpClient,
+        ILogger logger,
+        CancellationToken cancellationToken,
+        bool treatAsHls = false)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return new(HlsOutcome.Failed, null, null, null);
+        if (!treatAsHls && !IsHlsUrl(url)) return HlsResolution.NotHls(url);
+
+        var (status, manifest) = await LoadAsync(url, quality, httpClient, logger, cancellationToken)
+            .ConfigureAwait(false);
+        if (status == LoadStatus.NotManifest) return HlsResolution.NotHls(url);
+        if (status != LoadStatus.Loaded || manifest is null)
+            return new(HlsOutcome.Failed, null, null, null);
+
+        var probe = new HlsProbeResult(
+            true, manifest.Encryption, manifest.Segments.Count, manifest.IsFragmentedMp4);
+
+        // FairPlay / SAMPLE-AES 需要授权密钥，本实现不做 DRM 规避，明确拒绝。
+        if (manifest.Encryption is HlsEncryptionKind.FairPlay or HlsEncryptionKind.SampleAes)
+        {
+            logger.LogInformation(
+                "HLS stream is DRM protected ({Encryption}), local assembly skipped", manifest.Encryption);
+            return new(HlsOutcome.DrmProtected, null, null, probe);
+        }
+
+        // AES-128 是标准 HLS 加密而不是 DRM，但本实现没有逐片解密路径；如实归类为“不支持”，
+        // 不要把它说成版权保护，否则用户会得到错误的原因。
+        if (manifest.Encryption != HlsEncryptionKind.None)
+        {
+            logger.LogInformation(
+                "HLS stream uses an unsupported encryption method ({Encryption})", manifest.Encryption);
+            return new(HlsOutcome.Unsupported, null, null, probe);
+        }
+
+        if (!manifest.IsFragmentedMp4)
+        {
+            logger.LogInformation("HLS stream is not fragmented MP4, local assembly skipped");
+            return new(HlsOutcome.Unsupported, null, null, probe);
+        }
+
+        var path = await AssembleAsync(
+            manifest, cacheKey, quality, httpClient, logger, cancellationToken).ConfigureAwait(false);
+        return path is null
+            ? new(HlsOutcome.Failed, null, null, probe)
+            : new(HlsOutcome.Materialized, path, null, probe);
     }
 
     /// <summary>
@@ -279,9 +373,9 @@ public static class HlsPlayback
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        var manifest = await LoadAsync(url, quality, httpClient, logger, cancellationToken)
+        var (status, manifest) = await LoadAsync(url, quality, httpClient, logger, cancellationToken)
             .ConfigureAwait(false);
-        if (manifest is null) return null;
+        if (status != LoadStatus.Loaded || manifest is null) return null;
         if (manifest.Encryption != HlsEncryptionKind.None)
         {
             logger.LogInformation("HLS stream is encrypted ({Encryption}), local assembly skipped", manifest.Encryption);
@@ -293,6 +387,19 @@ public static class HlsPlayback
             return null;
         }
 
+        return await AssembleAsync(manifest, cacheKey, quality, httpClient, logger, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>按已解析的清单下载初始化段与全部媒体分片，按顺序写入本地 .m4a。</summary>
+    private static async Task<string?> AssembleAsync(
+        HlsManifest manifest,
+        string cacheKey,
+        string quality,
+        HttpClient httpClient,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
         var directory = Path.Combine(Path.GetTempPath(), "lxmusic-hls");
         try { Directory.CreateDirectory(directory); }
         catch (Exception exception)
@@ -315,26 +422,60 @@ public static class HlsPlayback
             {
                 var init = await FetchRangeAsync(
                     httpClient, manifest.InitUri!, manifest.InitOffset, manifest.InitLength,
-                    4 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+                    MaxInitBytes, cancellationToken).ConfigureAwait(false);
                 if (init is null) return null;
                 await output.WriteAsync(init, 0, init.Length, cancellationToken).ConfigureAwait(false);
 
                 long total = init.Length;
-                foreach (var segment in manifest.Segments)
+                // 分片按批次并发拉取、按顺序落盘：整轨下载从“每片一次往返”变成“每批一次往返”，
+                // 这是 Apple Music 能在播放预算内完成合成的关键；批次内最多 4 片，内存占用有界。
+                for (var start = 0; start < manifest.Segments.Count; start += MaxParallelSegments)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var chunk = await FetchRangeAsync(
-                        httpClient, segment.Uri, segment.Offset, segment.Length,
-                        (int)Math.Min(int.MaxValue, MaxMediaBytes - total), cancellationToken)
-                        .ConfigureAwait(false);
-                    if (chunk is null) return null;
-                    total += chunk.Length;
-                    if (total > MaxMediaBytes)
+                    var batch = manifest.Segments
+                        .Skip(start)
+                        .Take(MaxParallelSegments)
+                        .ToArray();
+                    var remaining = (int)Math.Min(int.MaxValue, MaxMediaBytes - total);
+                    if (remaining <= 0)
                     {
                         logger.LogInformation("HLS stream exceeds the local assembly budget");
                         return null;
                     }
-                    await output.WriteAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false);
+
+                    var pending = batch
+                        .Select(segment => FetchRangeAsync(
+                            httpClient, segment.Uri, segment.Offset, segment.Length,
+                            remaining, cancellationToken))
+                        .ToArray();
+                    byte[]?[] chunks;
+                    try
+                    {
+                        chunks = await Task.WhenAll(pending).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        logger.LogWarning(
+                            "HLS segment download failed ({ErrorType})", exception.GetType().Name);
+                        return null;
+                    }
+
+                    foreach (var chunk in chunks)
+                    {
+                        if (chunk is null) return null;
+                        total += chunk.Length;
+                        if (total > MaxMediaBytes)
+                        {
+                            logger.LogInformation("HLS stream exceeds the local assembly budget");
+                            return null;
+                        }
+                        await output.WriteAsync(chunk, 0, chunk.Length, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
                 }
             }
 
@@ -363,8 +504,15 @@ public static class HlsPlayback
         }
     }
 
+    private enum LoadStatus
+    {
+        Loaded,
+        NotManifest,
+        Failed
+    }
+
     /// <summary>读取清单；主清单按音质选择变体后递归读取（最多 <see cref="MaxVariantDepth"/> 层）。</summary>
-    private static async Task<HlsManifest?> LoadAsync(
+    private static async Task<(LoadStatus Status, HlsManifest? Manifest)> LoadAsync(
         string url,
         string quality,
         HttpClient httpClient,
@@ -378,7 +526,7 @@ public static class HlsPlayback
                 || !await ScriptNetworkClient.IsAllowedMediaUrlAsync(uri, cancellationToken).ConfigureAwait(false))
             {
                 logger.LogWarning("HLS manifest address rejected");
-                return null;
+                return (LoadStatus.Failed, null);
             }
 
             string text;
@@ -393,26 +541,26 @@ public static class HlsPlayback
             catch (Exception exception)
             {
                 logger.LogWarning("HLS manifest fetch failed ({ErrorType})", exception.GetType().Name);
-                return null;
+                return (LoadStatus.Failed, null);
             }
 
-            if (!LooksLikeManifest(text)) return null;
+            if (!LooksLikeManifest(text)) return (LoadStatus.NotManifest, null);
             HlsManifest manifest;
             try { manifest = HlsManifest.Parse(text, uri); }
             catch (Exception exception)
             {
                 logger.LogWarning("HLS manifest parse failed ({ErrorType})", exception.GetType().Name);
-                return null;
+                return (LoadStatus.Failed, null);
             }
 
-            if (!manifest.IsMaster) return manifest;
+            if (!manifest.IsMaster) return (LoadStatus.Loaded, manifest);
             var variant = SelectVariant(manifest, quality);
-            if (variant is null) return null;
+            if (variant is null) return (LoadStatus.Failed, null);
             current = variant.Uri.AbsoluteUri;
         }
 
         logger.LogWarning("HLS manifest nesting is too deep");
-        return null;
+        return (LoadStatus.Failed, null);
     }
 
     /// <summary>按请求音质挑选变体：优先最接近且不超过目标的码率，目标为无损时取最高码率。</summary>
@@ -517,7 +665,10 @@ public static class HlsPlayback
         }
 
         if (length > 0 && result.Length < length)
-            throw new InvalidOperationException("HLS byte range was incomplete");
+        {
+            // 分片不完整属于下载失败，不是内容不可播；用 null 让上层归类为失败而不是 DRM。
+            return null;
+        }
         return result.ToArray();
     }
 }

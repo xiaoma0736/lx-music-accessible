@@ -46,6 +46,9 @@ public static class KunyinMediaBackend
         /// <summary>曲目受 DRM 保护（Apple FairPlay），本机无法直接播放。</summary>
         DrmProtected,
 
+        /// <summary>取到了清单，但分片封装或加密方式本机无法合成；不是 DRM，也不是音源故障。</summary>
+        Unplayable,
+
         /// <summary>网络、限流或响应异常。</summary>
         Failed
     }
@@ -55,8 +58,19 @@ public static class KunyinMediaBackend
         public static readonly KunyinResolution Unsupported = new(null, KunyinOutcome.Unsupported);
         public static readonly KunyinResolution LicenseFailure = new(null, KunyinOutcome.LicenseFailure);
         public static readonly KunyinResolution DrmProtected = new(null, KunyinOutcome.DrmProtected);
+        public static readonly KunyinResolution Unplayable = new(null, KunyinOutcome.Unplayable);
         public static readonly KunyinResolution Failed = new(null, KunyinOutcome.Failed);
     }
+
+    /// <summary>
+    /// Apple Music 的整轨需要先在本地合成 HLS 分片才能播放，解析耗时取决于整轨大小，
+    /// 与“只取一个播放地址”的其他平台不是一个量级。调用方必须给这类平台独立的解析预算，
+    /// 否则会在分片下载完成前就被取消，表现为“Apple Music 歌曲永远播不了”。
+    /// </summary>
+    public static bool RequiresLocalAssembly(string? source) => PlatformId(source ?? "") == "apple";
+
+    /// <summary>需要本地合成的平台对应的解析预算（秒）。</summary>
+    public const int AssemblyResolutionSeconds = 60;
 
     /// <summary>从脚本声明中提取 API_URL / API_KEY，并确认它确实是 ikun 系音源。</summary>
     public static Endpoints? GetEndpoints(LxScriptInfo? script)
@@ -231,17 +245,26 @@ public static class KunyinMediaBackend
 
             // Apple Music 走 HLS：未加密的可以本地合成后播放；FairPlay 受 DRM 保护，
             // 本机没有合法解密路径，这里明确拒绝，避免把清单当音频下载后长时间卡住。
+            // 服务端用 kind 明确声明这是 HLS 时必须读一次内容再判断——地址不带 .m3u8 后缀时，
+            // 只看扩展名会把清单当普通音频交给播放器，表现为“Apple Music 歌曲无法播放”。
             var kind = root.TryGetProperty("kind", out var kindElement)
                 && kindElement.ValueKind == JsonValueKind.String
                 ? kindElement.GetString() ?? ""
                 : "";
-            if (HlsPlayback.IsHlsUrl(url)
-                || kind.IndexOf("hls", StringComparison.OrdinalIgnoreCase) >= 0)
+            var declaredHls = kind.IndexOf("hls", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (declaredHls || HlsPlayback.IsHlsUrl(url))
             {
-                var hls = await ResolveHlsAsync(
-                    url, id, QualityId(quality), httpClient, logger, cancellationToken)
+                var hls = await HlsPlayback.PrepareAsync(
+                    url, id, QualityId(quality), httpClient, logger, cancellationToken, declaredHls)
                     .ConfigureAwait(false);
-                return hls;
+                return hls.Outcome switch
+                {
+                    HlsOutcome.Materialized => new KunyinResolution(hls.Path, KunyinOutcome.Resolved),
+                    HlsOutcome.NotHls => new KunyinResolution(hls.Url, KunyinOutcome.Resolved),
+                    HlsOutcome.DrmProtected => KunyinResolution.DrmProtected,
+                    HlsOutcome.Unsupported => KunyinResolution.Unplayable,
+                    _ => KunyinResolution.Failed
+                };
             }
 
             var ekey = root.TryGetProperty("ekey", out var ekeyElement) && ekeyElement.ValueKind == JsonValueKind.String
@@ -263,39 +286,6 @@ public static class KunyinMediaBackend
             logger.LogDebug("ikun getUrl response parse failed: {ErrorType}", exception.GetType().Name);
             return KunyinResolution.Failed;
         }
-    }
-
-    /// <summary>处理 HLS 返回：受 DRM 保护直接拒绝，未加密则合成为本地文件。</summary>
-    private static async Task<KunyinResolution> ResolveHlsAsync(
-        string url,
-        string musicId,
-        string quality,
-        HttpClient httpClient,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        var probe = await HlsPlayback.ProbeAsync(url, httpClient, logger, cancellationToken)
-            .ConfigureAwait(false);
-        if (probe is null) return KunyinResolution.Failed;
-        if (!probe.IsHls)
-        {
-            // 地址不是清单，按普通音频处理
-            return new KunyinResolution(url, KunyinOutcome.Resolved);
-        }
-        if (probe.IsDrm)
-        {
-            logger.LogInformation(
-                "ikun HLS stream is DRM protected ({Encryption}), playback skipped",
-                probe.Encryption);
-            return KunyinResolution.DrmProtected;
-        }
-
-        var path = await HlsPlayback.MaterializeAsync(
-            url, musicId, quality, httpClient, logger, cancellationToken).ConfigureAwait(false);
-        if (path is not null) return new KunyinResolution(path, KunyinOutcome.Resolved);
-
-        logger.LogInformation("ikun HLS stream could not be assembled locally");
-        return KunyinResolution.DrmProtected;
     }
 
     private static async Task<GetUrlResponse?> SendWithRetryAsync(
