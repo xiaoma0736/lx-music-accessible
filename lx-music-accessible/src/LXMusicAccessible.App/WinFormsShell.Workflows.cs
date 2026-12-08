@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using LXMusicAccessible.Models;
 using LXMusicAccessible.Services;
+using Microsoft.Extensions.Logging;
 
 namespace LXMusicAccessible.App;
 
@@ -975,6 +976,7 @@ public partial class WinFormsShell
         if (target < TimeSpan.Zero) target = TimeSpan.Zero;
         if (target > _services.Audio.Duration) target = _services.Audio.Duration;
         _services.Audio.SeekTo(target);
+        if (_hotkeyStepSilent) return;
         Announce($"已跳转到 {FormatTime(target)}", "seek", AnnouncementKind.Status);
     }
 
@@ -983,10 +985,30 @@ public partial class WinFormsShell
         if (_services.Audio is null) return;
         var volume = Math.Max(0.0, Math.Min(1.0, _services.Audio.Volume + delta));
         _services.Audio.SetVolume(volume);
+        if (_hotkeyStepSilent)
+        {
+            // Persisting every step would write the settings file at the repeat cadence; the released
+            // key commits the final value once.
+            _heldVolumeDirty = true;
+            return;
+        }
         var edit = _services.Settings?.Edit(settings => settings.DefaultVolume = volume);
         if (edit is not null) _ = SaveSettingsAsync(edit);
         // The changed loudness is audible; announcing every step competes with the music and the reader.
         Announce($"音量 {volume:0%}", "volume", AnnouncementKind.Status);
+    }
+
+    /// <summary>
+    /// Commits the volume a hold left behind. A repeat step only moved the audio device, so the
+    /// persisted default and the single spoken value are owed once the key is released.
+    /// </summary>
+    private void CommitHeldVolume()
+    {
+        if (!_heldVolumeDirty || _services.Audio is null) return;
+        _heldVolumeDirty = false;
+        var volume = _services.Audio.Volume;
+        var edit = _services.Settings?.Edit(settings => settings.DefaultVolume = volume);
+        if (edit is not null) _ = SaveSettingsAsync(edit);
     }
 
     private void SwitchDevice(int direction)
@@ -1709,30 +1731,173 @@ public partial class WinFormsShell
             ExecuteLocalHotkey(args.KeyCode);
             return false;
         }
-        return ExecuteConfiguredHotkey(args);
+        // A child window hands over a KeyEventArgs, which carries no previous-key-state bit, so the
+        // hold controller falls back to the physical keyboard to tell a repeat from a new press.
+        return ExecuteConfiguredHotkey(args, isRepeatMessage: null);
     }
 
-    private void ExecuteHotkey(string actionId)
+    /// <summary>
+    /// Single entry point for every press, from the global message window and from both in-window
+    /// routes. It runs the action once immediately and then lets <see cref="HotkeyHoldController"/>
+    /// own the repeat, so a held key keeps adjusting and a released one stops at once.
+    /// </summary>
+    /// <param name="isRepeatMessage">
+    /// Whether Windows already marked this message as a typematic repeat. A global binding
+    /// registered with MOD_NOREPEAT never is; the Forms key stream reports it in the message's
+    /// previous-key-state bit, so those repeats must not double the controller's own cadence.
+    /// </param>
+    private void DispatchHotkey(
+        string actionId,
+        PlatformKey key,
+        PlatformModifiers modifiers,
+        bool isGlobal,
+        bool? isRepeatMessage)
     {
-        switch (actionId)
+        if (string.IsNullOrEmpty(actionId)) return;
+        if (!_hotkeyHold.Press(actionId, key, modifiers, isGlobal, isRepeatMessage, HotkeyClock.NowMilliseconds, out var ended))
+            return;
+
+        // Pressing a second binding abandons the first. That hold still owes the user its final
+        // sentence and its deferred settings write, so it is settled before the new action runs.
+        if (ended.ActionId is not null) AnnounceHeldResult(ended);
+
+        ExecuteHotkey(actionId);
+
+        // The poll timer only runs while a key is held, so an ordinary tap costs nothing.
+        if (_hotkeyHold.IsHolding) _hotkeyHoldTimer.Start();
+    }
+
+    private void PollHotkeyHold()
+    {
+        if (IsDisposed || Disposing)
         {
-            case HotkeyActions.PlayPause: TogglePlayback(); break;
-            case HotkeyActions.Stop: StopPlayback(); break;
-            case HotkeyActions.Previous: _ = MovePlayback(true); break;
-            case HotkeyActions.Next: _ = MovePlayback(false); break;
-            case HotkeyActions.Rewind: Seek(-10); break;
-            case HotkeyActions.Forward: Seek(10); break;
-            case HotkeyActions.VolumeDown: ChangeVolume(-VolumeStep); break;
-            case HotkeyActions.VolumeUp: ChangeVolume(VolumeStep); break;
-            case HotkeyActions.LyricDelay: _services.Lyrics?.AdjustOffset(500); break;
-            case HotkeyActions.LyricAdvance: _services.Lyrics?.AdjustOffset(-500); break;
-            case HotkeyActions.TogglePlayMode: TogglePlayMode(); break;
-            case HotkeyActions.Download: DownloadCurrentPlayingQuality(); break;
-            case HotkeyActions.SwitchPreviousOutputDevice: SwitchDevice(-1); break;
-            case HotkeyActions.SwitchNextOutputDevice: SwitchDevice(1); break;
-            case HotkeyActions.ToggleWindow: ToggleVisibility(); break;
-            case HotkeyActions.ToggleVoiceAnnouncement: _services.Announcements?.ToggleVoiceAnnouncement(); break;
-            case HotkeyActions.ToggleLyricAnnouncement: _services.Announcements?.ToggleLyricAnnouncement(); break;
+            _hotkeyHoldTimer.Stop();
+            return;
+        }
+
+        var held = _hotkeyHold.HeldActionId;
+        try
+        {
+            var repeat = _hotkeyHold.Poll(HotkeyClock.NowMilliseconds, out var ended);
+            if (repeat is not null) ExecuteHotkeyStep(repeat, repeating: true);
+            if (ended.ActionId is not null) AnnounceHeldResult(ended);
+        }
+        catch (Exception error)
+        {
+            // A timer tick must never throw into the message loop. An unhandled exception here would
+            // repeat every 30 ms and take the application down, so the hold is dropped instead and
+            // the keyboard goes back to the user.
+            _hotkeyHold.Stop(out _);
+            _hotkeyHoldTimer.Stop();
+            _services.Logger?.LogError(error, "Hotkey hold repeat failed for {ActionId}; the hold was dropped.", held);
+            try
+            {
+                // A dropped hold still moved the audio device, and nothing else will settle it now
+                // that the hold is gone: without this the volume the user held the key to reach is
+                // lost with the process. The final sentence is deliberately skipped, because the step
+                // that failed is the one that would have produced it.
+                CommitHeldVolume();
+            }
+            catch (Exception commitError)
+            {
+                _services.Logger?.LogError(
+                    commitError,
+                    "Committing the volume left behind by a dropped {ActionId} hold failed.",
+                    held);
+            }
+            return;
+        }
+
+        if (!_hotkeyHold.IsHolding) _hotkeyHoldTimer.Stop();
+    }
+
+    /// <summary>
+    /// Stops a hold when the user can no longer see or cancel it: typing into a writable text box
+    /// owns the keyboard, and a local binding has no meaning once the application is in the
+    /// background. A global binding keeps working there, which is the point of registering it.
+    /// </summary>
+    private bool CanContinueHotkeyHold(bool isGlobal)
+    {
+        if (IsDisposed || Disposing) return false;
+        if (IsHotkeySuppressed(IntPtr.Zero)) return false;
+        return isGlobal || ContainsFocus || OwnedForms.Any(form => !form.IsDisposed && form.ContainsFocus);
+    }
+
+    /// <summary>
+    /// Speaks the outcome of a hold once, when the key is released. Announcing every repeat step
+    /// would queue a sentence per 60 ms and bury the screen reader, so the intermediate steps stay
+    /// silent and the final value is the one sentence the user hears.
+    /// </summary>
+    private void AnnounceHeldResult(HotkeyHoldEnd ended)
+    {
+        if (!ended.Repeated) return;
+        switch (ended.ActionId)
+        {
+            case HotkeyActions.VolumeUp:
+            case HotkeyActions.VolumeDown:
+                CommitHeldVolume();
+                if (_services.Audio is not null)
+                    Announce($"音量 {_services.Audio.Volume:0%}", "volume", AnnouncementKind.Status);
+                break;
+            case HotkeyActions.Rewind:
+            case HotkeyActions.Forward:
+                if (_services.Audio is not null)
+                    Announce($"已跳转到 {FormatTime(_services.Audio.Position)}", "seek", AnnouncementKind.Status);
+                break;
+            case HotkeyActions.LyricDelay:
+            case HotkeyActions.LyricAdvance:
+                if (_services.Lyrics is not null)
+                    Announce(
+                        $"歌词偏移 {_services.Lyrics.Current.OffsetMilliseconds / 1000.0:+#.##;-#.##;0} 秒",
+                        "lyrics-offset",
+                        AnnouncementKind.Status);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Runs one hotkey action for a fresh press. Kept at a single parameter because the action table
+    /// is the seam several deterministic UI tests drive directly.
+    /// </summary>
+    private void ExecuteHotkey(string actionId) => ExecuteHotkeyStep(actionId, repeating: false);
+
+    /// <summary>
+    /// Runs one hotkey action. A repeat step adjusts silently: each step already announced the same
+    /// sentence, and at a 60 ms cadence that buries the screen reader, so the released key announces
+    /// the final value once through <see cref="AnnounceHeldResult"/> instead.
+    /// </summary>
+    private void ExecuteHotkeyStep(string actionId, bool repeating)
+    {
+        // A repeat step adjusts silently. Each step already announced the same sentence, and at a
+        // 60 ms cadence that buries the screen reader; the released key announces the final value
+        // once through AnnounceHeldResult instead.
+        _hotkeyStepSilent = repeating;
+        try
+        {
+            switch (actionId)
+            {
+                case HotkeyActions.PlayPause: TogglePlayback(); break;
+                case HotkeyActions.Stop: StopPlayback(); break;
+                case HotkeyActions.Previous: _ = MovePlayback(true); break;
+                case HotkeyActions.Next: _ = MovePlayback(false); break;
+                case HotkeyActions.Rewind: Seek(-10); break;
+                case HotkeyActions.Forward: Seek(10); break;
+                case HotkeyActions.VolumeDown: ChangeVolume(-VolumeStep); break;
+                case HotkeyActions.VolumeUp: ChangeVolume(VolumeStep); break;
+                case HotkeyActions.LyricDelay: _services.Lyrics?.AdjustOffset(500, announce: !repeating); break;
+                case HotkeyActions.LyricAdvance: _services.Lyrics?.AdjustOffset(-500, announce: !repeating); break;
+                case HotkeyActions.TogglePlayMode: TogglePlayMode(); break;
+                case HotkeyActions.Download: DownloadCurrentPlayingQuality(); break;
+                case HotkeyActions.SwitchPreviousOutputDevice: SwitchDevice(-1); break;
+                case HotkeyActions.SwitchNextOutputDevice: SwitchDevice(1); break;
+                case HotkeyActions.ToggleWindow: ToggleVisibility(); break;
+                case HotkeyActions.ToggleVoiceAnnouncement: _services.Announcements?.ToggleVoiceAnnouncement(); break;
+                case HotkeyActions.ToggleLyricAnnouncement: _services.Announcements?.ToggleLyricAnnouncement(); break;
+            }
+        }
+        finally
+        {
+            _hotkeyStepSilent = false;
         }
     }
 
@@ -1741,7 +1906,7 @@ public partial class WinFormsShell
     /// native registration is not live runs here as a fallback; a natively registered global binding
     /// is deliberately left to the message window so the action runs exactly once instead of twice.
     /// </summary>
-    private bool ExecuteConfiguredHotkey(KeyEventArgs args)
+    private bool ExecuteConfiguredHotkey(KeyEventArgs args, bool? isRepeatMessage)
     {
         var settings = _services.Settings;
         if (settings is null) return false;
@@ -1750,7 +1915,7 @@ public partial class WinFormsShell
         var modifiers = ModifiersOf(args);
         var hotkey = settings.MatchLocalHotkey(key, modifiers) ?? settings.MatchFallback(key, modifiers);
         if (hotkey is null) return false;
-        ExecuteHotkey(hotkey.ActionId);
+        DispatchHotkey(hotkey.ActionId, key, modifiers, hotkey.IsGlobal, isRepeatMessage);
         return true;
     }
 
@@ -1787,23 +1952,47 @@ public partial class WinFormsShell
     /// </summary>
     private bool ExecuteLocalHotkey(Keys key)
     {
+        var actionId = key switch
+        {
+            Keys.F5 => HotkeyActions.PlayPause,
+            Keys.F6 => HotkeyActions.Stop,
+            Keys.F3 => HotkeyActions.Previous,
+            Keys.F4 => HotkeyActions.Next,
+            Keys.F7 => HotkeyActions.Rewind,
+            Keys.F8 => HotkeyActions.Forward,
+            Keys.F9 => HotkeyActions.VolumeDown,
+            Keys.F11 => HotkeyActions.SwitchPreviousOutputDevice,
+            Keys.F12 => HotkeyActions.SwitchNextOutputDevice,
+            Keys.F1 => HotkeyActions.TogglePlayMode,
+            Keys.F2 => HotkeyActions.Download,
+            _ => null
+        };
+        if (actionId is not null)
+        {
+            DispatchHotkey(
+                actionId,
+                KeyboardKeys.FromVirtualKey((uint)(key & Keys.KeyCode)),
+                LegacyModifiers(),
+                isGlobal: false,
+                isRepeatMessage: null);
+            return true;
+        }
+
         switch (key)
         {
-            case Keys.F5: TogglePlayback(); return true;
-            case Keys.F6: StopPlayback(); return true;
-            case Keys.F3: _ = MovePlayback(true); return true;
-            case Keys.F4: _ = MovePlayback(false); return true;
-            case Keys.F7: Seek(-10); return true;
-            case Keys.F8: Seek(10); return true;
-            case Keys.F9: ChangeVolume(-VolumeStep); return true;
-            case Keys.F11: SwitchDevice(-1); return true;
-            case Keys.F12: SwitchDevice(1); return true;
-            case Keys.F1: TogglePlayMode(); return true;
-            case Keys.F2: return DownloadCurrentPlayingQuality();
             case Keys.Up when ModifierKeys == Keys.Control: ChangeTabPage(Math.Max(0, MainTabs.SelectedIndex - 1)); return true;
             case Keys.Down when ModifierKeys == Keys.Control: ChangeTabPage(Math.Min(MainTabs.TabPages.Count - 1, MainTabs.SelectedIndex + 1)); return true;
             default: return false;
         }
+    }
+
+    private static PlatformModifiers LegacyModifiers()
+    {
+        var modifiers = PlatformModifiers.None;
+        if ((ModifierKeys & Keys.Control) != 0) modifiers |= PlatformModifiers.Control;
+        if ((ModifierKeys & Keys.Alt) != 0) modifiers |= PlatformModifiers.Alt;
+        if ((ModifierKeys & Keys.Shift) != 0) modifiers |= PlatformModifiers.Shift;
+        return modifiers;
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -1858,8 +2047,21 @@ public partial class WinFormsShell
             return base.ProcessCmdKey(ref msg, keyData);
         }
         if (IsHotkeySuppressed(msg.HWnd)) return base.ProcessCmdKey(ref msg, keyData);
-        if (ExecuteConfiguredHotkey(new KeyEventArgs(keyData))) return true;
+        if (ExecuteConfiguredHotkey(new KeyEventArgs(keyData), IsTypematicRepeat(ref msg))) return true;
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>
+    /// Reads the previous-key-state bit that Windows sets on every auto-generated WM_KEYDOWN. The
+    /// shell route sees the raw message, so a typematic repeat is told apart from a genuine second
+    /// press exactly, instead of being guessed from the physical keyboard.
+    /// </summary>
+    private static bool IsTypematicRepeat(ref Message msg)
+    {
+        const int WmKeyDown = 0x0100;
+        const int WmSysKeyDown = 0x0104;
+        if (msg.Msg is not (WmKeyDown or WmSysKeyDown)) return false;
+        return (msg.LParam.ToInt64() & (1L << 30)) != 0;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -1938,6 +2140,12 @@ public partial class WinFormsShell
             _services.Desktop?.ExecuteAsync(DesktopCommand.Escape);
             return;
         }
+
+        // A hold that is still running leaves its volume unpersisted on purpose, so an exit in the
+        // middle of one has to commit it or the change is lost with the process.
+        _hotkeyHold.Stop(out _);
+        CommitHeldVolume();
+
         _services.Desktop?.PrepareForShutdown();
         base.OnFormClosing(e);
     }

@@ -18,6 +18,13 @@ internal sealed class Win32GlobalHotkeyAdapter : IGlobalHotkeyAdapter
     private const uint ModControl = 0x2;
     private const uint ModShift = 0x4;
     private const uint ModWindows = 0x8;
+
+    /// <summary>
+    /// MOD_NOREPEAT keeps Windows from re-sending WM_HOTKEY at its own typematic rate. Repetition is
+    /// owned by <see cref="HotkeyHoldController"/> instead, which polls the physical keyboard so a
+    /// held key keeps adjusting and a released one stops at once; letting the OS stream through as
+    /// well would double every repeat and fire toggle actions repeatedly while the key is down.
+    /// </summary>
     private const uint ModNoRepeat = 0x4000;
 
     [DllImport("user32.dll", SetLastError = true)]

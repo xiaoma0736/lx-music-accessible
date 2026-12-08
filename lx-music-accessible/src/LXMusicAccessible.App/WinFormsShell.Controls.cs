@@ -29,6 +29,11 @@ public sealed class WinFormsShellServices
     public IManualSourceDiscoveryWorkflow? ManualSources { get; init; }
     public ApplicationWindowFactory? Windows { get; init; }
     public DesktopLifecycleWorkflow? Desktop { get; init; }
+    /// <summary>
+    /// Optional. A hold repeat runs on a timer that must never throw into the message loop, so a
+    /// failing step is logged here and the hold is dropped instead of crashing the application.
+    /// </summary>
+    public Microsoft.Extensions.Logging.ILogger<WinFormsShell>? Logger { get; init; }
     internal AnnouncementToggleService? Announcements { get; init; }
     public string? TemporaryDirectory { get; init; }
 }
@@ -40,6 +45,15 @@ public partial class WinFormsShell : Form
     private readonly WinFormsShellServices _services;
     private readonly IAccessibleAnnouncer _announcer;
     private readonly MusicBrowseWorkflow _browse;
+    private readonly HotkeyHoldController _hotkeyHold;
+    private readonly System.Windows.Forms.Timer _hotkeyHoldTimer;
+    /// <summary>
+    /// Set while a hold repeat step runs. A held key produces a step every 60 ms, so announcing and
+    /// persisting each one would queue a sentence per step and write the settings file at the repeat
+    /// cadence; the steps stay silent and the released key reports the final value once.
+    /// </summary>
+    private bool _hotkeyStepSilent;
+    private bool _heldVolumeDirty;
     private List<MusicInfo> _searchSongs = new();
     private List<MusicInfo> _categorySongs = new();
     private List<MusicInfo> _rankingSongs = new();
@@ -149,7 +163,14 @@ public partial class WinFormsShell : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _ownedTimers.Dispose();
+        if (disposing)
+        {
+            // A hold must not outlive the shell: the poll timer would otherwise keep reading the
+            // keyboard and posting repeats at a window that is already gone.
+            _hotkeyHoldTimer.Stop();
+            _hotkeyHoldTimer.Dispose();
+            _ownedTimers.Dispose();
+        }
         base.Dispose(disposing);
     }
     public WinFormsShell(WinFormsShellServices services)
@@ -157,6 +178,9 @@ public partial class WinFormsShell : Form
         _services = services;
         _announcer = services.Announcer ?? throw new ArgumentNullException(nameof(services));
         if (services.BrowseSource is null) throw new ArgumentNullException(nameof(services), "BrowseSource is required");
+        _hotkeyHold = new HotkeyHoldController(new Win32HotkeyPhysicalKeys(), CanContinueHotkeyHold);
+        _hotkeyHoldTimer = new System.Windows.Forms.Timer { Interval = (int)HotkeyHoldController.PollIntervalMilliseconds };
+        _hotkeyHoldTimer.Tick += (_, _) => PollHotkeyHold();
         _browse = services.BrowseWorkflow ?? new MusicBrowseWorkflow(
             services.BrowseSource,
             new BackgroundWorkHost(Microsoft.Extensions.Logging.Abstractions.NullLogger<BackgroundWorkHost>.Instance),
@@ -722,7 +746,10 @@ public partial class WinFormsShell : Form
     {
         if (_services.Settings is not null)
         {
-            _services.Settings.HotkeyPressed += (_, e) => ExecuteHotkey(e.Hotkey.ActionId);
+            // MOD_NOREPEAT means Windows sends one WM_HOTKEY per physical press, so this message is
+            // never a typematic repeat and the hold controller owns the whole repeat cadence.
+            _services.Settings.HotkeyPressed += (_, e) =>
+                DispatchHotkey(e.Hotkey.ActionId, e.Key, e.Modifiers, isGlobal: true, isRepeatMessage: false);
             _services.Settings.HotkeysRegistrationFailed += (_, e) => AnnounceRegistrationFailures(e.FailedHotkeys);
             _services.Settings.SettingsChanged += (_, _) => ApplySettings();
             // Startup registration runs before this shell is resolved, so its failures are reported

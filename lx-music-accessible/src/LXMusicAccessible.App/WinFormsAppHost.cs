@@ -473,6 +473,7 @@ public static class ApplicationHost
                     ManualSources = sp.GetRequiredService<IManualSourceDiscoveryWorkflow>(),
                     Windows = sp.GetRequiredService<ApplicationWindowFactory>(),
                     Desktop = sp.GetRequiredService<DesktopLifecycleWorkflow>(),
+                    Logger = sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WinFormsShell>>(),
                     Announcements = sp.GetRequiredService<AnnouncementToggleService>()
                 }));
                 replaceAdapters?.Invoke(services);

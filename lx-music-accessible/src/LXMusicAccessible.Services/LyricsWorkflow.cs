@@ -300,7 +300,12 @@ public sealed class LyricsWorkflow : IDisposable
         if (changed is not null) Publish(changed);
     }
 
-    public void AdjustOffset(int deltaMilliseconds)
+    /// <summary>
+    /// Shifts the lyric offset. <paramref name="announce"/> is false for the repeat steps of a held
+    /// shortcut: a step every 60 ms would queue a sentence per step and bury the screen reader, so
+    /// the caller speaks the final offset once the key is released.
+    /// </summary>
+    public void AdjustOffset(int deltaMilliseconds, bool announce = true)
     {
         LyricsState next;
         IReadOnlyDictionary<string, int> snapshot;
@@ -323,6 +328,7 @@ public sealed class LyricsWorkflow : IDisposable
         _backgroundWork.StartLatest(PersistSlot, context =>
             _persistOffsets(snapshot, context.CancellationToken));
 
+        if (!announce) return;
         var direction = deltaMilliseconds > 0 ? "延后" : "提前";
         SafeAnnounce(new(
             $"歌词已{direction}，当前偏移 {next.OffsetMilliseconds / 1000.0:+#.##;-#.##;0} 秒",
